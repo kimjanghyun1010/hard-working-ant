@@ -116,7 +116,7 @@ MongoDB는 Primary가 쓰기를 oplog(쓰기 기록)에 적고, Secondary가 그
 - `w: 1`: Primary에 쓰면 바로 성공을 돌려준다.
 - `w: "majority"`: 투표 멤버 과반에 복제된 뒤 성공을 돌려준다.
 
-아래 데모에서 rs0은 처음 Primary, rs1은 Secondary이고, X는 클라이언트가 보낸 쓰기 하나다. 두 모드에서 각각 쓰고 Primary 끄기를 눌러 rs0 줄 끝에 롤백 블록이 생기는지 비교한다.
+아래 그림에서 rs0은 처음 Primary, rs1은 Secondary이고, X는 클라이언트가 보낸 쓰기 하나다. 그림은 `w: 1`과 `w: majority`를 차례로 보여 준다. 두 경우에 rs0 줄 끝에 롤백 블록이 생기는지 비교한다.
 
 <figure class="fig" data-figure="high-availability-rollback">
   <figcaption>쓰기 X 직후 Primary가 멈출 때 (시간은 모양을 보여 주는 대략값)</figcaption>

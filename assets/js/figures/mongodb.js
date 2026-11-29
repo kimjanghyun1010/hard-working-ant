@@ -50,7 +50,6 @@
     ctx.fillStyle = RED[0]; ctx.fillRect(x, y, w, h);
     ctx.fillStyle = C.hatch(ctx, '#fca5a5'); ctx.fillRect(x, y, w, h);
   };
-  const hint = (ctx, w, y, s) => C.text(ctx, `${s} 버튼을 눌러 보자`, w / 2, y, { size: 12, align: 'center', base: 'middle' });
   const NAMES = ['프라이머리', '세컨더리 A', '세컨더리 B'];
 
   each('oplog', (root) => {
@@ -149,14 +148,14 @@
     ];
     const TMAX = 4.4;
     hwa.scene(root, {
-      height: 262, still: 0, notes, demo: { modes: ['w: 1', 'w: "majority"'], run: '쓰기 보내기' },
+      height: 262, still: 5, notes, demo: { modes: ['w: 1', 'w: "majority"'], sec: 5.3, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const maj = ui.mode === 1, r = ui.runAt === null ? -1 : time - ui.runAt, small = w < 480;
+        const maj = ui.mode === 1, r = time - ui.runAt, small = w < 480;
         const ackAt = maj ? 3.1 : 1.4, got = r >= ackAt + 0.8;
         const cw = small ? 34 : 60, g = small ? 14 : 28, px = cw + g, pw = Math.min(190, (w - px - g) * 0.48), sx = px + pw + g, sw = w - sx;
         const app = { x: 0, y: 70, w: cw, h: 60, t: '앱', size: 11 };
         const P = { x: px, y: 40, w: pw, h: 116 }, SA = { x: sx, y: 40, w: sw, h: 52 }, SB = { x: sx, y: 104, w: sw, h: 52 };
-        C.pill(ctx, 0, 0, `${maj ? 'w: "majority"' : 'w: 1'}${r < 0 ? '' : got ? ', 응답 받음' : ', 응답 대기'}`);
+        C.pill(ctx, 0, 0, `${maj ? 'w: "majority"' : 'w: 1'}${got ? ', 응답 받음' : ', 응답 대기'}`);
         C.card(ctx, app, { lit: got && r < ackAt + 1.6 });
         // Primary: apply state and the majority commit point.
         const applied = r >= 1.4, commit = r >= 3.0;
@@ -179,16 +178,14 @@
         const rA = [[P.x + pw, 60], [SA.x, 60]], rB = [[P.x + pw, 130], [SB.x, 130]], rep = [[SA.x, 78], [P.x + pw, 78]];
         [send, ack, rA, rB].forEach((p) => C.line(ctx, p, LINE, 1));
         if (maj) C.line(ctx, rep, '#ddd6fe', 1);
-        if (r >= 0) {
-          const k0 = ease(r, 0.2, 1.0), ka = ease(r, ackAt, ackAt + 0.8), k1 = ease(r, 1.4, 2.2), k2 = ease(r, 1.4, 2.9), k3 = ease(r, 2.4, 3.0);
-          if (k0 < 1) tag(ctx, 'insert', ...at(send, k0), BLUE, { size: 9 });
-          if (ka > 0 && ka < 1) tag(ctx, 'ack', ...at(ack, ka), GREEN, { size: 9 });
-          if (k1 > 0 && k1 < 1) tag(ctx, 'op', ...at(rA, k1), BLUE, { size: 9 });
-          if (k2 > 0 && k2 < 1) tag(ctx, 'op', ...at(rB, k2), BLUE, { size: 9 });
-          if (maj && k3 > 0 && k3 < 1) tag(ctx, '위치', ...at(rep, k3), PURPLE, { size: 9 });
-        }
+        const k0 = ease(r, 0.2, 1.0), ka = ease(r, ackAt, ackAt + 0.8), k1 = ease(r, 1.4, 2.2), k2 = ease(r, 1.4, 2.9), k3 = ease(r, 2.4, 3.0);
+        if (k0 < 1) tag(ctx, 'insert', ...at(send, k0), BLUE, { size: 9 });
+        if (ka > 0 && ka < 1) tag(ctx, 'ack', ...at(ack, ka), GREEN, { size: 9 });
+        if (k1 > 0 && k1 < 1) tag(ctx, 'op', ...at(rA, k1), BLUE, { size: 9 });
+        if (k2 > 0 && k2 < 1) tag(ctx, 'op', ...at(rB, k2), BLUE, { size: 9 });
+        if (maj && k3 > 0 && k3 < 1) tag(ctx, '위치', ...at(rep, k3), PURPLE, { size: 9 });
         // Timeline of this one write: work, then the write-concern wait, then the reply.
-        const ty = 186, X = (s) => (s / TMAX) * w, now = r < 0 ? 0 : Math.min(r, TMAX);
+        const ty = 186, X = (s) => (s / TMAX) * w, now = Math.min(r, TMAX);
         C.text(ctx, '쓰기 한 건의 시간', 0, ty - 10, { size: 10, weight: 600, color: U.text });
         ctx.fillStyle = U.cell; ctx.fillRect(0, ty, w, 14);
         const blk = (a, b, col) => { const e = Math.min(b, now); if (e > a) { ctx.fillStyle = col; ctx.fillRect(X(a), ty, X(e) - X(a), 14); } };
@@ -197,8 +194,7 @@
         blk(ackAt, ackAt + 0.8, GREEN[2]);
         if (maj && now > 1.6) C.text(ctx, 'waitForWriteConcern', X(1.4), ty + 26, { size: 9, weight: 600, color: ORANGE[1] });
         if (got) C.event(ctx, X(ackAt + 0.8), ty - 4, ty + 18, '', GREEN[1]);
-        if (r >= 0) C.stamp(ctx, w / 2, 240, maj ? '복제 확인 뒤 응답, 롤백 없음' : '바로 응답, 장애 때 롤백 위험', maj ? 'info' : 'warn', (r - 4.4) / 0.4);
-        else hint(ctx, w, 240, '쓰기 보내기');
+        C.stamp(ctx, w / 2, 240, maj ? '복제 확인 뒤 응답, 롤백 없음' : '바로 응답, 장애 때 롤백 위험', maj ? 'info' : 'warn', (r - 4.4) / 0.4);
         say(notes[ui.mode]);
       },
     });
@@ -211,14 +207,14 @@
       'maxPoolSize 10: 파드마다 10개에서 멈춰 약 3천 6백 개에 그친다. 몰린 순간 넘친 요청은 앱의 풀 대기열에서 기다린다.',
     ];
     hwa.scene(root, {
-      height: 278, still: 0, notes, demo: { modes: ['maxPoolSize 100', 'maxPoolSize 10'], run: '파드 늘리고 몰기' },
+      height: 278, still: 6.3, notes, demo: { modes: ['maxPoolSize 100', 'maxPoolSize 10'], sec: 6.7, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, r = ui.runAt === null ? -1 : time - ui.runAt, small = w < 480;
-        const pods = r < 0 ? 30 : Math.round(30 + 270 * ease(r, 0.3, 2.4));
-        const burst = r < 0 ? 0 : ease(r, 2.8, 3.4) * (1 - ease(r, 4.6, 5.2));
-        const per = 5 + (TOP[m] - 5) * (r < 0 ? 0 : ease(r, 2.8, 3.8));
+        const m = ui.mode, r = time - ui.runAt, small = w < 480;
+        const pods = Math.round(30 + 270 * ease(r, 0.3, 2.4));
+        const burst = ease(r, 2.8, 3.4) * (1 - ease(r, 4.6, 5.2));
+        const per = 5 + (TOP[m] - 5) * ease(r, 2.8, 3.8);
         const base = pods * 3, active = base + burst * (Math.min(pods * per, 20000) - base);
-        const open = pods * (per + 2), phase = r < 0 ? '' : r < 2.8 ? ', 파드 늘어나는 중' : r < 4.6 ? ', 트래픽 몰림' : ', 몰림 지나감';
+        const open = pods * (per + 2), phase = r < 2.8 ? ', 파드 늘어나는 중' : r < 4.6 ? ', 트래픽 몰림' : ', 몰림 지나감';
         C.pill(ctx, 0, 0, `maxPoolSize ${MAX[m]}${phase}`);
         // Pod grid: one cell is ten pods; grey fill is open connections per pod, blue the busy share.
         const gw = Math.floor(w * (small ? 0.47 : 0.44)), cols = small ? 6 : 10, rows = 30 / cols;
@@ -253,8 +249,7 @@
           const p = (time * 0.7 + k / n) % 1, y = 70 + ((k * 37) % 110);
           dot(ctx, mix([gw + 3, y], [px - 3, y], p), U.blue, 2.6);
         }
-        if (r >= 0) C.stamp(ctx, w / 2, 252, m ? '열린 3,600, 일하는 900' : '열린 24,900, 일하는 900', m ? 'ok' : 'bad', (r - 5.8) / 0.4);
-        else hint(ctx, w, 252, '파드 늘리고 몰기');
+        C.stamp(ctx, w / 2, 252, m ? '열린 3,600, 일하는 900' : '열린 24,900, 일하는 900', m ? 'ok' : 'bad', (r - 5.8) / 0.4);
         say(`maxPoolSize ${MAX[m]}. 파드 ${pods}개, 열린 연결 ${num(open)}, 일하는 연결 ${num(active)}.`);
       },
     });

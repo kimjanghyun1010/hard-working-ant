@@ -141,9 +141,9 @@
     const clock = (s) => `${s < 120 ? '11:5' + (8 + Math.floor(s / 60)) : '12:0' + Math.floor((s - 120) / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     hwa.scene(root, {
       height: 230, still: SEC + 1, notes,
-      demo: { modes: ['기준선만', '되돌아보는 창'], run: '목록 뜨기' },
+      demo: { modes: ['기준선만', '되돌아보는 창'], sec: SEC + 0.9, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const r = ui.runAt === null ? -1 : time - ui.runAt, B = ui.mode === 1;
+        const r = time - ui.runAt, B = ui.mode === 1;
         C.pill(ctx, 0, 0, B ? '되돌아보는 창 45초' : '기준선만', 'info');
         const lw = w >= 420 ? 64 : 0, x0 = lw + 6, x1 = w - 6, X = (s) => x0 + (s / SPAN) * (x1 - x0), ry = [64, 112], y0 = 44, base = 140;
         if (lw) { C.text(ctx, '첫 목록', 0, ry[0] + 9, { size: 9, weight: 600, base: 'middle' }); C.text(ctx, '늦게 보임', 0, ry[1] + 9, { size: 9, weight: 600, color: ORANGE[1], base: 'middle' }); }
@@ -151,7 +151,7 @@
         [[0, '11:58'], [60, '11:59'], [120, '12:00'], [180, '12:01']].forEach(([s, l]) => { C.line(ctx, [[X(s), base - 3], [X(s), base + 3]], U.muted, 1); C.text(ctx, l, X(s), base + 14, { size: 9, align: s ? 'center' : 'left' }); });
         if (lw) C.text(ctx, 'LastModified', x1, base + 28, { size: 9, align: 'right' });
         else { C.text(ctx, '1차 목록에 보인 파일', x0, ry[0] - 6, { size: 9, weight: 600 }); C.text(ctx, '늦게 보인 파일', x0, ry[1] - 6, { size: 9, weight: 600, color: ORANGE[1] }); }
-        if (r >= 0) C.event(ctx, X(L1), y0, base, '1차 목록', U.slate, 'center');
+        C.event(ctx, X(L1), y0, base, '1차 목록', U.slate, 'center');
         if (r >= 3.4) C.event(ctx, X(L2), y0, base, '2차 목록', U.slate, 'center');
         const wmK = ease(r, 1.6, 2.2);
         if (B && r >= 3.6) {
@@ -170,15 +170,14 @@
           if (late && seen > 0) col = ORANGE;
           if (id === 'e' && r >= 4.4) col = GREEN;
           if (id === 'X' && r >= 4.6) col = B ? GREEN : RED;
-          const a = r < 0 ? (late ? 0 : 0.45) : late ? seen : 1;
+          const a = late ? seen : 1;
           rect(ctx, X(s) - 7, ry[row], 14, 20, col, { a, r: 3 });
           if (a > 0) { ctx.globalAlpha = a; C.text(ctx, id, X(s), ry[row] + 10.5, { size: 10, weight: 700, color: col[1], align: 'center', base: 'middle' }); ctx.globalAlpha = 1; }
           if (mark && B && r >= 4.0 && s >= WM - WIN) C.text(ctx, '태그', X(s), ry[row] - 5, { size: 8, weight: 700, color: GREEN[1], align: 'center' });
         });
         if (r >= 4.0 && B) C.text(ctx, '태그 없음', X(95) - 10, ry[1] + 10.5, { size: 9, weight: 700, color: '#7c3aed', align: 'right', base: 'middle' });
         if (r >= SEC) C.stamp(ctx, (x0 + x1) / 2, 184, B ? 'X 회수' : 'X 누락', B ? 'ok' : 'bad', (r - SEC) / 0.4);
-        if (r < 0) C.text(ctx, '목록 뜨기 버튼을 눌러 보자', (x0 + x1) / 2, 184, { size: 12, align: 'center', base: 'middle' });
-        say(r < 0 ? '목록 뜨기 버튼을 누르면 두 번의 실행을 보여 준다.' : notes[ui.mode]);
+        say(notes[ui.mode]);
       },
     });
   });
@@ -235,12 +234,12 @@
     ];
     hwa.scene(root, {
       height: 300, still: SEC + 1, notes,
-      demo: { modes: ['dt만 걸기', 'dt와 hour 걸기'], run: '14시 로그 조회' },
+      demo: { modes: ['dt만 걸기', 'dt와 hour 걸기'], sec: SEC + 0.9, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const r = ui.runAt === null ? -1 : time - ui.runAt, B = ui.mode === 1;
-        const cells = B ? [HOUR] : Array.from({ length: 24 }, (_, j) => j), k = clamp(r / (SEC - 0.6)), n = r < 0 ? 0 : Math.min(cells.length, Math.floor(k * cells.length + (k > 0 ? 1 : 0)));
+        const r = time - ui.runAt, B = ui.mode === 1;
+        const cells = B ? [HOUR] : Array.from({ length: 24 }, (_, j) => j), k = clamp(r / (SEC - 0.6)), n = Math.min(cells.length, Math.floor(k * cells.length + (k > 0 ? 1 : 0)));
         const gb = n * GB;
-        C.pill(ctx, 0, 0, `스캔 ${gb}GB`, r < 0 ? 'info' : gb > 1 ? 'bad' : 'ok');
+        C.pill(ctx, 0, 0, `스캔 ${gb}GB`, gb > 1 ? 'bad' : 'ok');
         C.text(ctx, `약 $${(gb / 1000 * 5).toFixed(3)}`, w, 11, { size: 10, weight: 600, color: U.text, align: 'right', base: 'middle' });
         const sql = B ? "WHERE dt = '20261102' AND hour = '14'" : "WHERE dt = '20261102'";
         C.box(ctx, 0, 30, w, 24, { fill: U.plot, r: 6 });
@@ -263,8 +262,7 @@
         const ly = 70 + 3 * (2 * rh + 20) + 4;
         C.legend(ctx, 0, ly, [['보려는 14시', U.blue], ['같이 읽은 시간', '#f87171'], ['dt로 건너뜀', '#e2e8f0']]);
         if (r >= SEC) C.stamp(ctx, w / 2, ly + 34, B ? '결과 같음, 스캔 1GB' : '결과 같음, 스캔 24배', B ? 'ok' : 'bad', (r - SEC) / 0.4);
-        if (r < 0) C.text(ctx, '14시 로그 조회 버튼을 눌러 보자', w / 2, ly + 34, { size: 12, align: 'center', base: 'middle' });
-        say(r < 0 ? '14시 로그 조회 버튼을 누르면 스캔하는 폴더를 보여 준다.' : `스캔 ${gb}GB. ${notes[ui.mode]}`);
+        say(`스캔 ${gb}GB. ${notes[ui.mode]}`);
       },
     });
   });

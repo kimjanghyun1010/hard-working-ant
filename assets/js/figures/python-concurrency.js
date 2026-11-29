@@ -37,10 +37,10 @@
     hwa.scene(root, {
       height: 44 + maxL * LH + 30, still: (n - 1) * (SEC + HOLD) + SEC,
       scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-      notes: scenes.map((x) => x.say), demo,
+      notes: scenes.map((x) => x.say), demo: demo && { ...demo, sec: SEC + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
         const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-        const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
+        const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
         C.pill(ctx, 0, 0, s.pill, s.tone);
         if (s.legend) {
           let lx = w;
@@ -80,7 +80,6 @@
         if (s.event && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
         if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
         if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, top + (base - top) / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-        if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
         say(`${s.pill}. ${s.say || ''}`);
       },
     });
@@ -129,7 +128,7 @@
     tl('python-concurrency-workers', [
       { pill: '스레드 4개', tone: 'bad', span: 400, lanes, ticks, legend, segs: turns, stamp: ['400ms에 끝남', 'bad'], say: '스레드 4개는 GIL을 번갈아 쥐어 vCPU가 한 번에 하나만 찬다. 일 400ms어치를 400ms에 끝낸다.' },
       { pill: '프로세스 4개', tone: 'ok', span: 400, lanes, ticks, legend, segs: ABCD.map((s, j) => [j, 0, 100, `s${j + 1}`, s]), stamp: ['100ms에 끝남', 'ok'], say: '프로세스마다 GIL이 따로 있어 vCPU 4개가 동시에 돌고 100ms에 끝난다.' },
-    ], { demo: { modes: ['스레드 4개', '프로세스 4개'], run: '계산 4개 보내기' } });
+    ], { demo: { modes: ['스레드 4개', '프로세스 4개'] } });
   }
 
   // Four requests of 5ms CPU, 80ms DB wait, 5ms CPU: one thread in series, four threads overlapping the waits.
@@ -173,7 +172,7 @@
       segs: [[0, 0, 4, 'cpu', ''], [0, 10, 14, 'cpu2', ''], [0, 204, 208, 'cpu', ''], [1, 6, 200, 'db', 'A 쿼리']],
       arcs: [[0, 14, 204, 'idle', '다른 요청 받을 수 있음']], event: [10, 'B 도착'], stamp: ['B 바로 처리', 'ok'],
       say: 'await하면 루프가 A를 내려놓고 B를 바로 처리한다. DB가 쿼리에 쓰는 시간은 같다.' },
-  ], { demo: { modes: ['동기 호출', 'await'], run: '요청 A 보내기' } });
+  ], { demo: { modes: ['동기 호출', 'await'] } });
 
   // FastAPI: where request A runs for async def + await, def (thread pool) and async def with a blocking call.
   document.querySelectorAll('[data-figure="python-concurrency-fastapi"]').forEach((root) => {

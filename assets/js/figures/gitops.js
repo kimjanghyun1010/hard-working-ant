@@ -24,12 +24,11 @@
     const S = seq(lens, hold);
     fig(name, { height, notes, scenes: S, still: S.at(lens.length - 1) + lens[lens.length - 1], frame: (ctx, w, h, time, say) => { const { i, t } = S.pos(time); draw(ctx, w, h, i, t, say); } });
   };
-  // Demo: draw(ctx, w, h, mode, t, say) with t = -1 until the run button is pressed.
-  const demo = (name, { height, modes, run, notes, draw }) => fig(name, {
-    height, notes, demo: { modes, run },
-    frame: (ctx, w, h, time, say, ui) => draw(ctx, w, h, ui.mode, ui.runAt === null ? -1 : time - ui.runAt, say),
+  // Modes played in turn: draw(ctx, w, h, mode, t, say) with t the time since the mode started.
+  const demo = (name, { height, modes, sec = 6.5, notes, draw }) => fig(name, {
+    height, notes, still: sec, demo: { modes, sec, hold: 2.5 },
+    frame: (ctx, w, h, time, say, ui) => draw(ctx, w, h, ui.mode, time - ui.runAt, say),
   });
-  const hint = (ctx, s, x, y) => C.text(ctx, `${s} 버튼을 눌러 보자`, x, y, { size: 12, align: 'center', base: 'middle' });
 
   // Column i of n across width w; cards are capped at max wide and centred in their column.
   const col = (w, i, n = 3, gap = 16, max = 150) => {
@@ -222,7 +221,7 @@
       { pill: '웹훅', tone: 'ok', sync: 11, done: 17, hook: 11, stamp: ['7초 만에 반영', 'ok'] },
     ];
     demo('gitops-sync', {
-      height: 236, modes: ['폴링만', '웹훅'], run: '커밋 푸시',
+      height: 236, modes: ['폴링만', '웹훅'], sec: SEC + 0.5,
       notes: ['폴링만: 커밋은 다음 폴링까지 기다렸다가 반영된다.', '웹훅: Git 서버가 푸시를 알려 바로 동기화한다. 폴링은 그대로 돈다.'],
       draw: (ctx, w, h, mode, run, say) => {
         const m = M[mode], k = Math.max(0, Math.min(1, run / SEC)), t = k * SPAN;
@@ -244,7 +243,6 @@
           C.line(ctx, [[X(v), base - 3], [X(v), base + 3]], U.muted, 1);
           C.text(ctx, s, X(v), base + 14, { size: 9, align: 'center' });
         });
-        if (run < 0) { hint(ctx, '커밋 푸시', (x0 + x1) / 2, top + (base - top) / 2); say(`${m.pill}. 커밋을 푸시하면 클러스터에 반영되는 시각을 본다.`); return; }
         const segs = [[1, 0, 3, 'poll'], [1, 150, 153, 'poll'], [0, 10, 13, 'commit'], [1, m.sync, m.done, 'sync'], [2, 0, m.done, 'v1', 'v1'], [2, m.done, SPAN, 'v2', 'v2']];
         if (m.hook) segs.push([1, 10, 11, 'hook']);
         if (!m.hook) {
@@ -315,20 +313,19 @@
 
   // Canary vs rolling: share of requests hitting a buggy version over 10 minutes. Times are illustrative.
   demo('gitops-canary', {
-    height: 250, modes: ['롤링 업데이트', '카나리'], run: '버그 있는 버전 배포',
+    height: 250, modes: ['롤링 업데이트', '카나리'],
     notes: ['롤링 업데이트: 파드가 바뀌는 만큼 에러 비율이 올라 2분 뒤 100%가 된다.', '카나리: 10%에서 기다리는 동안 분석이 실패를 찾아 중단하고 되돌린다.'],
     draw: (ctx, w, h, mode, run, say) => {
       const canary = mode === 1, SEC = 6, m = Math.max(0, Math.min(1, run / SEC)) * 10;
       const f = (x) => (x < 0.5 ? 0 : canary ? (x < 3 ? Math.min(10, (x - 0.5) * 50) : Math.max(0, 10 - (x - 3) * 50)) : Math.min(100, (x - 0.5) * 50));
       C.pill(ctx, 0, 0, canary ? '카나리' : '롤링 업데이트', canary ? 'ok' : 'warn');
       let peak = 0;
-      for (let x = 0; run >= 0 && x <= m; x += 0.05) peak = Math.max(peak, f(x));
+      for (let x = 0; x <= m; x += 0.05) peak = Math.max(peak, f(x));
       C.text(ctx, `에러 받은 요청 최대 ${Math.round(peak)}%`, w, 11, { size: 11, weight: 700, color: peak > 0 ? U.red : U.text, align: 'right', base: 'middle' });
       const x0 = 36, y0 = 44, pw = w - x0 - 8, ph = 156, X = (v) => x0 + (v / 10) * pw;
       const Y = C.panel(ctx, x0, y0, pw, ph, { max: 100, ticks: [[0, '0%'], [50, '50%'], [100, '100%']] });
       [0, 5, 10].forEach((v) => C.text(ctx, `${v}분`, X(v), y0 + ph + 14, { size: 10, align: v ? (v === 10 ? 'right' : 'center') : 'left' }));
       if (canary) { C.dashed(ctx, x0, Y(10), x0 + pw, Y(10), '#cbd5e1'); C.text(ctx, 'setWeight 10', x0 + pw - 4, Y(10) - 5, { size: 9, align: 'right' }); }
-      if (run < 0) { hint(ctx, '버그 있는 버전 배포', x0 + pw / 2, y0 + ph / 2); say('버그 있는 버전을 배포하면 에러를 받는 요청 비율이 어떻게 오르는지 본다.'); return; }
       const pts = [];
       for (let x = 0; x <= m + 1e-9; x += 0.05) pts.push([X(x), Y(f(x))]);
       pts.push([X(m), Y(f(m))]);

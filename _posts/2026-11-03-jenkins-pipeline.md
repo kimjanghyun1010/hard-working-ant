@@ -60,7 +60,7 @@ controller:
 - 고정 에이전트: VM 몇 대를 미리 붙여 둔다. 실행기 수가 정해져 있다.
 - 파드 에이전트: 빌드가 큐에 들어오면 Kubernetes 플러그인이 파드를 띄우고, 끝나면 지운다.
 
-아래 데모에서 모드를 바꿔 가며 빌드 5개 넣기를 누르고, 마지막 빌드가 끝나는 시각을 견준다.
+아래 그림은 빌드 5개가 몰릴 때 고정 에이전트 2대와 파드 에이전트를 차례로 보여 준다. 마지막 빌드가 끝나는 시각을 견준다.
 
 <figure class="fig" data-figure="jenkins-pipeline-agents">
   <figcaption>빌드 5개가 몰릴 때 고정 에이전트와 파드 에이전트 (빌드 40초, 파드 생성 15초는 가정값)</figcaption>
@@ -81,7 +81,7 @@ Jenkinsfile 안에서도 Groovy와 Jenkins 스텝은 도는 자리가 다르다.
 - `def`, `if`, `each`, 클로저: Groovy 코드다. 컨트롤러가 직접 돌린다.
 - `sh`, `writeFile`, `withCredentials`: Jenkins 스텝이다. 명령과 파일에 관한 일은 에이전트에서 한다.
 
-아래 데모에서 같은 JSON 파싱을 Groovy와 `sh`에 맡기는 두 모드를 바꿔 가며 빌드 실행을 누르고, 컨트롤러 줄이 차는 시간을 견준다.
+아래 그림은 같은 JSON 파싱을 Groovy와 `sh`에 맡기는 두 경우를 차례로 보여 준다. 컨트롤러 줄이 차는 시간을 견준다.
 
 <figure class="fig" data-figure="jenkins-pipeline-cps">
   <figcaption>같은 파싱을 Groovy와 sh에 맡길 때 컨트롤러가 쓰는 시간 (시간은 대략값)</figcaption>

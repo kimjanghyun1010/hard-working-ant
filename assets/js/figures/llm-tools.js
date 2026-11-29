@@ -8,8 +8,6 @@
   const BLUE = ['#dbeafe', '#1d4ed8', '#93c5fd'], PURPLE = ['#ede9fe', '#6d28d9', '#c4b5fd'], GREEN = ['#dcfce7', '#15803d', '#86efac'];
   const ORANGE = ['#fef3c7', '#b45309', '#fcd34d'], GRAY = [U.cell, U.muted, '#e2e8f0'];
   const each = (id, fn) => document.querySelectorAll(`[data-figure="llm-tools-${id}"]`).forEach(fn);
-  const demoRun = (ui, time) => (ui.runAt === null ? -1 : time - ui.runAt);
-  const idle = (ctx, x, y, label) => C.text(ctx, `${label} 버튼을 눌러 보자`, x, y, { size: 12, align: 'center', base: 'middle' });
 
   // Centred chip with a border. col = [bg, fg, line].
   const tag = (ctx, s, cx, cy, col, a = 1, size = 10) => {
@@ -90,9 +88,9 @@
     const notes = ['문서 40조각을 전부 넣으면 입력이 20,600토큰이 되고, 첫 토큰까지 그만큼 오래 걸린다.', '검색으로 고른 3조각만 넣으면 입력은 2,100토큰으로 줄고 첫 토큰도 빨라진다.'];
     hwa.scene(root, {
       height: 268, still: SEC, notes,
-      demo: { modes: ['문서 통째로', '관련 조각만'], run: '질문 보내기' },
+      demo: { modes: ['문서 통째로', '관련 조각만'], sec: 5.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, run = demoRun(ui, time), t = clamp(run, 0, SEC);
+        const m = ui.mode, run = time - ui.runAt, t = clamp(run, 0, SEC);
         C.pill(ctx, 0, 0, m ? '관련 조각만' : '문서 통째로', m ? 'ok' : 'warn');
         C.text(ctx, '조각 하나 500토큰', w, 11, { size: 10, align: 'right', base: 'middle' });
         const cs = Math.min(20, Math.floor((w * 0.66 - 36) / 10)), gy = 52, gw = cs * 10 + 36;
@@ -102,7 +100,7 @@
         const start = (j) => (m ? 1.7 + j * 0.3 : 0.2 + j * 0.06);
         // Search panel: the question becomes a vector and pulls the nearest chunks.
         const sx = gw + (w - gw) / 2;
-        if (m && run >= 0) {
+        if (m) {
           tag(ctx, '질문', sx, gy + 14, BLUE, ease(t, 0, 0.5));
           C.text(ctx, '유사도 검색', sx, gy + 44, { size: 10, weight: 600, color: U.text, align: 'center' });
           tag(ctx, '가까운 3개', sx, gy + 66, GREEN, ease(t, 0.9, 1.4));
@@ -111,7 +109,7 @@
         for (let i = 0; i < N; i++) {
           const cx = (i % 10) * (cs + 4), cy = gy + Math.floor(i / 10) * (cs + 4), j = pick.indexOf(i);
           const hit = m && j >= 0 && t >= 0.9;
-          if (j < 0 || run < 0) { cell(ctx, cx, cy, cs, U.cell); cell(ctx, cx, cy, cs, '#cbd5e1', m && t > 0.9 ? 0.35 : 1); continue; }
+          if (j < 0) { cell(ctx, cx, cy, cs, U.cell); cell(ctx, cx, cy, cs, '#cbd5e1', m && t > 0.9 ? 0.35 : 1); continue; }
           const f = ease(t, start(j), start(j) + 0.8);
           cell(ctx, cx, cy, cs, U.cell);
           if (f >= 1) { arrived++; continue; }
@@ -123,20 +121,17 @@
         }
         const tokens = BASE + arrived * CH;
         C.text(ctx, '모델에 보내는 입력', 0, by - 8, { size: 10, weight: 600 });
-        C.text(ctx, `${fmt(run < 0 ? 0 : tokens)}토큰`, w, by - 8, { size: 11, weight: 700, color: tokens > 10000 ? U.red : U.text, align: 'right' });
+        C.text(ctx, `${fmt(tokens)}토큰`, w, by - 8, { size: 11, weight: 700, color: tokens > 10000 ? U.red : U.text, align: 'right' });
         C.box(ctx, 0, by, w, bh, { fill: U.plot, r: 4 });
-        if (run >= 0) {
-          ctx.fillStyle = '#cbd5e1';
-          ctx.fillRect(0, by, X(BASE), bh);
-          for (let j = 0; j < arrived; j++) { ctx.fillStyle = m ? U.blue : '#94a3b8'; ctx.fillRect(X(BASE + j * CH), by, X(CH) - 1, bh); }
-        }
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(0, by, X(BASE), bh);
+        for (let j = 0; j < arrived; j++) { ctx.fillStyle = m ? U.blue : '#94a3b8'; ctx.fillRect(X(BASE + j * CH), by, X(CH) - 1, bh); }
         const py = 236, done = m ? start(2) + 0.8 : start(N - 1) + 0.8, pf = ease(t, done, done + 1);
         C.text(ctx, '첫 토큰까지 입력 처리', 0, py - 8, { size: 10, weight: 600 });
         C.box(ctx, 0, py, w, 14, { fill: U.plot, r: 4 });
         if (pf > 0) { ctx.fillStyle = m ? '#fcd34d' : '#f59e0b'; ctx.beginPath(); ctx.roundRect(0, py, X(tokens) * pf, 14, 4); ctx.fill(); }
-        if (run < 0) idle(ctx, w / 2, by + 10, '질문 보내기');
         C.stamp(ctx, w / 2, gy + 48, m ? '입력 2,100토큰' : '입력 20,600토큰', m ? 'ok' : 'bad', (run - SEC + 0.6) / 0.4);
-        say(run < 0 ? '질문 보내기 버튼을 누르면 문서가 프롬프트에 들어간다.' : `${m ? '관련 조각만' : '문서 통째로'}. 입력 ${fmt(tokens)}토큰. ${notes[m]}`);
+        say(`${m ? '관련 조각만' : '문서 통째로'}. 입력 ${fmt(tokens)}토큰. ${notes[m]}`);
       },
     });
   });
@@ -363,9 +358,9 @@
     const notes = ['FP16 16GB는 GPU 12GB에 다 못 올라가 4GB가 시스템 메모리로 밀려난다.', '4비트 4.9GB는 GPU에 다 들어가고, 남은 7GB를 KV 캐시와 여유로 쓴다.'];
     hwa.scene(root, {
       height: 232, still: SEC, notes,
-      demo: { modes: ['FP16 (16GB)', '4비트 (4.9GB)'], run: '모델 올리기' },
+      demo: { modes: ['FP16 (16GB)', '4비트 (4.9GB)'], sec: 5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, run = demoRun(ui, time), need = m ? 9.8 : 32, got = run < 0 ? 0 : clamp(run / (SEC - 1)) * need;
+        const m = ui.mode, run = time - ui.runAt, need = m ? 9.8 : 32, got = clamp(run / (SEC - 1)) * need;
         C.pill(ctx, 0, 0, m ? '4비트' : 'FP16', m ? 'ok' : 'warn');
         C.text(ctx, '칸 하나 = 0.5GB', w, 11, { size: 10, align: 'right', base: 'middle' });
         const cs = Math.min(26, Math.floor((w - 20 - (COLS - 1) * 4) / COLS)), gw = COLS * cs + (COLS - 1) * 4, gx = (w - gw) / 2;
@@ -381,11 +376,10 @@
         grid(gy + 24, 0, U.blue);
         C.group(ctx, 0, sy, w, 2 * cs + 36, '시스템 메모리 (CPU 쪽)', sy + 16);
         grid(sy + 24, 24, '#f59e0b');
-        if (run < 0) idle(ctx, w / 2, sy - 7, '모델 올리기');
-        else if (m && got >= need) C.text(ctx, '남은 7GB는 KV 캐시와 여유', w / 2, sy - 7, { size: 10, weight: 600, color: GREEN[1], align: 'center', base: 'middle' });
+        if (m && got >= need) C.text(ctx, '남은 7GB는 KV 캐시와 여유', w / 2, sy - 7, { size: 10, weight: 600, color: GREEN[1], align: 'center', base: 'middle' });
         else if (!m && got > 24) C.text(ctx, '넘친 가중치는 CPU 쪽에서 읽는다', w / 2, sy - 7, { size: 10, weight: 600, color: ORANGE[1], align: 'center', base: 'middle' });
         C.stamp(ctx, w / 2, gy + 24 + cs + 2, m ? 'GPU에 다 들어감' : '4GB가 시스템 메모리로', m ? 'ok' : 'bad', (run - SEC + 0.6) / 0.4);
-        say(run < 0 ? '모델 올리기 버튼을 누르면 가중치가 GPU 메모리에 올라간다.' : `${m ? '4비트' : 'FP16'}. ${notes[m]}`);
+        say(`${m ? '4비트' : 'FP16'}. ${notes[m]}`);
       },
     });
   });

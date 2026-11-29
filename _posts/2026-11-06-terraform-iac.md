@@ -83,7 +83,7 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
 - `count`: 순번으로 부른다. `user[0]`, `user[1]`, `user[2]`
 - `for_each`: map(키와 값을 짝지은 묶음)의 키로 부른다. `user["a"]`, `user["b"]`, `user["c"]`
 
-모드를 바꿔 가며 가운데 b를 빼고, plan에 자원이 몇 개 걸리는지 비교한다.
+아래 그림은 가운데 b를 뺄 때 `count`와 `for_each`를 차례로 보여 준다. plan에 자원이 몇 개 걸리는지 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-foreach">
   <figcaption>목록에서 b를 뺄 때 count와 for_each의 plan</figcaption>
@@ -134,7 +134,7 @@ lifecycle {
 
 ## 원격 state와 잠금
 
-apply는 state를 읽고, 클라우드를 바꾸고, 새 state를 쓴다. 팀이 원격 backend에 state를 두면, 둘이 같은 state를 읽어 놓고 각자 써서 나중에 쓴 쪽이 앞의 결과를 덮는 일이 생긴다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 모드를 바꿔 가며 맨 아래 state 줄에 무엇이 남는지 비교한다.
+apply는 state를 읽고, 클라우드를 바꾸고, 새 state를 쓴다. 팀이 원격 backend에 state를 두면, 둘이 같은 state를 읽어 놓고 각자 써서 나중에 쓴 쪽이 앞의 결과를 덮는 일이 생긴다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 그림은 잠금이 없을 때와 있을 때를 차례로 보여 준다. 맨 아래 state 줄에 무엇이 남는지 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-lock">
   <figcaption>두 사람이 같은 state에 동시에 apply할 때 (시간은 대략값)</figcaption>

@@ -208,15 +208,15 @@
 
   // Demo: an external request lands on node 1 and the pod runs on node 2. SNAT hides the client; DSR keeps it and replies directly.
   on('dsr', (root) => {
-    const REQ = 2.0, BACK = 1.8, DONE = REQ + 0.3 + BACK;
+    const REQ = 2.0, BACK = 2.2, DONE = REQ + 0.3 + BACK;
     const notes = [
       'SNAT에서는 노드 1이 출발 주소를 자기 IP로 바꿔 넘긴다. 파드는 노드 1의 IP만 보고, 응답도 노드 1을 거쳐 돌아간다.',
-      'DSR에서는 출발 주소를 그대로 두고 Service IP를 IP 옵션에 실어 넘긴다. 파드는 클라이언트 IP를 보고, 응답은 노드 2에서 바로 나간다.',
+      'DSR에서는 출발 주소를 그대로 두고 Service IP를 IP 옵션에 실어 넘긴다. 파드는 클라이언트 IP를 보고, 응답은 노드 2의 eBPF가 출발 주소를 LB IP로 바꿔 노드 2에서 바로 내보낸다.',
     ];
     hwa.scene(root, {
-      height: 272, still: 6, notes, demo: { modes: ['SNAT (Cluster)', 'DSR'], run: '요청 보내기' },
+      height: 272, still: 6, notes, demo: { modes: ['SNAT (Cluster)', 'DSR'], sec: 5.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const narrow = w < 480, dsr = ui.mode === 1, r = ui.runAt === null ? -1 : time - ui.runAt;
+        const narrow = w < 480, dsr = ui.mode === 1, r = time - ui.runAt;
         const cw = narrow ? 70 : 100, g = narrow ? 12 : 30, rest = w - cw - 2 * g, n1w = Math.round(rest * 0.42), n2w = rest - n1w;
         const n1x = cw + g, n2x = n1x + n1w + g, LY = 126, pcx = n2x + n2w / 2;
         C.pill(ctx, 0, 0, dsr ? 'DSR' : 'SNAT', 'info');
@@ -224,14 +224,16 @@
         C.group(ctx, n1x, 40, n1w, 160, '노드 1');
         C.group(ctx, n2x, 40, n2w, 160, '노드 2');
         const req = [[cw, LY], [n1x + 8, LY], [n1x + n1w - 8, LY], [n2x + 8, LY], [pcx, LY], [pcx, 152]], fq = reach(req);
-        const back = dsr ? [[pcx, 192], [pcx, 222], [cw / 2, 222], [cw / 2, LY + 26]] : [[pcx, 152], [pcx, LY + 12], [n2x + 8, LY + 12], [n1x + n1w - 8, LY + 12], [n1x + 8, LY + 12], [cw, LY + 12]];
+        // DSR reply still passes node 2's eBPF, which swaps the pod IP source for the LB IP, then leaves node 2 directly.
+        const gx = n2x - g / 2, back = dsr ? [[pcx, 152], [pcx, LY + 12], [n2x + 8, LY + 12], [gx, LY + 12], [gx, 222], [cw / 2, 222], [cw / 2, LY + 26]] :[[pcx, 152], [pcx, LY + 12], [n2x + 8, LY + 12], [n1x + n1w - 8, LY + 12], [n1x + 8, LY + 12], [cw, LY + 12]];
         link(ctx, [[cw, LY], [n1x + 8, LY]]);
         link(ctx, [[n1x + n1w - 8, LY], [n2x + 8, LY]]);
         if (dsr) C.line(ctx, back, LINK, 1);
+        const fb = reach(back);
         const kq = r < 0 ? 0 : Math.min(1, r / REQ), kb = r < 0 ? 0 : Math.min(1, (r - REQ - 0.3) / BACK);
         C.card(ctx, { x: 0, y: LY - 26, w: cw, h: 52, t: narrow ? '사용자' : '클라이언트', s: '203.0.113.7' }, { lit: kb >= 1 });
         C.card(ctx, { x: n1x + 8, y: LY - 22, w: n1w - 16, h: 44, t: 'Cilium', s: 'LB IP 받음' }, { lit: kq > fq[1] && kq < fq[3] });
-        C.card(ctx, { x: n2x + 8, y: LY - 22, w: n2w - 16, h: 44, t: 'Cilium' });
+        C.card(ctx, { x: n2x + 8, y: LY - 22, w: n2w - 16, h: 44, t: 'Cilium', s: dsr ? '출발 IP → LB IP' : '' }, { lit: dsr && kb > fb[0] && kb < fb[3] });
         C.card(ctx, { x: n2x + 8, y: 152, w: n2w - 16, h: 40, t: '파드', s: '10.244.2.7' }, { lit: kq >= 1 && kb <= 0 });
         if (kq > 0 && kq < 1) {
           const p = along(req, kq), moved = kq >= fq[2], src = moved && !dsr ? 'src 192.168.0.11' : 'src 203.0.113.7';
@@ -240,8 +242,11 @@
           if (moved && dsr) tag(ctx, 'IP 옵션: LB IP', p[0], p[1] + 20, PURPLE, { size: 9, maxX: w });
         }
         if (kq >= 1) tag(ctx, dsr ? '본 IP 203.0.113.7' : '본 IP 192.168.0.11', pcx, 82, dsr ? GREEN : RED, { maxX: w });
-        if (kb > 0 && kb < 1) dot(ctx, along(back, kb), '#16a34a');
-        if (r < 0) C.text(ctx, '요청 보내기 버튼을 눌러 보자', w / 2, 250, { size: 12, align: 'center', base: 'middle' });
+        if (kb > 0 && kb < 1) {
+          const p = along(back, kb);
+          dot(ctx, p, '#16a34a');
+          if (dsr) tag(ctx, kb < fb[2] ? 'src 10.244.2.7' : 'src 203.0.113.10 (LB IP)', p[0], p[1] - 16, kb < fb[2] ? ORANGE : GREEN, { size: 9, maxX: w });
+        }
         C.stamp(ctx, w / 2, 250, dsr ? '클라이언트 IP 그대로' : '파드는 노드 1 IP만 봄', dsr ? 'ok' : 'bad', (r - DONE - 0.2) / 0.4);
         say(`${dsr ? 'DSR' : 'SNAT'}. ${notes[ui.mode]}`);
       },

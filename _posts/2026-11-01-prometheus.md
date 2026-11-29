@@ -89,7 +89,7 @@ time() - rabbitmq_poll_last_success_timestamp_seconds > 60
 - Gauge: 지금 값. 오르내린다. 큐 길이, 메모리 사용량.
 - Counter: 지금까지 쌓인 값. 늘기만 하고 프로세스가 재시작할 때만 0으로 돌아간다. 처리한 요청 수.
 
-아래 데모에서 모드를 바꿔 가며 요청 몰리게 하기를 누르고, 15초와 30초 수집 사이의 9초짜리 몰림이 아래 그래프에 남는지 비교한다.
+아래 그림은 같은 요청 흐름을 Gauge와 Counter로 차례로 내보낸다. 15초와 30초 수집 사이의 9초짜리 몰림이 아래 그래프에 남는지 비교한다.
 
 <figure class="fig" data-figure="prometheus-gauge-counter">
   <figcaption>같은 요청을 Gauge와 Counter로 내보냈을 때 남는 값</figcaption>
@@ -153,7 +153,7 @@ p99가 목표를 넘어도 Prometheus는 그 값을 TSDB에 적을 뿐 아무도
   for: 5m
 ```
 
-아래 데모에서 for 없음과 for 5m을 바꿔 가며 30분 재생하기를 누르고, 2분짜리 튐과 10분짜리 장애에 Slack 알림이 몇 개, 언제 오는지 비교한다.
+아래 그림은 같은 30분을 for 없음과 for 5m으로 차례로 보여 준다. 2분짜리 튐과 10분짜리 장애에 Slack 알림이 몇 개, 언제 오는지 비교한다.
 
 <figure class="fig" data-figure="prometheus-for">
   <figcaption>for가 없을 때와 5분일 때 같은 오류율에서 오는 알림</figcaption>

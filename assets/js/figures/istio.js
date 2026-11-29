@@ -44,7 +44,6 @@
     ctx.stroke();
   };
   const tone = (t) => ({ fill: t[0], stroke: t[2] });
-  const hint = (ctx, s, x, y) => C.text(ctx, s, x, y, { size: 12, align: 'center', base: 'middle' });
 
   // One request from pod A's app to pod B's app: iptables sends it to Envoy on each side, the hop between nodes is mTLS.
   fig('istio-path', (root) => {
@@ -246,13 +245,12 @@
     hwa.scene(root, {
       height: 214, still: 0,
       notes: ['파드 2에 간 요청이 3초씩 스레드를 붙잡아, 스레드 6개가 차고 대기 줄이 늘어난다.', '파드 2가 503을 세 번 연달아 내자 부하 분산에서 빠지고, 대기 줄이 금방 빠진다.'],
-      demo: { modes: ['서킷 브레이커 없음', '서킷 브레이커 있음'], run: '파드 2 고장 내기' },
+      demo: { modes: ['서킷 브레이커 없음', '서킷 브레이커 있음'], sec: END + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const run = ui.runAt === null ? -1 : time - ui.runAt, t = Math.min(run, END), { reqs, eject } = R[ui.mode];
-        const on = run >= 0, cut = on && t >= eject;
-        const busy = on ? reqs.filter((r) => r.start >= 0 && r.start <= t && (r.end < 0 || r.end > t)).sort((a, b) => a.start - b.start) : [];
-        const queue = on ? reqs.filter((r) => r.arrive <= t && (r.start < 0 || r.start > t)).length : 0;
-        const failed = on ? reqs.filter((r) => r.pod === 1 && r.end >= 0 && r.end <= t).length : 0;
+        const run = time - ui.runAt, t = Math.min(run, END), { reqs, eject } = R[ui.mode], cut = t >= eject;
+        const busy = reqs.filter((r) => r.start >= 0 && r.start <= t && (r.end < 0 || r.end > t)).sort((a, b) => a.start - b.start);
+        const queue = reqs.filter((r) => r.arrive <= t && (r.start < 0 || r.start > t)).length;
+        const failed = reqs.filter((r) => r.pod === 1 && r.end >= 0 && r.end <= t).length;
         C.pill(ctx, 0, 0, PILL[ui.mode], ui.mode ? 'ok' : 'warn');
         C.text(ctx, `대기 ${queue}건`, w, 11, { size: 11, weight: 700, color: queue > 3 ? U.red : U.muted, align: 'right', base: 'middle' });
         const gw = Math.min(240, w * 0.56), y0 = 32, gh = 150;
@@ -274,11 +272,10 @@
         C.arrow(ctx, [[gw + 2, y0 + 62], [px - 2, p1.y + 24]], 1, '#cbd5e1', { width: 1.2 });
         C.arrow(ctx, [[gw + 2, y0 + 62], [px - 2, p2.y + 24]], 1, cut ? '#e5e7eb' : '#cbd5e1', { width: 1.2, dash: cut ? [3, 3] : undefined });
         C.card(ctx, { ...p1, t: '결제 파드 1', s: `처리 중 ${n1}` });
-        if (on) { ctx.beginPath(); ctx.roundRect(p2.x, p2.y, p2.w, p2.h, 8); ctx.fillStyle = BAD[0]; ctx.fill(); ctx.fillStyle = C.hatch(ctx, '#fecaca'); ctx.fill(); }
-        C.card(ctx, { ...p2, t: '결제 파드 2', s: cut ? (n2 ? `제외, 남은 ${n2}` : '제외 30초') : on ? `503 ${failed}번, 대기 ${n2}` : `처리 중 ${n2}` }, on ? { fill: 'transparent', stroke: BAD[1], dash: [3, 3], dim: cut } : {});
+        ctx.beginPath(); ctx.roundRect(p2.x, p2.y, p2.w, p2.h, 8); ctx.fillStyle = BAD[0]; ctx.fill(); ctx.fillStyle = C.hatch(ctx, '#fecaca'); ctx.fill();
+        C.card(ctx, { ...p2, t: '결제 파드 2', s: cut ? (n2 ? `제외, 남은 ${n2}` : '제외 30초') : `503 ${failed}번, 대기 ${n2}` }, { fill: 'transparent', stroke: BAD[1], dash: [3, 3], dim: cut });
         const es = '503 3번 연속, 제외', ex = Math.min(px + pw / 2, w - tw(ctx, es, 13, 700) / 2 - 16);
         if (cut && t < eject + 1.2) C.stamp(ctx, ex, p2.y - 16, es, 'info', (t - eject) / 0.3);
-        if (!on) hint(ctx, '파드 2 고장 내기 버튼을 눌러 보자', w / 2, y0 + gh + 18);
         if (run >= END) C.stamp(ctx, w / 2, y0 + gh + 16, ui.mode ? '파드 2 제외, 대기 0건' : `대기 ${queue}건, 계속 늘어남`, ui.mode ? 'ok' : 'bad', (run - END) / 0.4);
         say(`${PILL[ui.mode]}. 대기 ${queue}건, 파드 2의 503 ${failed}번.`);
       },
@@ -338,10 +335,10 @@
     hwa.scene(root, {
       height: 232, still: 0,
       notes: ['사이드카는 파드마다 프록시가 하나씩 붙어, 파드 수만큼 메모리가 쌓인다.', 'ambient는 노드마다 ztunnel 하나와 waypoint 하나라, 파드가 늘어도 프록시 수가 그대로다.'],
-      demo: { modes: ['사이드카', 'ambient'], run: '파드 30개 띄우기' },
+      demo: { modes: ['사이드카', 'ambient'], sec: END + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const run = ui.runAt === null ? -1 : time - ui.runAt, amb = ui.mode === 1;
-        const pods = run < 0 ? 0 : Math.max(0, Math.min(N, Math.floor((run - 0.3) / GAP) + 1));
+        const run = time - ui.runAt, amb = ui.mode === 1;
+        const pods = Math.max(0, Math.min(N, Math.floor((run - 0.3) / GAP) + 1));
         const proxies = amb ? 4 : pods, mem = amb ? 3 * ZM + WM : pods * PM;
         C.pill(ctx, 0, 0, amb ? 'ambient' : '사이드카', amb ? 'ok' : 'warn');
         C.text(ctx, `프록시 ${proxies}개, ${mem >= 1000 ? `${(mem / 1000).toFixed(1)}GB` : `${mem}MB`}`, w, 11, { size: 11, weight: 700, color: !amb && pods > 10 ? U.red : U.text, align: 'right', base: 'middle' });
@@ -362,7 +359,6 @@
             C.text(ctx, 'ztunnel', x + nw / 2, y0 + 171.5, { size: 10, weight: 600, color: L4[1], align: 'center', base: 'middle' });
           }
         });
-        if (run < 0) hint(ctx, '파드 30개 띄우기 버튼을 눌러 보자', w / 2, y0 + 110);
         if (run >= END) C.stamp(ctx, w / 2, y0 + 100, amb ? '프록시 4개, 96MB' : '프록시 30개, 1.8GB', amb ? 'ok' : 'bad', (run - END) / 0.4);
         say(`${amb ? 'ambient' : '사이드카'}. 파드 ${pods}개, 프록시 ${proxies}개, 메모리 ${mem}MB.`);
       },

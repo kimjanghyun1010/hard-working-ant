@@ -45,7 +45,6 @@
     const of = (time) => { let x = time % T, i = 0; while (i < L.length - 1 && x >= L[i]) x -= L[i++]; return i; };
     return { n: lens.length, at, of, pos: (time) => { const i = of(time), run = (time % T) - at(i); return { i, run, t: Math.min(run, lens[i]) }; } };
   };
-  const prompt = (ctx, s, x, y) => C.text(ctx, `${s} 버튼을 눌러 보자`, x, y, { size: 12, align: 'center', base: 'middle' });
 
   // malloc reserves virtual pages only; the first write to each page faults and the kernel attaches a frame.
   fig('memory-pages', (root) => {
@@ -265,9 +264,9 @@
     ];
     const notes = ['API 파드는 request 256Mi를 0.75Gi 넘어, 노드가 모자라자 가장 먼저 축출된다.', 'request를 limit과 같게 두면 API 파드는 후보에서 빠지고, request 없이 돌던 batch가 축출된다.'];
     hwa.scene(root, {
-      height: 262, still: SEC, notes, demo: { modes: ['request 256Mi', 'request = limit'], run: '노드 메모리 채우기' },
+      height: 262, still: SEC, notes, demo: { modes: ['request 256Mi', 'request = limit'], sec: 8, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const md = ui.mode, run = ui.runAt === null ? -1 : time - ui.runAt, k = run < 0 ? 0 : clamp(run / SEC);
+        const md = ui.mode, run = time - ui.runAt, k = clamp(run / SEC);
         const g = mv(k, 0.05, 0.5), over = (p) => p.u[0] + (p.u[1] - p.u[0]) * g - p.req[md];
         const cand = k >= 0.6 ? PODS.filter((p) => over(p) > 0) : [], victim = k >= 0.75 ? cand.reduce((a, b) => (over(b) > over(a) ? b : a)) : null, gone = mv(k, 0.78, 0.9);
         const use = PODS.map((p) => (p.u[0] + (p.u[1] - p.u[0]) * g) * (p === victim ? 1 - gone : 1)), used = use.reduce((a, b) => a + b, 0), avail = Math.round((NODE - used) * 1024);
@@ -294,8 +293,7 @@
           if (isC && !isV) C.text(ctx, `+${over(p).toFixed(2)}Gi`, BX(use[j]) + 4, y + 8.5, { size: 10, weight: 700, color: ORANGE[1], base: 'middle' });
           if (isV) C.text(ctx, '축출', bx + 6, y + 8.5, { size: 10, weight: 700, color: gone > 0.5 ? U.red : '#fff', base: 'middle' });
         });
-        if (run < 0) prompt(ctx, '노드 메모리 채우기', w / 2, h - 14);
-        else C.stamp(ctx, w / 2, h - 18, md ? 'batch 축출, API 유지' : 'API가 먼저 축출됨', md ? 'ok' : 'bad', (run - SEC) / 0.4);
+        C.stamp(ctx, w / 2, h - 18, md ? 'batch 축출, API 유지' : 'API가 먼저 축출됨', md ? 'ok' : 'bad', (run - SEC) / 0.4);
         say(`${PODS[0].sub[md]}. 노드 memory.available ${avail}Mi. ${victim ? `${victim.n} 축출.` : ''}`);
       },
     });
@@ -321,9 +319,9 @@
       { pill: '큰 버퍼', ev: 'OOMKilled', stamp: 'OOMKilled, 종료 코드 137', log: '앱 로그: 없음', note: '버퍼가 몰리면 힙은 멀쩡한데 rss가 limit 2Gi에 먼저 닿는다. 커널이 SIGKILL로 끝내 로그가 없다.' },
     ];
     hwa.scene(root, {
-      height: 258, still: SEC, notes: M.map((m) => m.note), demo: { modes: ['캐시 누수', '큰 버퍼'], run: '트래픽 보내기' },
+      height: 258, still: SEC, notes: M.map((m) => m.note), demo: { modes: ['캐시 누수', '큰 버퍼'], sec: 8, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = M[ui.mode], d = DATA[ui.mode], run = ui.runAt === null ? -1 : time - ui.runAt, k = clamp(run / SEC);
+        const m = M[ui.mode], d = DATA[ui.mode], run = time - ui.runAt, k = clamp(run / SEC);
         C.pill(ctx, 0, 0, m.pill, 'info');
         ctx.font = U.font(10);
         const lg = [['heapUsed', APP], ['rss', PUR]], lgw = lg.reduce((a, [s]) => a + 24 + ctx.measureText(s).width, 0);
@@ -335,7 +333,6 @@
         C.dashed(ctx, x0, Y(HL), x1, Y(HL), BLUE[2]);
         C.text(ctx, '힙 상한 1.5G', x0 + 4, Y(HL) - 5, { size: 10, weight: 700, color: BLUE[1] });
         C.text(ctx, '시간', x1, y0 + H + 14, { size: 10, align: 'right' });
-        if (run < 0) { prompt(ctx, '트래픽 보내기', (x0 + x1) / 2, y0 + H * 0.7); say(`${m.pill}. 트래픽 보내기 버튼을 누르면 시작한다.`); return; }
         const last = Math.min(Math.round(k * N), d.heap.length - 1), xs = (j) => X(j / N);
         C.line(ctx, d.rss.slice(0, last + 1).map((v, j) => [xs(j), Y(v)]), PUR, 2);
         C.line(ctx, d.heap.slice(0, last + 1).map((v, j) => [xs(j), Y(v)]), APP, 2);

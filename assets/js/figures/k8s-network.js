@@ -200,19 +200,19 @@
       'ndots:2면 점이 2개인 이름을 그대로 먼저 묻는다. 질의 2번에 끝난다.',
     ];
     hwa.scene(root, {
-      height: 276, still: 6, notes, demo: { modes: ['ndots:5 (기본)', 'ndots:2'], run: 'api.example.com 조회' },
+      height: 276, still: 6, notes, demo: { modes: ['ndots:5 (기본)', 'ndots:2'], sec: 5.1, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const narrow = w < 480, rows = ROWS[ui.mode], r = ui.runAt === null ? -1 : time - ui.runAt;
-        const sent = r < 0 ? 0 : Math.min(rows.length, Math.floor(r / GAP) + 1), n = sent * 2, end = rows.length * GAP + 0.2;
+        const narrow = w < 480, rows = ROWS[ui.mode], r = time - ui.runAt;
+        const sent = Math.min(rows.length, Math.floor(r / GAP) + 1), n = sent * 2, end = rows.length * GAP + 0.2;
         const pw = narrow ? 96 : 160, cw = narrow ? 92 : 130;
-        C.pill(ctx, 0, 0, r < 0 ? '조회 전' : `질의 ${n}번`, n > 2 ? 'bad' : 'info');
+        C.pill(ctx, 0, 0, `질의 ${n}번`, n > 2 ? 'bad' : 'info');
         ctx.font = U.font(10);
         C.legend(ctx, w - 24 - ctx.measureText('응답 없음').width - 24, 11, [['응답', '#22c55e'], ['없음', U.red]]);
         link(ctx, [[pw, 56], [w - cw, 56]]);
         C.card(ctx, { x: 0, y: 34, w: pw, h: 44, t: '파드', s: `ndots:${ui.mode ? 2 : 5}` });
         C.card(ctx, { x: w - cw, y: 34, w: cw, h: 44, t: 'CoreDNS' });
         const cur = Math.floor(r / GAP);
-        if (r >= 0 && cur < rows.length) {
+        if (cur < rows.length) {
           const u = r - cur * GAP, last = cur === rows.length - 1, out = [[pw, 56], [w - cw, 56]];
           if (u < 0.5) [-4, 4].forEach((dy) => dot(ctx, along(out.map(([x, y]) => [x, y + dy]), ease(u, 0, 0.45)), U.blue, 4));
           else if (u < 0.95) [-4, 4].forEach((dy) => dot(ctx, along(out.slice().reverse().map(([x, y]) => [x, y + dy]), ease(u, 0.5, 0.9)), last ? '#16a34a' : U.red, 4));
@@ -228,7 +228,6 @@
           tag(ctx, 'A', w - 58, y, col, { size: 9, a: ease(u, 0, 0.2) });
           tag(ctx, 'AAAA', w - 24, y, col, { size: 9, a: ease(u, 0, 0.2) });
         });
-        if (r < 0) C.text(ctx, '조회 버튼을 눌러 보자', w / 2, 170, { size: 12, align: 'center', base: 'middle' });
         C.stamp(ctx, w / 2, 256, ui.mode ? '질의 2번에 끝' : '8번 중 6번 헛걸음', ui.mode ? 'ok' : 'bad', (r - end) / 0.4);
         say(`ndots:${ui.mode ? 2 : 5}. 질의 ${n}번. ${notes[ui.mode]}`);
       },

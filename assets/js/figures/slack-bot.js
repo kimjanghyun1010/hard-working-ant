@@ -210,14 +210,13 @@
         note: 'ack를 먼저 보내면 슬랙은 0.1초 만에 200을 받고, 일은 그 뒤에 한 번만 한다.' },
     ];
     hwa.scene(root, {
-      height: 266, notes: SC.map((s) => s.note), demo: { modes: SC.map((s) => s.pill), run: '무거운 일 시키기' },
+      height: 266, still: SEC + 0.6, notes: SC.map((s) => s.note), demo: { modes: SC.map((s) => s.pill), sec: SEC + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const sc = SC[ui.mode], run = ui.runAt === null ? -1 : time - ui.runAt, tt = clamp(run / SEC, 0, 1) * sc.span;
+        const sc = SC[ui.mode], run = time - ui.runAt, tt = clamp(run / SEC, 0, 1) * sc.span;
         const replies = sc.marks.filter(([j, v]) => j === 3 && tt >= v).length;
         C.pill(ctx, 0, 0, sc.pill, sc.tone);
         C.text(ctx, `답 ${replies}번`, w, 15, { size: 12, weight: 700, color: replies > 1 ? U.red : U.text, align: 'right' });
         const g = lanes(ctx, w, 44, sc, tt);
-        if (run < 0) C.text(ctx, '무거운 일 시키기 버튼을 눌러 보자', g.mid[0], g.mid[1], { size: 12, align: 'center', base: 'middle' });
         C.stamp(ctx, g.mid[0], g.below, sc.stamp[0], sc.stamp[1], (run - SEC) / 0.4);
         say(`${sc.pill}. ${sc.note}`);
       },
@@ -232,19 +231,19 @@
       { pill: 'event_id로 거름', tone: 'ok', stamp: ['답 1번', 'ok'], note: '처음 본 event_id만 저장하고 통과시켜, 1회차는 200만 돌려주고 건너뛴다. 200을 받은 슬랙은 더 보내지 않는다.' },
     ];
     hwa.scene(root, {
-      height: 262, notes: MODES.map((m) => m.note), demo: { modes: MODES.map((m) => m.pill), run: '재전송 일으키기' },
+      height: 262, still: SEC + 0.6, notes: MODES.map((m) => m.note), demo: { modes: MODES.map((m) => m.pill), sec: SEC + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, M = MODES[m], run = ui.runAt === null ? -1 : time - ui.runAt, t = Math.max(0, run);
+        const m = ui.mode, M = MODES[m], run = time - ui.runAt, t = run;
         const nar = w < 480, sl = nar ? 70 : 120, g = nar ? 14 : 44, gx = sl + g, gw = nar ? 118 : 210, cx = gx + gw + g, cw = w - cx;
         const lis = { x: gx + 8, y: 66, w: gw - 16, h: 50, t: '리스너', s: m ? 'event_id 확인' : '바로 처리' };
         const sto = { x: gx + 8, y: 146, w: gw - 16, h: 54, t: m ? '저장소' : '저장소 없음' }, ly = lis.y + 25, lx = lis.x + lis.w / 2;
-        const done = (j) => j * GAP + (m ? 2.0 : 1.3), replies = run < 0 ? 0 : m ? (t >= done(0) ? 1 : 0) : [0, 1].filter((j) => t >= done(j)).length;
+        const done = (j) => j * GAP + (m ? 2.0 : 1.3), replies = m ? (t >= done(0) ? 1 : 0) : [0, 1].filter((j) => t >= done(j)).length;
         C.pill(ctx, 0, 0, M.pill, M.tone);
         C.text(ctx, `답 ${replies}번`, w, 15, { size: 12, weight: 700, color: replies > 1 ? U.red : U.text, align: 'right' });
 
         C.group(ctx, 0, 40, sl, 170, '슬랙', 56);
         TRY.forEach(([a, b], j) => {
-          const on = j < 2 && run >= j * GAP, stop = j >= 2 && run >= 0 && t >= done(1);
+          const on = j < 2 && run >= j * GAP, stop = j >= 2 && t >= done(1);
           C.text(ctx, a, 10, 84 + j * 31, { size: 10, weight: 600, color: on ? U.text : U.muted });
           C.text(ctx, stop ? '안 보냄' : b, 10, 97 + j * 31, { size: 9, color: on ? COL[j ? 'warn' : 'blue'][1] : U.muted });
         });
@@ -254,11 +253,11 @@
         C.arrow(ctx, [[lis.x + lis.w + 2, ly], [cx - 2, ly]], 1, '#cbd5e1');
         if (m) { C.line(ctx, [[lx, lis.y + lis.h], [lx, sto.y]], '#cbd5e1', 1.5); }
         C.card(ctx, lis, { fill: '#fff' });
-        sto.s = m ? (t >= 1.0 && run >= 0 ? 'Ev06ABC 처리함' : '비어 있음') : '';
+        sto.s = m ? (t >= 1.0 ? 'Ev06ABC 처리함' : '비어 있음') : '';
         C.card(ctx, sto, m ? { fill: '#fff' } : { dim: true, dash: [4, 3], fill: U.plot });
 
         for (let j = 0; j < 2; j++) {
-          if (run < 0 || t >= done(j)) continue;
+          if (t >= done(j)) continue;
           const d = j * GAP;
           if (t < d) continue;
           const col = COL[j ? 'warn' : 'blue'], gate = m && j > 0;
@@ -276,7 +275,6 @@
           C.box(ctx, cx + 8, y, cw - 16, 26, { fill: c[0], stroke: c[2], r: 6 });
           C.text(ctx, k ? '같은 답' : '답', cx + 16, y + 13.5, { size: 10, weight: 600, color: c[1], base: 'middle' });
         }
-        if (run < 0) C.text(ctx, '재전송 일으키기 버튼을 눌러 보자', w / 2, 236, { size: 12, align: 'center', base: 'middle' });
         C.stamp(ctx, w / 2, 236, M.stamp[0], M.stamp[1], (run - SEC) / 0.4);
         say(`${M.pill}. ${M.note}`);
       },

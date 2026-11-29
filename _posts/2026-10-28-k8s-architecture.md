@@ -74,7 +74,7 @@ API 서버는 kubectl이 보낸 요청을 차례로 검사하고, 모두 통과�
 5대 → 과반 3 → 2대 고장까지 견딤
 ```
 
-아래 데모에서 멤버 수를 고르고 한 대씩 꺼서, 3대와 4대가 몇 번째 고장에서 쓰기를 멈추는지 비교한다.
+아래 그림은 etcd 3대와 4대에서 멤버를 한 대씩 끄는 모습을 차례로 보여 준다. 몇 번째 고장에서 쓰기를 멈추는지 비교한다.
 
 <figure class="fig" data-figure="k8s-architecture-etcd">
   <figcaption>etcd 멤버가 하나씩 죽을 때 쓰기가 멈추는 시점</figcaption>
@@ -117,7 +117,7 @@ ReplicaSet 컨트롤러가 만든 파드는 노드 칸(`nodeName`)이 비어 있
   <figcaption>거르기, 점수, 바인딩 순서로 노드를 고르는 과정</figcaption>
 </figure>
 
-거르기에서 재는 자리는 실제 사용량이 아니라 **request 합계**다. request는 파드가 "이만큼은 쓰겠다"고 미리 적어 둔 양이다. 아래 데모에서 새 파드의 request를 500m(0.5코어)과 2000m(2코어)으로 바꿔 가며 파드 만들기를 눌러 결과를 비교한다.
+거르기에서 재는 자리는 실제 사용량이 아니라 **request 합계**다. request는 파드가 "이만큼은 쓰겠다"고 미리 적어 둔 양이다. 아래 그림은 새 파드의 request가 500m(0.5코어)일 때와 2000m(2코어)일 때를 차례로 보여 주며 결과를 비교한다.
 
 <figure class="fig" data-figure="k8s-architecture-pending">
   <figcaption>request 합계로 자리를 재는 스케줄러 (노드마다 CPU 4개)</figcaption>

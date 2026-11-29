@@ -118,7 +118,7 @@ sharing:
         replicas: 4
 ```
 
-아래 데모에서 모드를 바꿔 실험 넷을 제출하면 통째로 할당과 time-slicing에서 실험이 끝나는 시각을 비교할 수 있다.
+아래 그림은 실험 넷을 통째로 할당과 time-slicing으로 돌리는 모습을 차례로 보여 준다. 실험이 끝나는 시각을 비교한다.
 
 <figure class="fig" data-figure="gpu-kubeflow-timeslice">
   <figcaption>실험 넷을 통째로 할당과 time-slicing으로 돌릴 때 (시간은 모양을 보여 주는 대략값)</figcaption>
@@ -186,7 +186,7 @@ DRA 자원에는 아직 선점(preemption)이 없다. 우선순위가 높은 파
 
 CUDA 컨테이너 이미지에는 `libcuda.so`가 없다. 드라이버는 호스트 커널에 붙어 있어서, 이미지에 넣으면 노드마다 버전이 어긋난다. 그런데 컨테이너 프로세스를 실제로 띄우는 기본 런타임 runc는 이미지에 있는 것만 넣는다.
 
-nvidia 런타임(NVIDIA Container Toolkit)은 runc를 감싼 얇은 래퍼다. 시작 직전에 GPU 장치 파일과 호스트 드라이버 라이브러리를 컨테이너 설정에 더하고 runc를 부른다. 아래 데모에서 런타임을 runc와 nvidia 런타임으로 바꿔 컨테이너를 시작하면 같은 이미지 안에 무엇이 더해지는지 비교할 수 있다.
+nvidia 런타임(NVIDIA Container Toolkit)은 runc를 감싼 얇은 래퍼다. 시작 직전에 GPU 장치 파일과 호스트 드라이버 라이브러리를 컨테이너 설정에 더하고 runc를 부른다. 아래 그림은 같은 이미지를 runc와 nvidia 런타임으로 시작하는 모습을 차례로 보여 준다. 이미지 안에 무엇이 더해지는지 비교한다.
 
 <figure class="fig" data-figure="gpu-kubeflow-toolkit">
   <figcaption>같은 CUDA 이미지를 runc와 nvidia 런타임으로 시작할 때</figcaption>

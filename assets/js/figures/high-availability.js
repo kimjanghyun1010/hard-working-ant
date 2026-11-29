@@ -226,7 +226,7 @@
     });
   }
 
-  // Timeline lanes, as in the CPU post: blocks are work, double arrows are waits. demo turns scenes into modes.
+  // Timeline lanes, as in the CPU post: blocks are work, double arrows are waits. demo plays the scenes as modes.
   {
     const FILL = { try: '#f87171', ok: '#16a34a', sec: U.purple, write: U.blue, repl: U.purple, back: U.red, pri: '#60a5fa', mute: '#94a3b8' };
     const ARC = { wait: '#94a3b8', down: U.red };
@@ -244,10 +244,10 @@
       fig(id, {
         height: 44 + maxL * LH + 30, still: (n - 1) * (SEC + HOLD) + SEC,
         scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-        notes: scenes.map((s) => s.say), demo,
+        notes: scenes.map((s) => s.say), demo: demo && { ...demo, sec: SEC + 0.5, hold: 2.5 },
         frame: (ctx, w, h, time, say, ui) => {
           const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-          const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD);
+          const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD);
           const k = clamp(run / SEC), t = k * s.span;
           C.pill(ctx, 0, 0, s.pill, s.tone);
           const x0 = Math.min(76, w * 0.2), x1 = w - 8, top = 40, base = top + s.lanes.length * LH + 4;
@@ -276,7 +276,6 @@
           if (s.event && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
           if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
           if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, ly(s.stampLane) + LH / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-          if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
           say(`${s.pill}. ${s.say}`);
         },
       });
@@ -287,7 +286,7 @@
     tl('rollback', [
       { pill: 'w: 1', tone: 'bad', span: 24, lanes: rl, ticks: rt, segs: [[1, 0.4, 2.4, 'write', 'X'], [0, 2.4, 3.6, 'ok', '성공'], [2, 16, 24, 'pri', 'Primary'], [1, 19, 21.4, 'back', '롤백'], [1, 21.4, 24, 'mute', '']], arcs: [[1, 4, 19, 'down', 'rs0 멈춤'], [2, 4, 16, 'wait', '선거']], event: [4, 'rs0 장애'], stamp: ['성공한 쓰기 X 사라짐', 'bad'], stampLane: 0, say: 'Primary rs0만 X를 받고 바로 성공을 돌려준 뒤 멈췄다. X가 없는 rs1이 Primary가 되고, 돌아온 rs0은 X를 롤백한다.' },
       { pill: 'w: majority', tone: 'ok', span: 24, lanes: rl, ticks: rt, segs: [[1, 0.4, 2.4, 'write', 'X'], [2, 2.4, 3.2, 'repl', ''], [0, 3.2, 4, 'ok', ''], [2, 16, 24, 'pri', 'Primary, X 있음'], [1, 19, 24, 'mute', 'Secondary']], arcs: [[1, 4, 19, 'down', 'rs0 멈춤'], [2, 4, 16, 'wait', '선거']], event: [4, 'rs0 장애'], stamp: ['쓰기 X 남음', 'ok'], stampLane: 0, say: 'X가 rs1까지 복제된 뒤에 성공을 돌려준다. rs0이 멈춰도 X를 가진 rs1이 Primary가 되어 X가 남는다.' },
-    ], { SEC: 7.5, demo: { modes: ['w: 1', 'w: majority'], run: '쓰고 Primary 끄기' } });
+    ], { SEC: 7.5, demo: { modes: ['w: 1', 'w: majority'] } });
   }
 
   // keepalived pair in front of three kube-apiservers: VRRP adverts every second, VIP moves about 3.6 s after they stop.

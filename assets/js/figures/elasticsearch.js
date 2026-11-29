@@ -50,7 +50,6 @@
     tag(ctx, s, x, y, s[0] === 'P' ? BLUE : REP, { w, a, dash, size: 10 });
     if (lit) { ctx.beginPath(); ctx.roundRect(x - w / 2 - 1.5, y - 10.5, w + 3, 21, 6); ctx.strokeStyle = U.accent; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1; }
   };
-  const hint = (ctx, w, y, s) => C.text(ctx, `${s} 버튼을 눌러 보자`, w / 2, y, { size: 12, align: 'center', base: 'middle' });
 
   each('layout', (root) => {
     const SEC = 5.5, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
@@ -110,15 +109,15 @@
     const P = 0.9, F0 = 2.4, OUT = F0 + 3 * P;
     const notes = ['역할 겸용: 집계가 선출된 마스터의 힙까지 채워 leader check에 답하지 못하고, 세 번 실패하면 재선출이 일어난다.', '전용 마스터: 집계는 데이터 노드만 받는다. 데이터 노드가 바빠도 마스터는 확인에 계속 답한다.'];
     hwa.scene(root, {
-      height: 262, still: 0, notes, demo: { modes: ['역할 겸용', '전용 마스터'], run: '무거운 집계 보내기' },
+      height: 262, still: OUT + 1.2, notes, demo: { modes: ['역할 겸용', '전용 마스터'], sec: OUT + 1.2, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const ded = ui.mode === 1, run = ui.runAt === null ? -1 : time - ui.runAt, small = w < 480;
+        const ded = ui.mode === 1, run = time - ui.runAt, small = w < 480;
         const nw = (w - 20) / 3, col = (j) => j * (nw + 10), nodeY = 62, nodeH = 84;
         const fails = ded || run < F0 ? 0 : Math.min(3, Math.floor((run - F0) / P) + 1), out = !ded && run >= OUT;
         C.pill(ctx, 0, 0, out ? '마스터 재선출 중' : ded ? 'master 3대 + data 3대' : 'node 3대, 역할 겸용');
         const heap = (j) => {
           const top = ded ? 82 : j === 0 ? 96 : 84;
-          return run < 0 ? 38 : 38 + (top - 38) * ease(run, 0.3, F0);
+          return 38 + (top - 38) * ease(run, 0.3, F0);
         };
         const nodes = [0, 1, 2].map((j) => ({ x: col(j), y: nodeY, w: nw, h: nodeH }));
         nodes.forEach((b, j) => {
@@ -133,9 +132,9 @@
           ctx.fillStyle = U.cell; ctx.fillRect(bx, by, bw, 10);
           ctx.fillStyle = v >= 90 ? U.red : v >= 75 ? '#f59e0b' : '#94a3b8'; ctx.fillRect(bx, by, bw * v / 100, 10);
           // Aggregations dropping in from above while the load runs.
-          if (run >= 0 && run < 6) for (let n = 0; n < 2; n++) {
-            const ph = ((run + n * 0.45 + j * 0.2) % 0.9) / 0.9;
-            if (run > n * 0.45) tag(ctx, '집계', b.x + b.w / 2, 30 + ph * (b.y - 30), ORANGE, { size: 9, a: 1 - ph * 0.6, h: 16 });
+          if (run < 6) {
+            const ph = ((run + j * 0.3) % 0.9) / 0.9;
+            tag(ctx, '집계', b.x + b.w / 2, 38 + ph * (b.y - 46), ORANGE, { size: 9, a: 1 - ph * 0.6, h: 16 });
           }
         });
         // Leader checks: each node asks the elected master once per period.
@@ -146,7 +145,7 @@
           const sx = col(j) + nw / 2 + (ded ? 0 : -8), tx = mb.x + mb.w / 2 + (ded ? (j - 1) * 12 : 8 + n * 10), yy = ded ? ly : ly - 8 + n * 8;
           const path = ded ? [[sx, nodeY + nodeH], [sx, yy], [tx, yy], [tx, mb.y]] : [[sx, nodeY + nodeH], [sx, yy], [tx, yy], [tx, nodeY + nodeH]];
           C.line(ctx, path, LINE, 1);
-          if (run < 0 || out) return;
+          if (out) return;
           const ph = ((run + n * 0.3) % P) / P, failing = !ded && run >= F0;
           if (ph < 0.5) dot(ctx, at(path, ph * 2), failing ? U.red : U.accent, 3.5);
           else if (!failing) dot(ctx, at(rev(path), (ph - 0.5) * 2), U.accent, 3.5);
@@ -155,8 +154,7 @@
           const s = out ? '마스터를 잃음, 새 선거 시작' : fails ? `leader check 실패 ${fails}/3` : 'leader check: 1초마다, 10초 무응답 3번이면 고장';
           C.text(ctx, s, w / 2, 200, { size: small ? 10 : 11, weight: fails ? 700 : 500, color: fails ? U.red : U.muted, align: 'center', base: 'middle' });
         }
-        if (run >= 0) C.stamp(ctx, w / 2, 244, ded ? '데이터 노드만 바쁘고 마스터는 응답' : '마스터 재선출, 상태 변경 멈춤', ded ? 'ok' : 'bad', (run - OUT - 0.3) / 0.4);
-        else hint(ctx, w, 244, '무거운 집계 보내기');
+        C.stamp(ctx, w / 2, 244, ded ? '데이터 노드만 바쁘고 마스터는 응답' : '마스터 재선출, 상태 변경 멈춤', ded ? 'ok' : 'bad', (run - OUT - 0.3) / 0.4);
         say(`${ded ? '전용 마스터' : '역할 겸용'}. ${notes[ui.mode]}`);
       },
     });
@@ -348,17 +346,18 @@
   each('queue', (root) => {
     const SIMS = [simQueue(40, false), simQueue(6, true)], QS = [40, 6];
     const notes = ['큐 키우기: 429는 없지만 큐가 길게 쌓여, 3초에 들어온 API 쓰기가 앞선 bulk 뒤에서 오래 대기한다.', '429 백오프: 큐가 차면 거절하고 클라이언트가 잠시 멈춘다. 큐가 짧아 API 쓰기가 금방 처리되고, 끝나는 시각은 같다.'];
+    const SEC = Math.max(...SIMS.map((x) => x.fin)) + 1.1;
     hwa.scene(root, {
-      height: 286, still: 0, notes, demo: { modes: ['큐 키우기', '429 받고 백오프'], run: 'bulk 60건 보내기' },
+      height: 286, still: SEC, notes, demo: { modes: ['큐 키우기', '429 받고 백오프'], sec: SEC, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, sim = SIMS[m], run = ui.runAt === null ? -1 : time - ui.runAt, small = w < 480;
-        const fr = run < 0 ? null : sim.frames[Math.min(sim.frames.length - 1, Math.floor(run / sim.DT))];
+        const m = ui.mode, sim = SIMS[m], run = time - ui.runAt, small = w < 480;
+        const fr = sim.frames[Math.min(sim.frames.length - 1, Math.floor(run / sim.DT))];
         const cw = small ? 50 : 76, gx = cw + 24, gw = w - gx, qx = gx + 10, qw = gw - 20, cellW = (qw - 19 * 2) / 20;
-        const q = fr ? fr.q : [], th = fr ? fr.th : [], done = fr ? fr.done : 0, ended = run >= 0 && sim.fin !== null && run >= sim.fin;
+        const { q, th, done } = fr, ended = sim.fin !== null && run >= sim.fin;
         C.pill(ctx, 0, 0, m ? 'queue_size 6 + 백오프' : 'queue_size 40');
-        C.text(ctx, `큐 ${q.length}  429 ${fr ? fr.rej : 0}`, w, 11, { size: 10, weight: 700, color: q.length > 12 ? ORANGE[1] : U.text, align: 'right', base: 'middle' });
+        C.text(ctx, `큐 ${q.length}  429 ${fr.rej}`, w, 11, { size: 10, weight: 700, color: q.length > 12 ? ORANGE[1] : U.text, align: 'right', base: 'middle' });
         const bulk = { x: 0, y: 70, w: cw, h: 56 }, api = { x: 0, y: 178, w: cw, h: 44 };
-        unit(ctx, bulk, 'bulk', `남은 ${fr ? fr.left : 60}`, { size: 11, subSize: 9 });
+        unit(ctx, bulk, 'bulk', `남은 ${fr.left}`, { size: 11, subSize: 9 });
         unit(ctx, api, 'API', '쓰기 1건', { size: 11, subSize: 9, col: PURPLE });
         C.group(ctx, gx, 34, gw, 212, 'data 노드', 50);
         C.text(ctx, 'write 큐', qx, 66, { size: 9, base: 'middle' });
@@ -373,7 +372,7 @@
         for (let j = 0; j < 4; j++) {
           const x = qx + j * (tw4 + 6), job = th[j];
           C.box(ctx, x, 132, tw4, 26, { r: 5 });
-          if (job && run >= 0) {
+          if (job) {
             ctx.fillStyle = job.api ? PURPLE[0] : BLUE[0];
             ctx.fillRect(x + 1, 133, (tw4 - 2) * Math.min(1, (run - job.start) / 0.5), 24);
             C.text(ctx, job.api ? 'API' : 'bulk', x + tw4 / 2, 145.5, { size: 9, weight: 600, color: job.api ? PURPLE[1] : BLUE[1], align: 'center', base: 'middle' });
@@ -382,16 +381,15 @@
         C.text(ctx, `처리 ${Math.min(done, 61)}/61 (bulk 60, API 1)`, qx, 178, { size: 9, base: 'middle' });
         C.box(ctx, qx, 186, qw, 10, { fill: U.cell, stroke: U.cell, r: 3 });
         if (done) C.box(ctx, qx, 186, qw * Math.min(1, done / 61), 10, { fill: '#94a3b8', stroke: '#94a3b8', r: 3 });
-        C.text(ctx, run < 0 ? '' : `${Math.min(run, sim.fin || run).toFixed(1)}초`, qx + qw, 178, { size: 10, weight: 600, color: U.text, align: 'right', base: 'middle' });
+        C.text(ctx, `${Math.min(run, sim.fin || run).toFixed(1)}초`, qx + qw, 178, { size: 10, weight: 600, color: U.text, align: 'right', base: 'middle' });
         // Requests in flight: out to the queue, and a red 429 back when the queue was full.
-        if (run >= 0) sim.sends.forEach((s) => {
+        sim.sends.forEach((s) => {
           const from = s.api ? [cw, api.y + api.h / 2] : [cw, bulk.y + bulk.h / 2], to = [qx - 2, 80], d = run - s.at;
           if (d >= 0 && d < 0.35) dot(ctx, mix(from, to, d / 0.35), s.api ? U.purple : U.blue, 3.5);
           else if (!s.ok && d >= 0.35 && d < 0.8) tag(ctx, '429', ...mix(to, from, (d - 0.35) / 0.45), RED, { size: 9, h: 16 });
         });
-        if (run >= 0 && run > 3 + sim.apiWait + 0.5) C.text(ctx, `대기 ${sim.apiWait.toFixed(1)}초`, cw / 2, api.y + api.h + 12, { size: 10, weight: 700, color: m ? U.text : U.red, align: 'center', base: 'middle' });
-        if (run >= 0) C.stamp(ctx, w / 2, h - 18, `${sim.fin.toFixed(1)}초에 끝, API ${sim.apiWait.toFixed(1)}초 대기`, m ? 'ok' : 'bad', ended ? (run - sim.fin - 0.2) / 0.4 : 0);
-        else hint(ctx, w, h - 18, 'bulk 60건 보내기');
+        if (run > 3 + sim.apiWait + 0.5) C.text(ctx, `대기 ${sim.apiWait.toFixed(1)}초`, cw / 2, api.y + api.h + 12, { size: 10, weight: 700, color: m ? U.text : U.red, align: 'center', base: 'middle' });
+        C.stamp(ctx, w / 2, h - 18, `${sim.fin.toFixed(1)}초에 끝, API ${sim.apiWait.toFixed(1)}초 대기`, m ? 'ok' : 'bad', ended ? (run - sim.fin - 0.2) / 0.4 : 0);
         say(`${m ? '429 백오프' : '큐 키우기'}. 큐 최대 ${sim.maxQ}건, ${sim.fin.toFixed(1)}초에 끝, API 쓰기 ${sim.apiWait.toFixed(1)}초 대기.`);
       },
     });

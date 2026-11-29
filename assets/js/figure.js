@@ -54,7 +54,8 @@ hwa.loopScenes = (sec, hold, n) => ({ n, at: (i) => i * (sec + hold), of: (t) =>
 // A canvas scene sized to its container. frame(ctx, w, h, t, say, ui) draws one frame at time t (seconds).
 // scenes = { n, at(i) -> start time, of(t) -> index } adds numbered buttons that show and jump to each scene.
 // The figcaption moves inside the card as its one-line note; notes[i] replaces it per scene, numbered ①②③.
-// demo = { modes: [labels], run: label } adds mode toggles and a run button; ui = { mode, runAt } reaches frame.
+// demo = { modes: [labels], sec, hold } plays each mode in turn like a scene; buttons show the mode names.
+// ui = { mode, runAt } reaches frame: the mode on screen and when its run started.
 const NUM = '①②③④⑤⑥';
 hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo }) => {
   root.insertAdjacentHTML('afterbegin', '<div class="cv-box" title="클릭하면 멈추거나 다시 재생한다"><canvas role="img"></canvas></div>');
@@ -62,32 +63,8 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo }) => {
   let w = 0, t = hwa.reduced ? still : 0, label = '', ctl, shown = -1, noted = -1;
   const say = (text) => { if (text !== label) { label = text; canvas.setAttribute('aria-label', text); } };
   const ui = { mode: 0, runAt: null };
-  if (demo) {
-    const bar = document.createElement('div'), go = document.createElement('button');
-    bar.className = 'cv-demo';
-    const modes = document.createElement('div');
-    modes.className = 'cv-modes';
-    demo.modes.forEach((s, i) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = s;
-      b.setAttribute('aria-pressed', i === 0);
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        ui.mode = i;
-        if (ui.runAt !== null) ui.runAt = t;
-        modes.querySelectorAll('button').forEach((x, j) => x.setAttribute('aria-pressed', j === i));
-        render();
-      });
-      modes.append(b);
-    });
-    go.type = 'button';
-    go.className = 'cv-run';
-    go.textContent = demo.run;
-    go.addEventListener('click', (e) => { e.stopPropagation(); ui.runAt = t; render(); ctl.play(); });
-    bar.append(modes, go);
-    box.append(bar);
-  }
+  const len = demo ? (demo.sec ?? 8) + (demo.hold ?? 2) : 0;
+  if (demo) scenes = hwa.loopScenes(len, 0, demo.modes.length);
   const cap = root.querySelector('figcaption');
   if (cap) { cap.classList.add('cv-note'); box.append(cap); }
   const nav = scenes && scenes.n > 1 ? document.createElement('div') : null;
@@ -97,8 +74,9 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo }) => {
     for (let i = 0; i < scenes.n; i++) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.textContent = i + 1;
-      b.setAttribute('aria-label', `장면 ${i + 1} / ${scenes.n}`);
+      b.textContent = demo ? demo.modes[i] : i + 1;
+      if (demo) b.className = 'cv-tab';
+      b.setAttribute('aria-label', demo ? demo.modes[i] : `장면 ${i + 1} / ${scenes.n}`);
       b.addEventListener('click', (e) => { e.stopPropagation(); t = scenes.at(i) + 0.001; render(); ctl.play(); });
       nav.append(b);
     }
@@ -106,10 +84,11 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo }) => {
   }
   const render = () => {
     ctx.clearRect(0, 0, w, height);
+    if (demo) { ui.mode = scenes.of(t); ui.runAt = t - (t % len); }
     frame(ctx, w, height, t, say, ui);
     const cur = nav ? scenes.of(t) : -1;
     if (cur !== shown) { shown = cur; nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', i === cur)); }
-    const ni = demo ? ui.mode : Math.max(0, cur);
+    const ni = Math.max(0, cur);
     if (cap && notes && ni !== noted) { noted = ni; cap.textContent = notes.length > 1 ? `${NUM[ni]} ${notes[ni]}` : notes[0]; }
   };
   const fit = () => {

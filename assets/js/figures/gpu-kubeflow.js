@@ -34,26 +34,25 @@
   };
   const fig = (id, o) => document.querySelectorAll(`[data-figure="gpu-kubeflow-${id}"]`).forEach((root) => hwa.scene(root, o));
 
-  // Demo: the same CUDA image started by runc gets no GPU; the nvidia runtime adds device files and host libraries.
+  // The same CUDA image started by runc gets no GPU; the nvidia runtime adds device files and host libraries.
   {
     const notes = ['runc는 이미지만으로 컨테이너를 시작한다. 장치 파일이 없어 GPU를 찾지 못한다.', 'nvidia 런타임은 같은 이미지에 장치 파일과 호스트 드라이버 라이브러리를 더한다.'];
     fig('toolkit', {
-      height: 292, notes, demo: { modes: ['runc', 'nvidia 런타임'], run: '컨테이너 시작' },
+      height: 292, still: 4, notes, demo: { modes: ['runc', 'nvidia 런타임'], sec: 4, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const nv = ui.mode === 1, run = ui.runAt === null ? -1 : time - ui.runAt;
+        const nv = ui.mode === 1, run = time - ui.runAt;
         const hw = Math.round(w * 0.3), mw = Math.max(80, Math.round(w * 0.22)), mx = hw + 10, cx0 = mx + mw + 10, cw = w - cx0;
-        C.pill(ctx, 0, 0, run < 0 ? '시작 전' : nv ? 'nvidia 런타임' : 'runc', run < 0 ? 'info' : nv ? 'ok' : 'bad');
+        C.pill(ctx, 0, 0, nv ? 'nvidia 런타임' : 'runc', nv ? 'ok' : 'bad');
         C.group(ctx, 0, 34, hw, 220, '호스트', 50);
         const host = [{ x: 8, y: 70, w: hw - 16, h: 44, t: '/dev/nvidia0', s: '장치 파일', size: 11 }, { x: 8, y: 132, w: hw - 16, h: 44, t: 'libcuda.so', s: '드라이버', size: 11 }];
         host.forEach((b) => C.card(ctx, b));
         const rt = { x: mx, y: 101, w: mw, h: 44, t: 'containerd', s: nv ? 'nvidia 런타임' : 'runc', size: 11 };
-        C.card(ctx, rt, { lit: run >= 0 && run < 2.8 });
+        C.card(ctx, rt, { lit: run < 2.8 });
         C.arrow(ctx, [[hw + 1, 123], [mx - 1, 123]], 1, '#cbd5e1');
         C.arrow(ctx, [[mx + mw + 1, 123], [cx0 - 1, 123]], 1, '#cbd5e1');
-        const a = run < 0 ? 0 : ease(run, 0, 0.8);
+        const a = ease(run, 0, 0.8);
         C.box(ctx, cx0, 34, cw, 220, { fill: a > 0 ? U.plot : '#fff', dash: a > 0 ? null : [4, 3], r: 10 });
         C.text(ctx, '컨테이너', cx0 + 10, 50, { weight: 600 });
-        if (run < 0) { C.text(ctx, '시작 버튼을 눌러 보자', cx0 + cw / 2, 123, { size: 11, align: 'center', base: 'middle' }); say('컨테이너 시작 전. 모드를 고르고 시작 버튼을 누른다.'); return; }
         const sx = cx0 + 8, sw = cw - 16, slots = [[70, '/dev/nvidia0'], [132, 'libcuda.so']];
         ctx.globalAlpha = a;
         C.card(ctx, { x: sx, y: 194, w: sw, h: 44, t: 'CUDA 이미지', s: '런타임 라이브러리', size: 11 });
@@ -157,7 +156,7 @@
     });
   }
 
-  // Lanes on a time axis: blocks for work, double arrows for waits. demo turns scenes into modes.
+  // Lanes on a time axis: blocks for work, double arrows for waits. demo plays the scenes as compared modes.
   const FILL = { a: U.blue, b: U.purple, c: '#14b8a6', d: '#f59e0b', cpu: '#94a3b8', ok: '#22c55e', bad: U.red };
   const ARC = { wait: '#94a3b8', idle: '#cbd5e1', pend: '#f59e0b' };
   const dbl = (ctx, x0, x1, y, color) => {
@@ -171,13 +170,14 @@
   const LH = 50;
   const tl = (id, scenes, { SEC = 7, HOLD = 1.8, demo } = {}) => {
     const maxL = Math.max(...scenes.map((s) => s.lanes.length)), n = scenes.length;
+    const D = demo && { ...demo, sec: SEC + 0.5, hold: 2.5 }, still = D ? (n - 1) * (D.sec + D.hold) + D.sec : (n - 1) * (SEC + HOLD) + SEC + 0.6;
     fig(id, {
-      height: 44 + maxL * LH + 56, still: (n - 1) * (SEC + HOLD) + SEC + 0.6,
+      height: 44 + maxL * LH + 56, still,
       scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-      notes: scenes.map((x) => x.say), demo,
+      notes: scenes.map((x) => x.say), demo: D,
       frame: (ctx, w, h, time, say, ui) => {
         const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-        const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
+        const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
         C.pill(ctx, 0, 0, s.pill, s.tone);
         if (s.legend) {
           let lx = w;
@@ -216,20 +216,19 @@
         if (s.event && run > 0 && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
         if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
         if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, base + 36, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-        if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
         say(`${s.pill}. ${s.say}`);
       },
     });
   };
 
-  // Demo: four experiments on one GPU, whole (queued) against time-sliced (interleaved). Times are rough.
+  // Four experiments on one GPU, whole (queued) against time-sliced (interleaved). Times are rough.
   {
     const ticks = [[10, '10분'], [20, '20분'], [30, '30분'], [40, '40분']], lanes = ['실험 1', '실험 2', '실험 3', '실험 4'], K = ['a', 'b', 'c', 'd'];
     const slices = Array.from({ length: 40 }, (_, j) => [j % 4, j * 1.05, j * 1.05 + 1, K[j % 4], '']);
     tl('timeslice', [
       { pill: '통째로 할당', tone: 'warn', span: 44, lanes, ticks, segs: K.map((c, j) => [j, j * 10, j * 10 + 10, c, '10분']), arcs: [[1, 0, 10, 'pend', 'Pending'], [2, 0, 20, 'pend', 'Pending'], [3, 0, 30, 'pend', 'Pending']], event: [0, '제출'], stamp: ['첫 결과 10분, 마지막 40분', 'warn'], say: '한 번에 하나씩 돌아 실험 1은 10분에 끝나고 실험 4는 30분을 기다려 40분에 끝난다.' },
       { pill: 'time-slicing 4', tone: 'info', span: 44, lanes, ticks, segs: slices, event: [0, '제출'], stamp: ['넷 다 42분쯤 끝남', 'info'], say: '넷 다 바로 시작하지만 GPU 시간을 번갈아 받아 각자 4분의 1 속도로 돌고, 전환 비용까지 더해 42분쯤 함께 끝난다.' },
-    ], { SEC: 7, demo: { modes: ['통째로 할당', 'time-slicing 4'], run: '실험 4개 제출' } });
+    ], { SEC: 7, demo: { modes: ['통째로 할당', 'time-slicing 4'] } });
   }
 
   // One pod grows its GPU memory: time-slicing shares memory so B fails too; MIG walls keep the failure inside A.

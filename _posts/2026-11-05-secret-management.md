@@ -118,7 +118,7 @@ resources:
       - identity: {}   # 암호화를 켜기 전에 쓴 평문 Secret을 읽는다
 ```
 
-KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화하고, DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 모드를 바꿔 가며 백업 열어 보기를 눌러, 같은 Secret이 백업 파일에 어떤 모양으로 남는지 비교한다.
+KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화하고, DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 그림은 암호화가 없을 때와 KMS v2를 켰을 때를 차례로 보여 준다. 같은 Secret이 백업 파일에 어떤 모양으로 남는지 비교한다.
 
 <figure class="fig" data-figure="secret-management-etcd">
   <figcaption>암호화 없음과 KMS v2에서 etcd 백업에 남는 값</figcaption>
@@ -171,7 +171,7 @@ password -> ..data/password
 
 볼륨의 파일 하나만 골라 붙이는 subPath는 이 링크를 거치지 않고 시작할 때의 파일을 직접 붙여서, `..data`가 바뀌어도 옛 파일을 계속 본다. CSI 볼륨은 드라이버가 저장소를 다시 읽어야 바뀌는데, 교체 감지(rotation)는 기본으로 꺼져 있고 켜면 2분마다 다시 읽는다.
 
-모드를 바꿔 가며 Key Vault 값 바꾸기를 눌러, 맨 아래 줄의 앱이 읽는 값이 언제 새 값이 되는지 비교한다.
+아래 그림은 Key Vault 값을 바꾼 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱을 차례로 보여 준다. 맨 아래 줄의 앱이 읽는 값이 언제 새 값이 되는지 비교한다.
 
 <figure class="fig" data-figure="secret-management-rotation">
   <figcaption>값 교체 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱 (2분 폴링 기준)</figcaption>

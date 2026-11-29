@@ -80,9 +80,9 @@
       still: demo ? lens[0] + 1 : S.at(last) + lens[last] + 1,
       scenes: demo || scenes.length < 2 ? undefined : S,
       notes: scenes.map((s) => s.note),
-      demo,
+      demo: demo && { ...demo, sec: Math.max(...lens) + 0.9, hold: HOLD },
       frame: (ctx, w, h, time, say, ui) => {
-        const p = demo ? { i: ui.mode, run: ui.runAt === null ? -1 : time - ui.runAt } : S.pos(time);
+        const p = demo ? { i: ui.mode, run: time - ui.runAt } : S.pos(time);
         const sc = scenes[p.i], n = sc.steps.length, run = p.run, done = run >= n * STEP;
         const gap = w < 480 ? 10 : 20, cw = (w - 8 - gap * (cols - 1)) / cols, X = (c) => 4 + c * (cw + gap), B = {};
         Object.entries({ ...nodes, ...(sc.nodes || {}) }).forEach(([id, d]) => {
@@ -94,8 +94,8 @@
           C.box(ctx, x, y, X(c1) + cw + 4 - x, TOP + 20 + r1 * ROW + NH + 6 - y, { fill: U.plot, r: 10 });
           C.text(ctx, label, x + 8, y + 12, { size: 10, weight: 600 });
         });
-        const k = (j) => (run < 0 ? 0 : clamp((run - j * STEP) / (STEP * 0.7)));
-        const cur = run < 0 ? -1 : Math.min(n - 1, Math.floor(run / STEP)), cs = cur >= 0 ? sc.steps[cur] : null, kc = cur >= 0 ? k(cur) : 0;
+        const k = (j) => clamp((run - j * STEP) / (STEP * 0.7));
+        const cur = Math.min(n - 1, Math.floor(run / STEP)), cs = sc.steps[cur], kc = k(cur);
         const st = { ...(sc.init || {}) };
         sc.steps.forEach((s, j) => { if (j <= cur && k(j) >= 1 && s[5]) st[s[5][0]] = s[5].slice(1); });
         Object.entries(B).forEach(([id, b]) => node(ctx, b, st[id], cs && !done && (kc < 1 ? id === cs[0] : id === cs[1])));
@@ -106,8 +106,7 @@
         if (cs && !done) { const [x, y] = C.pathAt(route(B[cs[0]], B[cs[1]], cs[6]), hwa.smooth(kc)).pop(); chip(ctx, cs[2], x, y, cs[3], w); }
         const ty = TOP + rows * ROW + 12;
         if (done && sc.stamp) stamp(ctx, w / 2, ty + 6, sc.stamp[0], sc.stamp[1], (run - n * STEP) / 0.4, w);
-        else if (cs) para(ctx, `${cur + 1}. ${cs[4]}`, 0, ty, w);
-        else para(ctx, `모드를 고르고 ${demo.run} 버튼을 눌러 보자`, 0, ty, w, { weight: 400, color: U.muted });
+        else para(ctx, `${cur + 1}. ${cs[4]}`, 0, ty, w);
         say(`${sc.pill}. ${sc.note}${cs ? ` 지금 단계: ${cs[4]}` : ''}`);
       },
     });
@@ -146,7 +145,7 @@
         ['bak', 'who', '암호문', 'enc', '키가 클러스터 밖이라 풀지 못한다', ['who', '못 읽음', 'enc']],
       ], stamp: ['백업만으로는 못 읽음', 'ok'] },
     ],
-    demo: { modes: ['암호화 없음', 'KMS v2'], run: '백업 열어 보기' },
+    demo: { modes: ['암호화 없음', 'KMS v2'] },
   });
 
   // When the secret turns into plaintext on the road git -> render -> cluster -> pod, one approach per scene.
@@ -228,14 +227,14 @@
     const FILL = { old: '#64748b', stale: '#f59e0b', new: U.blue, work: '#8b5cf6', gone: U.red }, LH = 46;
     const LEGEND = [['옛 값', FILL.old], ['밀린 값', FILL.stale], ['새 값', FILL.new]];
     const tl = (name, scenes, { SEC = 7, HOLD = 2, demo, legend = LEGEND } = {}) => document.querySelectorAll(`[data-figure="${name}"]`).forEach((root) => {
-      const n = scenes.length, lanes = Math.max(...scenes.map((s) => s.lanes.length));
+      const n = scenes.length, lanes = Math.max(...scenes.map((s) => s.lanes.length)), len = SEC + HOLD + (demo ? 0.5 : 0);
       hwa.scene(root, {
-        height: 52 + lanes * LH + 30, still: (n - 1) * (SEC + HOLD) + SEC + 0.6,
+        height: 52 + lanes * LH + 30, still: (n - 1) * len + SEC + 0.6,
         scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-        notes: scenes.map((s) => s.say), demo,
+        notes: scenes.map((s) => s.say), demo: demo && { ...demo, sec: SEC + 0.5, hold: HOLD },
         frame: (ctx, w, h, time, say, ui) => {
           const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-          const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = clamp(run / SEC), t = k * s.span;
+          const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = clamp(run / SEC), t = k * s.span;
           topBar(ctx, w, s.pill, s.tone, legend);
           const lw = Math.min(84, w * 0.22), x0 = lw, x1 = w - 8, top = 52, base = top + s.lanes.length * LH + 4;
           const X = (v) => x0 + (clamp(v, 0, s.span) / s.span) * (x1 - x0), ly = (j) => top + j * LH;
@@ -260,7 +259,6 @@
           });
           if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
           if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, top + (base - top) / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-          if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
           say(`${s.pill}. ${s.say}`);
         },
       });
@@ -287,6 +285,6 @@
       { pill: '환경 변수로 읽기', tone: 'warn', span: 240, lanes, ticks: tk, events: [[40, '값 변경'], [120, '폴링'], [200, '재시작', true]],
         segs: [...kv, ...polled(1), [2, 0, 40, 'old', 'v1'], [2, 40, 200, 'stale', 'v1'], [2, 200, 240, 'new', 'v2']],
         stamp: ['재시작 전까지 v1', 'warn'], say: 'Secret은 2분 뒤 바뀌지만 환경 변수는 파드가 시작할 때 정해져서, 재시작 전까지 옛 값이다.' },
-    ], { demo: { modes: ['파일로 읽기', '환경 변수로 읽기'], run: 'Key Vault 값 바꾸기' } });
+    ], { demo: { modes: ['파일로 읽기', '환경 변수로 읽기'] } });
   }
 })();

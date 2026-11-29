@@ -242,17 +242,18 @@
     };
     const LH = 50;
 
-    // demo: scenes become modes the reader picks, and the run button plays the chosen one once.
+    // demo plays the scenes as compared modes, each once with its result held.
     const tl = (name, scenes, { SEC = 7, HOLD = 1.8, demo } = {}) => document.querySelectorAll(`[data-figure="${name}"]`).forEach((root) => {
       const maxL = Math.max(...scenes.map((s) => s.lanes.length)), n = scenes.length;
       const hasBelow = scenes.some((s) => s.below), height = 44 + maxL * LH + 26 + (hasBelow ? 40 : 4);
+      const D = demo && { ...demo, sec: SEC + 0.5, hold: 2.5 }, still = D ? (n - 1) * (D.sec + D.hold) + D.sec : (n - 1) * (SEC + HOLD) + SEC;
       hwa.scene(root, {
-        height, still: (n - 1) * (SEC + HOLD) + SEC,
+        height, still,
         scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-        notes: scenes.map((x) => x.say), demo,
+        notes: scenes.map((x) => x.say), demo: D,
         frame: (ctx, w, h, time, say, ui) => {
           const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-          const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
+          const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
           C.pill(ctx, 0, 0, s.pill, s.tone);
           if (s.legend) {
             let lx = w;
@@ -303,7 +304,6 @@
           if (s.event && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
           if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
           if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, top + (base - top) / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-          if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
           say(`${s.pill}. ${s.say || ''}`);
         },
       });
@@ -320,19 +320,19 @@
       { pill: '부하, 50ms 만에 쿼터 소진', tone: 'bad', span: 100, lanes: ['JS 메인', 'V8 헬퍼'], ticks: [[50, '50ms'], [100, '100ms']], below: [[0, 100, 'cfs_period_us 100ms']], segs: [[0, 0, 50, 'cpu', 'JS'], [1, 0, 50, 'cpu2', 'GC']], arcs: [[0, 50, 100, 'thr', '쓰로틀'], [1, 50, 100, 'thr', '쓰로틀']], event: [50, '쿼터 소진'], stamp: ['50ms 멈춤', 'bad'], say: '둘이 같이 돌아 50ms 만에 100ms어치를 쓰고 나머지 50ms를 멈춘다.' },
     ]);
 
-    // Demo: one heavy callback holds the main thread; chunking it lets B in between the pieces.
+    // One heavy callback holds the main thread; chunking it lets B in between the pieces.
     const chunks = Array.from({ length: 8 }, (_, j) => [0, j ? 8 + (j - 1) * 5.6 : 0, (j ? 8 + (j - 1) * 5.6 : 0) + 5, 'heavy', '']);
     tl('cpu-eventloop', [
       { pill: '통째로 계산', tone: 'bad', span: 60, lanes: ['메인 스레드', '요청 B'], ticks: [[20, '20ms'], [40, '40ms'], [60, '60ms']], segs: [[0, 0, 40, 'heavy', 'A 무거운 계산'], [0, 40, 43, 'cpu2', 'B'], [0, 43, 47, 'cpu', 'C']], arcs: [[1, 3, 40, 'late', 'B 밀린 시간']], event: [3, 'B 도착'], stamp: ['B 37ms 밀림', 'bad'], say: 'A가 40ms 동안 메인 스레드를 잡아, 3ms에 온 B가 37ms를 기다린다.' },
       { pill: '쪼개서 계산', tone: 'ok', span: 60, lanes: ['메인 스레드', '요청 B'], ticks: [[20, '20ms'], [40, '40ms'], [60, '60ms']], segs: [...chunks, [0, 5, 8, 'cpu2', 'B']], arcs: [[1, 3, 5, 'wait', '']], event: [3, 'B 도착'], stamp: ['B 2ms 대기', 'ok'], say: 'A를 5ms씩 나눠 사이마다 메인 스레드를 놓아 주면, B는 2ms만 기다린다. A가 끝나는 시각은 거의 같다.' },
-    ], { demo: { modes: ['통째로 계산', '쪼개서 계산'], run: '무거운 요청 보내기' } });
+    ], { demo: { modes: ['통째로 계산', '쪼개서 계산'] } });
 
-    // Demo: a burst under limit 1000m stops at the quota and finishes in the next period; without a limit it just runs.
+    // A burst under limit 1000m stops at the quota and finishes in the next period; without a limit it just runs.
     const per = [[0, 100, '주기'], [100, 200, '주기'], [200, 300, '주기']], bt = [[100, '100ms'], [200, '200ms'], [300, '300ms']];
     tl('cpu-burst', [
       { pill: 'limit 1000m', tone: 'bad', span: 300, lanes: ['작업 1', '작업 2'], ticks: bt, below: per, segs: [[0, 0, 20, 'cpu', ''], [0, 100, 150, 'cpu', '50ms'], [1, 100, 150, 'cpu2', '50ms'], [0, 200, 230, 'cpu', ''], [1, 200, 230, 'cpu2', '']], arcs: [[0, 150, 200, 'thr', '쓰로틀'], [1, 150, 200, 'thr', '쓰로틀']], event: [100, '요청 몰림'], stamp: ['130ms 만에 끝남', 'bad'], say: '몰린 일을 두 작업이 나눠 50ms 만에 쿼터를 다 쓰고, 50ms 멈췄다가 다음 주기에 마저 끝낸다.' },
       { pill: 'limit 없음', tone: 'ok', span: 300, lanes: ['작업 1', '작업 2'], ticks: bt, below: per, segs: [[0, 0, 20, 'cpu', ''], [0, 100, 180, 'cpu', '80ms'], [1, 100, 180, 'cpu2', '80ms']], event: [100, '요청 몰림'], stamp: ['80ms 만에 끝남', 'ok'], say: '쿼터가 없으면 두 작업이 80ms 동안 쉬지 않고 돌아 같은 일을 80ms에 끝낸다.' },
-    ], { demo: { modes: ['limit 1000m', 'limit 없음'], run: '요청 몰리게 하기' } });
+    ], { demo: { modes: ['limit 1000m', 'limit 없음'] } });
   }
 
   // Node.js process: main thread, kernel, libuv pool and V8 helpers. Each scene traces one job through them.

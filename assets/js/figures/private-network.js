@@ -138,11 +138,10 @@
     ];
     const NET = [['VNet A', '10.1.0.0/16', 'VM A', '10.1.1.4'], ['VNet B (허브)', '10.2.0.0/16', 'NVA', '10.2.0.4'], ['VNet C', '10.3.0.0/16', 'VM C', '10.3.1.4']];
     return {
-      height: 294, notes: notesOf(MODES), demo: { modes: MODES.map((m) => m.pill), run: 'A에서 C로 보내기' },
+      height: 294, still: END + 0.4, notes: notesOf(MODES), demo: { modes: MODES.map((m) => m.pill), sec: 7, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const mode = ui.mode, run = ui.runAt === null ? -1 : time - ui.runAt, done = run >= END;
-        C.pill(ctx, 0, 0, MODES[mode].pill, run < 0 ? 'info' : mode ? 'ok' : 'bad');
-        if (run < 0) C.text(ctx, '버튼을 눌러 보자', w, 11, { size: 10, align: 'right', base: 'middle' });
+        const mode = ui.mode, run = time - ui.runAt, done = run >= END;
+        C.pill(ctx, 0, 0, MODES[mode].pill, mode ? 'ok' : 'bad');
         const gap = narrow ? 12 : 40, gw = (w - 2 * gap) / 3, gx = (j) => j * (gw + gap), gy = 32, cy = gy + 74;
         const card = (j) => ({ x: gx(j) + 8, y: cy - 22, w: gw - 16, h: 44, t: NET[j][2], s: NET[j][3] });
         const go = mode ? ease(run, 0.8, 3.0) : ease(run, 0.8, 2.0), back = mode ? ease(run, 3.4, 5.6) : 0;
@@ -330,10 +329,10 @@
       { pill: '대역 분리', vnet: '10.1.0.0/16', ip: '10.1.1.4', rows: [['10.1.0.0/16', '가상 네트워크 (VNet 대역)'], ['10.0.0.0/16', 'VPN 게이트웨이 (사무실)']], st: ['', 'on'], note: 'VNet을 10.1.0.0/16으로 잡으면 사무실 대역이 게이트웨이 경로를 따라 터널로 간다.' },
     ];
     return {
-      height: 262, notes: notesOf(MODES), demo: { modes: MODES.map((m) => m.pill), run: '사무실 서버로 보내기' },
+      height: 262, still: END + 0.4, notes: notesOf(MODES), demo: { modes: MODES.map((m) => m.pill), sec: 4.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const mode = ui.mode, m = MODES[mode], run = ui.runAt === null ? -1 : time - ui.runAt;
-        C.pill(ctx, 0, 0, `${m.pill}, 목적지 10.0.1.10`, run < 0 ? 'info' : mode ? 'ok' : 'bad');
+        const mode = ui.mode, m = MODES[mode], run = time - ui.runAt;
+        C.pill(ctx, 0, 0, `${m.pill}, 목적지 10.0.1.10`, mode ? 'ok' : 'bad');
         const vw = Math.round(w * (narrow ? 0.56 : 0.5)), cw = (vw - 30) / 2, ox = vw + (narrow ? 24 : 60), ow = w - ox, cy = 80;
         C.group(ctx, 0, 32, vw, 112, narrow ? `VNet ${m.vnet}` : `VNet ${m.vnet}`, 48);
         C.group(ctx, ox, 32, ow, 112, narrow ? '사무실' : '사무실 10.0.0.0/16', 48);
@@ -353,7 +352,6 @@
         if (k > 0 && k < 1) dot(ctx, at(path, k));
         if (!mode && k >= 1) cross(ctx, ghost.x + ghost.w + 12, ghost.y + 13, ease(run, 2.0, 2.2));
         table(ctx, 0, 156, w, 'VM 서브넷의 경로', m.rows, (j) => (run > 0.5 ? m.st[j] : m.st[j] === 'dead' ? 'dead' : ''));
-        if (run < 0) C.text(ctx, '버튼을 눌러 보자', w / 2, h - 18, { size: 12, align: 'center', base: 'middle' });
         if (done) C.stamp(ctx, w / 2, h - 20, mode ? '사무실 서버 도착' : '터널로 가지 않음', mode ? 'ok' : 'bad', (run - END) / 0.4);
         say(`${m.pill}. ${m.note}`);
       },

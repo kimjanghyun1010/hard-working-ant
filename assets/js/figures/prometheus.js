@@ -33,7 +33,6 @@
   // Chip riding a polyline while 0 < k < 1.
   const ride = (ctx, s, pts, k, col, size) => { if (k > 0 && k < 1) { const p = C.pathAt(pts, k).pop(); tag(ctx, s, p[0], p[1], col, 1, size); } };
   const dot = (ctx, x, y, r, fill) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); };
-  const hint = (ctx, run, cx, cy) => C.text(ctx, `${run} 버튼을 눌러 보자`, cx, cy, { size: 12, align: 'center', base: 'middle' });
   const cursor = (ctx, x, y0, y1) => C.dashed(ctx, x, y0, x, y1, U.now);
 
   // Scrape: every 15 s Prometheus sends GET /metrics to three targets and writes one sample per series.
@@ -87,7 +86,7 @@
     const at = (s) => cum[Math.round(s / DT)];
     const VAL = [SCR.map((s) => rps(s)), SCR.map((s) => (s ? (at(s) - at(s - 15)) / 15 : rps(0)))];
     const peak = Math.round(VAL[1][2]);
-    const demo = { modes: ['Gauge로 내보내기', 'Counter로 내보내기'], run: '요청 몰리게 하기' };
+    const demo = { modes: ['Gauge로 내보내기', 'Counter로 내보내기'], sec: 8, hold: 2.5 };
     const notes = [
       'Gauge는 수집하는 순간의 값만 남는다. 15초와 30초 사이의 몰림은 그래프에 없다.',
       `Counter는 두 수집 사이에 늘어난 양이 남아, 30초 값이 초당 ${peak}건으로 솟는다.`,
@@ -96,7 +95,7 @@
     hwa.scene(root, {
       height: 304, still: SEC + 1, notes, demo: demo,
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, run = ui.runAt === null ? -1 : time - ui.runAt, s = clamp(run / SEC) * SPAN;
+        const m = ui.mode, run = time - ui.runAt, s = clamp(run / SEC) * SPAN;
         C.pill(ctx, 0, 0, m ? 'Counter와 rate' : 'Gauge', 'info');
         C.text(ctx, '15초마다 수집', w, 11, { size: 10, align: 'right', base: 'middle' });
         const x0 = 30, x1 = w - 8, X = (v) => x0 + (v / SPAN) * (x1 - x0), P1 = 52, P2 = 168, PH = 78;
@@ -104,10 +103,9 @@
         const Y1 = C.panel(ctx, x0, P1, x1 - x0, PH, { title: '실제 초당 요청', max: 110, ticks });
         const Y2 = C.panel(ctx, x0, P2, x1 - x0, PH, { title: m ? 'Prometheus에 남은 값 (rate)' : 'Prometheus에 남은 값 (Gauge)', max: 110, ticks });
         SCR.forEach((v) => {
-          C.dashed(ctx, X(v), P1, X(v), P2 + PH, run >= 0 && v <= s ? '#94a3b8' : LINE);
+          C.dashed(ctx, X(v), P1, X(v), P2 + PH, v <= s ? '#94a3b8' : LINE);
           C.text(ctx, `${v}초`, X(v), P2 + PH + 14, { size: 10, align: v ? (v === SPAN ? 'right' : 'center') : 'left' });
         });
-        if (run < 0) { hint(ctx, demo.run, (x0 + x1) / 2, P1 + PH / 2); say('요청 몰리게 하기 버튼을 누르면 60초 동안의 요청과 수집 결과를 보여 준다.'); return; }
         if (m) {
           SCR.slice(1).forEach((b, j) => {
             const a = SCR[j], e = Math.min(b, s);
@@ -254,7 +252,7 @@
       return { st, msg };
     };
     const R = [evalFor(0), evalFor(5)];
-    const demo = { modes: ['for 없음', 'for 5m'], run: '30분 재생하기' };
+    const demo = { modes: ['for 없음', 'for 5m'], sec: 9, hold: 2.5 };
     const notes = [
       'for가 없으면 2분짜리 튐에도 발생과 해소 알림이 오고, 장애는 14분에 바로 알린다.',
       'for 5m이면 튐은 pending에서 끝나 조용하고, 장애는 5분 늦은 19분에 알린다.',
@@ -264,8 +262,8 @@
     hwa.scene(root, {
       height: 264, still: SEC + 1, notes, demo: demo,
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, run = ui.runAt === null ? -1 : time - ui.runAt, s = clamp(run / SEC) * SPAN, r = R[m];
-        const sent = run < 0 ? 0 : r.msg.filter(([k]) => k <= s).length;
+        const m = ui.mode, run = time - ui.runAt, s = clamp(run / SEC) * SPAN, r = R[m];
+        const sent = r.msg.filter(([k]) => k <= s).length;
         C.pill(ctx, 0, 0, demo.modes[m], 'info');
         C.text(ctx, `Slack 알림 ${sent}건`, w, 11, { size: 10, weight: 600, color: sent ? U.text : U.muted, align: 'right', base: 'middle' });
         const x0 = 40, x1 = w - 8, X = (v) => x0 + (v / SPAN) * (x1 - x0), P = 46, PH = 92, SY = 158, MY = 194;
@@ -278,7 +276,6 @@
         C.box(ctx, x0, MY, x1 - x0, 18, { fill: U.plot, r: 4 });
         [0, 10, 20, 30].forEach((v) => C.text(ctx, `${v}분`, X(v), MY + 32, { size: 10, align: v ? (v === SPAN ? 'right' : 'center') : 'left' }));
         C.legend(ctx, x0, MY + 52, [['pending', COL[1]], ['firing, 발생 알림', COL[2]], ['해소 알림', '#16a34a']]);
-        if (run < 0) { hint(ctx, demo.run, (x0 + x1) / 2, P + PH / 2); say('30분 재생하기 버튼을 누르면 오류율과 알림 상태를 보여 준다.'); return; }
         const pts = [];
         for (let v = 0; v <= s + 1e-9; v += 0.1) pts.push([X(v), Y(err(v))]);
         C.line(ctx, pts, U.blue, 2);

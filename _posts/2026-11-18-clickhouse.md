@@ -61,7 +61,7 @@ parts_to_delay_insert    1000   넘으면 INSERT를 느리게 한다
 parts_to_throw_insert    3000   넘으면 Too many parts 에러로 거부한다
 ```
 
-아래 데모에서 같은 양의 행을 100행씩 초당 100번 넣는 방식과 1만 행씩 초당 1번 넣는 방식으로 보내고, 파티션의 파트 수를 비교한다.
+아래 그림은 같은 양의 행을 100행씩 초당 100번 넣는 방식과 1만 행씩 초당 1번 넣는 방식을 차례로 보여 준다. 파티션의 파트 수를 비교한다.
 
 <figure class="fig" data-figure="clickhouse-parts">
   <figcaption>INSERT 방식에 따른 활성 파트 수 (시간은 줄여 그렸다)</figcaption>
@@ -117,7 +117,7 @@ TTL은 테이블에 기한을 건다. `TTL time + INTERVAL 15 DAY`면 15일이 �
 
 사례에서는 ClickHouse보다 앞단에서 먼저 터졌다. intake와 web이 한 프로세스였을 때 UI 필터 하나가 SQL을 만드는 쿼리 컴파일러를 끝없는 재귀에 빠뜨렸다. Go의 스택 오버플로는 잡히지 않는 치명 오류라 프로세스가 통째로 죽었고, 같은 프로세스의 intake도 멈춰 약 14분 동안 수집이 끊겼다(사례 대략값). 그래서 web을 별도 프로세스로 띄우고, web 역할에만 ClickHouse 쿼리 제한을 걸었다.
 
-아래 데모에서 한 프로세스 구성과 분리 구성에 같은 무거운 쿼리를 보내고, 아래쪽 그래프의 수집 속도를 비교한다.
+아래 그림은 한 프로세스 구성과 분리 구성에 같은 무거운 쿼리가 들어오는 모습을 차례로 보여 준다. 아래쪽 그래프의 수집 속도를 비교한다.
 
 <figure class="fig" data-figure="clickhouse-isolation">
   <figcaption>무거운 UI 쿼리와 수집 (시간은 줄여 그렸다)</figcaption>

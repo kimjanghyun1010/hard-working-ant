@@ -43,7 +43,7 @@
   // Time since the current scene started, so stamps can fade in during the hold.
   const since = (time, sec, hold, n, i) => (time % ((sec + hold) * n)) - i * (sec + hold);
 
-  // Timeline: lanes on a time axis, blocks for work, double arrows for waits. demo turns scenes into modes.
+  // Timeline: lanes on a time axis, blocks for work, double arrows for waits. demo plays the scenes as compared modes.
   const FILL = { a: U.blue, b: U.purple, c: '#14b8a6', copy: '#f59e0b', write: U.blue };
   const ARC = { wait: '#94a3b8', late: U.red };
   const dbl = (ctx, x0, x1, y, color) => {
@@ -56,13 +56,14 @@
   };
   const tl = (id, scenes, { SEC = 7, HOLD = 1.8, LH = 46, demo } = {}) => each(id, (root) => {
     const maxL = Math.max(...scenes.map((s) => s.lanes.length)), n = scenes.length;
+    const D = demo && { ...demo, sec: SEC + 0.5, hold: 2.5 }, still = D ? (n - 1) * (D.sec + D.hold) + D.sec : (n - 1) * (SEC + HOLD) + SEC;
     hwa.scene(root, {
-      height: 44 + maxL * LH + 30, still: (n - 1) * (SEC + HOLD) + SEC,
+      height: 44 + maxL * LH + 30, still,
       scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-      notes: scenes.map((x) => x.say), demo,
+      notes: scenes.map((x) => x.say), demo: D,
       frame: (ctx, w, h, time, say, ui) => {
         const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-        const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : since(time, SEC, HOLD, n, auto.i), k = clamp(run / SEC), t = k * s.span;
+        const run = demo ? time - ui.runAt : since(time, SEC, HOLD, n, auto.i), k = clamp(run / SEC), t = k * s.span;
         C.pill(ctx, 0, 0, s.pill, s.tone);
         if (s.legend && w >= 340) {
           let lx = w;
@@ -100,7 +101,6 @@
         if (s.event && run >= 0) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
         if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
         if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, top + (base - top) / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-        if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
         say(`${s.pill}. ${s.say || ''}`);
       },
     });
@@ -399,10 +399,10 @@
     });
   });
 
-  // Demo: the first write to a file from the image copies it up whole before the write runs. Data: 1 GB/s disk, rough.
+  // The first write to a file from the image copies it up whole before the write runs. Data: 1 GB/s disk, rough.
   tl('container-cow', [
     { pill: '설정 파일 4KB', tone: 'ok', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 1, 'copy', ''], [1, 1, 6, 'write', '']], event: [0, 'open()'], stamp: ['1ms 안에 끝남', 'ok'], say: '4KB 파일은 복사가 1ms도 안 걸려 바로 쓴다.' },
     { pill: 'DB 파일 2GB', tone: 'bad', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 2000, 'copy', '2GB copy-up'], [1, 2000, 2010, 'write', '']], arcs: [[1, 0, 2000, 'late', '쓰기 대기']], event: [0, 'open()'], stamp: ['첫 쓰기 2초 대기', 'bad'], say: '2GB 파일은 한 바이트를 고쳐도 2GB를 위층에 복사하는 약 2초 동안 쓰기가 기다린다.' },
-  ], { SEC: 5, demo: { modes: ['설정 파일 4KB', 'DB 파일 2GB'], run: '한 줄 고치기' } });
+  ], { SEC: 5, demo: { modes: ['설정 파일 4KB', 'DB 파일 2GB'] } });
 
 })();

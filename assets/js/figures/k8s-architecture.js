@@ -40,7 +40,6 @@
     C.text(ctx, name, b.x + b.w / 2, sub ? cy - 7 : cy, { size, weight: 600, color: col[1], align: 'center', base: 'middle' });
     if (sub) C.text(ctx, sub, b.x + b.w / 2, cy + 9, { size: subSize, color: subColor, align: 'center', base: 'middle' });
   };
-  const hint = (ctx, w, y, s) => C.text(ctx, `${s} 버튼을 눌러 보자`, w / 2, y, { size: 12, align: 'center', base: 'middle' });
 
   // Cluster map shared by the first two figures: kubectl, control plane, two worker nodes.
   const clusterMap = (ctx, w, y0, { show = () => 1, lit = new Set(), pods = [] } = {}) => {
@@ -178,11 +177,11 @@
     const NS = [3, 4], K1 = 1.2, K2 = 3.2, P = 1.4;
     const notes = ['3대는 1대가 죽어도 2대로 과반을 지키고, 두 번째 고장에서 쓰기를 멈춘다.', '4대는 과반이 3이라, 3대와 똑같이 두 번째 고장에서 쓰기를 멈춘다.'];
     hwa.scene(root, {
-      height: 236, still: 0, notes, demo: { modes: ['etcd 3대', 'etcd 4대'], run: '한 대씩 끄기' },
+      height: 236, still: 0, notes, demo: { modes: ['etcd 3대', 'etcd 4대'], sec: 5.1, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const N = NS[ui.mode], q = Math.floor(N / 2) + 1, run = ui.runAt === null ? -1 : time - ui.runAt;
+        const N = NS[ui.mode], q = Math.floor(N / 2) + 1, run = time - ui.runAt;
         const dead = run < K1 ? 0 : run < K2 ? 1 : 2, alive = N - dead, ok = alive >= q;
-        C.pill(ctx, 0, 0, run < 0 ? '쓰기 정상' : ok ? `쓰기 정상, ${dead}대 고장` : '쓰기 멈춤', ok ? 'ok' : 'bad');
+        C.pill(ctx, 0, 0, !dead ? '쓰기 정상' : ok ? `쓰기 정상, ${dead}대 고장` : '쓰기 멈춤', ok ? 'ok' : 'bad');
         const aw = w < 480 ? 60 : 84, A = { x: 0, y: 86, w: aw, h: 46, t: 'API 서버', size: 11 };
         const gx = aw + 22, gw = w - gx, mw = Math.min(84, (gw - 20 - (N - 1) * 8) / N);
         const M = Array.from({ length: N }, (_, j) => ({ x: gx + 10 + j * (mw + 8), y: 76, w: mw, h: 66 }));
@@ -190,7 +189,7 @@
         C.card(ctx, A);
         const gone = (j) => (j === N - 1 ? ease(run, K1, K1 + 0.4) : j === N - 2 ? ease(run, K2, K2 + 0.4) : 0);
         M.forEach((b, j) => {
-          const g = run < 0 ? 0 : gone(j);
+          const g = gone(j);
           // Up is the default look; only a down member is drawn, red and hatched.
           if (g >= 0.5) {
             ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 7);
@@ -205,13 +204,12 @@
         const ph = (time % P) / P, L = M[0], ly = A.y + A.h / 2;
         if (ph < 0.45) tag(ctx, 'PUT', ...mix([aw + 22, ly], [L.x - 16, ly], hwa.smooth(ph / 0.45)), BLUE);
         else if (ok) M.slice(1).forEach((b, j) => {
-          if (run >= 0 && gone(j + 1) >= 0.5) return;
+          if (gone(j + 1) >= 0.5) return;
           const pts = [[L.x + L.w / 2, L.y], [L.x + L.w / 2, 66], [b.x + b.w / 2, 66], [b.x + b.w / 2, b.y]];
           dot(ctx, at(pts, hwa.smooth((ph - 0.45) / 0.45)), U.blue, 4);
         });
         else tag(ctx, 'PUT 실패', aw / 2, A.y + A.h + 14, RED, { a: 1 - (ph - 0.45) / 0.55 });
-        if (run >= 0) C.stamp(ctx, w / 2, 218, N === 3 ? '두 번째 고장에서 멈춤' : '4대도 두 번째에서 멈춤', 'bad', (run - 4.2) / 0.4);
-        if (run < 0) hint(ctx, w, 220, '한 대씩 끄기');
+        C.stamp(ctx, w / 2, 218, N === 3 ? '두 번째 고장에서 멈춤' : '4대도 두 번째에서 멈춤', 'bad', (run - 4.2) / 0.4);
         say(`etcd ${N}대, 과반 ${q}. 살아 있는 멤버 ${alive}대, ${ok ? '쓰기 가능' : '쓰기 멈춤'}.`);
       },
     });
@@ -288,19 +286,19 @@
     const NODES = [{ n: 'node-1', req: 3.2, use: 1.1 }, { n: 'node-2', req: 2.5, use: 0.9 }, { n: 'node-3', req: 3.6, use: 1.4 }].map((nd) => ({ ...nd, sub: `여유 ${(CAP - nd.req).toFixed(1)}` })), RS = [0.5, 2];
     const notes = ['request 500m은 여유가 가장 큰 node-2(1.5코어)에 들어간다.', 'request 2000m은 실사용으로 보면 자리가 남는데, request 합으로는 들어갈 노드가 없어 Pending에 머문다.'];
     hwa.scene(root, {
-      height: 262, still: 0, notes, demo: { modes: ['request 500m', 'request 2000m'], run: '파드 만들기' },
+      height: 262, still: 0, notes, demo: { modes: ['request 500m', 'request 2000m'], sec: 5.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const R = RS[ui.mode], run = ui.runAt === null ? -1 : time - ui.runAt, pw = w < 480 ? 80 : 110, rx = pw + 14;
+        const R = RS[ui.mode], run = time - ui.runAt, pw = w < 480 ? 80 : 110, rx = pw + 14;
         const fit = NODES.filter((nd) => nd.req + R <= CAP), target = fit.sort((a, b) => a.req - b.req)[0], done = run >= 3.6;
-        C.pill(ctx, 0, 0, run < 0 ? '파드 없음' : !done ? '거르는 중' : target ? `${target.n}에 배치` : 'Pending', run < 0 ? 'info' : !done ? 'warn' : target ? 'ok' : 'bad');
+        C.pill(ctx, 0, 0, !done ? '거르는 중' : target ? `${target.n}에 배치` : 'Pending', !done ? 'warn' : target ? 'ok' : 'bad');
         ctx.font = U.font(10);
         const lw = 24 + ctx.measureText('request 합').width + 24 + ctx.measureText('실사용').width;
         C.legend(ctx, w - lw + 12, 11, [['request 합', '#94a3b8'], ['실사용', '#f59e0b']]);
         const pod = { x: 0, y: 70, w: pw, h: 56 };
-        unit(ctx, pod, '새 파드', `cpu ${R * 1000}m`, { col: run >= 0 && done && !target ? ORANGE : BLUE, dash: run < 0 ? [3, 3] : null });
-        if (run >= 0 && done && !target) C.text(ctx, 'Pending', pw / 2, 142, { size: 11, weight: 700, color: ORANGE[1], align: 'center' });
+        unit(ctx, pod, '새 파드', `cpu ${R * 1000}m`, { col: done && !target ? ORANGE : BLUE });
+        if (done && !target) C.text(ctx, 'Pending', pw / 2, 142, { size: 11, weight: 700, color: ORANGE[1], align: 'center' });
         NODES.forEach((nd, j) => {
-          const b = { x: rx, y: 40 + j * 54, w: w - rx, h: 46 }, tj = 0.5 + j * 0.9, k = run < 0 ? 0 : ease(run, tj, tj + 0.4), fits = nd.req + R <= CAP;
+          const b = { x: rx, y: 40 + j * 54, w: w - rx, h: 46 }, tj = 0.5 + j * 0.9, k = ease(run, tj, tj + 0.4), fits = nd.req + R <= CAP;
           const placed = target === nd && run >= 4.4;
           const g = nodeRow(ctx, b, nd, { use: true, lit: placed, try: placed ? { v: R, k: 1, solid: true } : k > 0 ? { v: R, k } : null });
           if (run >= tj + 0.5 && !fits) C.chip(ctx, '자리 없음', g.right, g.cy, 'bad', ease(run, tj + 0.5, tj + 0.8));
@@ -311,8 +309,7 @@
         }
         const use = NODES.reduce((a, nd) => a + nd.use, 0) / (CAP * 3), req = NODES.reduce((a, nd) => a + nd.req, 0) / (CAP * 3);
         C.text(ctx, `클러스터 실사용 ${Math.round(use * 100)}%, request ${Math.round(req * 100)}%`, w, 214, { size: 10, weight: 600, color: U.text, align: 'right' });
-        if (run >= 0) C.stamp(ctx, w / 2, 242, target ? `${target.n}에 배치` : 'Pending, 맞는 노드 없음', target ? 'ok' : 'bad', (run - 4.6) / 0.4);
-        if (run < 0) hint(ctx, w, 244, '파드 만들기');
+        C.stamp(ctx, w / 2, 242, target ? `${target.n}에 배치` : 'Pending, 맞는 노드 없음', target ? 'ok' : 'bad', (run - 4.6) / 0.4);
         say(`request ${R * 1000}m 파드. ${notes[ui.mode]}`);
       },
     });

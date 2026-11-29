@@ -29,7 +29,7 @@
   });
   const tint = (col) => ({ fill: col[0], stroke: col[2] });
 
-  // Lane timeline. segs are blocks, gaps are thin waiting bars; demo turns scenes into modes played once per run.
+  // Lane timeline. segs are blocks, gaps are thin waiting bars; demo plays the scenes as modes.
   const KIND = { run: U.blue, pod: '#94a3b8', ctl: '#8b5cf6', heavy: '#f97316' };
   const GAP = { wait: ['#fde68a', ORANGE[1]], idle: ['#e2e8f0', U.muted] };
   const lanes = (id, scenes, { SEC = 7, HOLD = 2, demo, LH = 36, legend } = {}) => each(id, (root) => {
@@ -37,10 +37,10 @@
     hwa.scene(root, {
       height: 44 + maxL * LH + 26, still: (n - 1) * (SEC + HOLD) + SEC + 0.5,
       scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-      notes: scenes.map((s) => s.say), demo,
+      notes: scenes.map((s) => s.say), demo: demo && { ...demo, sec: SEC + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
         const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-        const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD);
+        const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD);
         const k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
         C.pill(ctx, 0, 0, s.pill, s.tone);
         if (legend && w >= 460) {
@@ -81,7 +81,6 @@
         if (s.event && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
         if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
         if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, (top + base) / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-        if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, (top + base) / 2, { size: 12, align: 'center', base: 'middle' });
         say(`${s.pill}. ${s.say}`);
       },
     });
@@ -162,7 +161,7 @@
       segs: five.flatMap((j) => [[j, 0, 15, 'pod', ''], [j, 15, 55, 'run', '빌드']]),
       event: [0, '빌드 5개 몰림'], stamp: ['마지막 빌드 55초', 'ok'], say: '빌드마다 파드를 15초 들여 띄우지만 다섯이 같이 돌아 55초에 끝난다.',
     },
-  ], { LH: 30, legend: [['run', '빌드'], ['pod', '파드 생성'], ['wait', '큐 대기']], demo: { modes: ['고정 에이전트 2대', '파드 에이전트'], run: '빌드 5개 넣기' } });
+  ], { LH: 30, legend: [['run', '빌드'], ['pod', '파드 생성'], ['wait', '큐 대기']], demo: { modes: ['고정 에이전트 2대', '파드 에이전트'] } });
 
   // Pod agent: created per build, steps hop between containers that share one workspace, deleted at the end.
   each('pod', (root) => {
@@ -229,7 +228,7 @@
       segs: [[0, 0, 1, 'ctl', ''], [0, 34, 35, 'ctl', ''], [1, 1, 4, 'run', ''], [1, 4, 34, 'heavy', 'sh jq 파싱'], [1, 35, 38, 'run', '']],
       gaps: [[0, 1, 34, 'idle', '다른 빌드에 씀']], stamp: ['컨트롤러 2초 사용', 'ok'], say: 'sh로 넘기면 같은 30초를 에이전트가 쓰고, 컨트롤러는 결과 한 줄만 받는다.',
     },
-  ], { LH: 44, SEC: 6, legend: [['ctl', 'Groovy'], ['run', 'sh 스텝'], ['heavy', '파싱']], demo: { modes: ['Groovy로 파싱', 'sh로 파싱'], run: '빌드 실행' } });
+  ], { LH: 44, SEC: 6, legend: [['ctl', 'Groovy'], ['run', 'sh 스텝'], ['heavy', '파싱']], demo: { modes: ['Groovy로 파싱', 'sh로 파싱'] } });
 
   // Double quotes: Groovy puts the secret into the command before it leaves the controller. Single quotes: the shell reads it.
   each('quote', (root) => {

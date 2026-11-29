@@ -64,7 +64,7 @@ async def main():
   <figcaption>3초, 2초, 1초 걸리는 호출 세 개를 차례로와 함께 기다릴 때</figcaption>
 </figure>
 
-콜백은 하나씩 차례로 돌고, 도는 동안 루프는 1단계로 돌아가지 못한다. `async def` 안에서 `time.sleep`, `requests.get`, 동기 DB 드라이버처럼 await 없이 기다리는 함수를 부르면 그동안 다른 요청은 전부 멈춘다. 아래 데모에서 모드를 바꿔 요청 A를 보내면, A가 DB를 200ms 기다리는 동안 10ms에 도착한 요청 B가 얼마나 밀리는지 견줄 수 있다.
+콜백은 하나씩 차례로 돌고, 도는 동안 루프는 1단계로 돌아가지 못한다. `async def` 안에서 `time.sleep`, `requests.get`, 동기 DB 드라이버처럼 await 없이 기다리는 함수를 부르면 그동안 다른 요청은 전부 멈춘다. 아래 그림은 요청 A를 동기 호출과 await로 차례로 처리한다. A가 DB를 200ms 기다리는 동안 10ms에 도착한 요청 B가 얼마나 밀리는지 비교한다.
 
 <figure class="fig" data-figure="python-concurrency-blocking">
   <figcaption>async def 안의 동기 호출이 이벤트 루프를 막는 모습</figcaption>
@@ -141,7 +141,7 @@ GIL을 기다리는 스레드가 있으면 쥔 스레드는 약 5ms마다 GIL을
 
 ## 워커 프로세스와 CPU request
 
-계산이 늘면 Uvicorn 프로세스 하나는 vCPU 하나 남짓에서 멈춘다. 여러 vCPU를 쓰려면 프로세스를 나눈다. 프로세스마다 인터프리터와 GIL이 따로 있어서 서로 기다리지 않는다. 아래 데모에서 모드를 바꿔 100ms짜리 계산 4개를 보내면, 스레드 4개와 프로세스 4개가 끝나는 시각을 견줄 수 있다.
+계산이 늘면 Uvicorn 프로세스 하나는 vCPU 하나 남짓에서 멈춘다. 여러 vCPU를 쓰려면 프로세스를 나눈다. 프로세스마다 인터프리터와 GIL이 따로 있어서 서로 기다리지 않는다. 아래 그림은 100ms짜리 계산 4개를 스레드 4개와 프로세스 4개로 차례로 돌린다. 둘이 끝나는 시각을 비교한다.
 
 <figure class="fig" data-figure="python-concurrency-workers">
   <figcaption>100ms짜리 계산 4개를 스레드와 프로세스로 돌릴 때 (차례 간격은 크게 그렸다)</figcaption>

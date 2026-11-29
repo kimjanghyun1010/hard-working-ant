@@ -76,7 +76,7 @@ Finished             핸드셰이크 전체가 변조되지 않았다는 확인�
 
 ClientHello에 공개값을 미리 실어 보내서 서버는 ServerHello 직후 세션키를 계산하고, 인증서부터 암호화해 보낸다. CertificateVerify는 ClientHello부터 Certificate까지 오간 메시지의 해시에 서명한다. 중간자가 공개값 하나라도 바꾸면 해시가 달라져 서명 확인에서 걸린다.
 
-TLS 1.2는 같은 일에 2 RTT(Round Trip Time, 요청이 갔다가 응답이 돌아오는 왕복 한 번), TLS 1.3은 1 RTT를 쓴다. 아래 데모에서 모드를 TLS 1.2와 TLS 1.3으로 바꿔 접속하며 왕복 100ms 서버의 첫 응답 시각을 비교한다.
+TLS 1.2는 같은 일에 2 RTT(Round Trip Time, 요청이 갔다가 응답이 돌아오는 왕복 한 번), TLS 1.3은 1 RTT를 쓴다. 아래 그림은 왕복 100ms 서버에 TLS 1.2와 TLS 1.3으로 접속하는 과정을 차례로 보여 준다. 첫 응답 시각을 비교한다.
 
 <figure class="fig" data-figure="tls-certificate-handshake">
   <figcaption>왕복 100ms 서버에서 첫 응답까지 걸리는 시간</figcaption>
@@ -112,7 +112,7 @@ CertificateVerify 서명을 확인하려면 서버 공개키가 필요하다. �
 
 마지막 확인에서 발급자 공개키가 또 필요하다. 공인 CA는 루트 개인키로 서버 인증서에 직접 서명하지 않고, 루트가 서명한 중간 CA로 서명한다. 신뢰 저장소에는 루트만 있으므로, 서버가 중간 인증서를 같이 보내야 서버 인증서에서 루트까지 서명을 이어 따라갈 수 있다.
 
-아래 데모에서 모드를 바꿔, 중간 인증서까지 보낼 때와 서버 인증서만 보낼 때 클라이언트 검증이 어디서 갈리는지 비교한다.
+아래 그림은 중간 인증서까지 보낼 때와 서버 인증서만 보낼 때를 차례로 보여 준다. 클라이언트 검증이 어디서 갈리는지 비교한다.
 
 <figure class="fig" data-figure="tls-certificate-chain">
   <figcaption>서버가 보내는 인증서와 클라이언트의 체인 검증</figcaption>

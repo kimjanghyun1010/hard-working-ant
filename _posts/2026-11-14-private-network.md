@@ -110,7 +110,7 @@ Azure 기본 정책은 호환성 위주라 DH가 Group 2(1,024비트)다. IKEv2 
 - 양쪽은 AS 번호(ASN)라는 이름표를 단다. Azure VPN 게이트웨이의 기본은 65515이고, 사무실은 사설 ASN 64512~65514, 65521~65534에서 고른다.
 - 양쪽 ASN은 달라야 한다. BGP는 받은 경로의 AS 경로에 자기 ASN이 있으면 루프로 보고 버린다.
 
-경로를 주고받는 방식은 대역이 겹치지 않는다는 전제 위에 있다. Azure는 VNet 대역과 같은 BGP 경로를 거부하고, 더 긴 BGP 경로도 앞의 예외대로 VNet 자기 대역에 진다. 아래 데모는 모드를 바꿔 VNet이 사무실과 같은 `10.0.0.0/16`일 때와 `10.1.0.0/16`일 때를 비교한다.
+경로를 주고받는 방식은 대역이 겹치지 않는다는 전제 위에 있다. Azure는 VNet 대역과 같은 BGP 경로를 거부하고, 더 긴 BGP 경로도 앞의 예외대로 VNet 자기 대역에 진다. 아래 그림은 VNet이 사무실과 같은 `10.0.0.0/16`일 때와 `10.1.0.0/16`일 때를 차례로 보여 준다.
 
 <figure class="fig" data-figure="private-network-overlap">
   <figcaption>VNet과 사무실 대역이 겹칠 때 VM이 보낸 패킷</figcaption>
@@ -130,7 +130,7 @@ Azure 기본 정책은 호환성 위주라 DH가 Group 2(1,024비트)다. IKEv2 
 
 주소 공간이 겹치면 같은 대역의 다음 홉이 둘이 되어 만들 수 없다. 또 전이되지 않아서(non-transitive), A-B와 B-C를 맺어도 A의 테이블에는 B 대역만 생긴다.
 
-A에서 C로 가려면 허브 B에 NVA(Network Virtual Appliance, 보통 방화벽 VM)를 두고, A와 C 서브넷에 상대 대역의 다음 홉을 NVA로 하는 UDR을 넣는다. 아래 데모는 모드를 바꿔 피어링만 있을 때와 허브 NVA를 거칠 때를 비교한다.
+A에서 C로 가려면 허브 B에 NVA(Network Virtual Appliance, 보통 방화벽 VM)를 두고, A와 C 서브넷에 상대 대역의 다음 홉을 NVA로 하는 UDR을 넣는다. 아래 그림은 피어링만 있을 때와 허브 NVA를 거칠 때를 차례로 보여 준다.
 
 <figure class="fig" data-figure="private-network-transit">
   <figcaption>A-B, B-C 피어링에서 A에서 C로 가는 길</figcaption>

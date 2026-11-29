@@ -54,13 +54,12 @@
     const half = (tw(ctx, s, 13, 700) + 28) / 2;
     C.stamp(ctx, clamp(cx, half + 1, w - half - 1), cy, s, tone, k);
   };
-  // Demo figures: the mode picks the scene and the run button plays it once. Without demo it loops.
+  // Demo figures take the scene and its start from ui. Without demo it loops.
   const play = (time, ui, demo, SEC, HOLD, n) => {
-    if (demo) return { i: ui.mode, run: ui.runAt === null ? -1 : time - ui.runAt };
+    if (demo) return { i: ui.mode, run: time - ui.runAt };
     const len = SEC + HOLD, at = time % (len * n), i = Math.floor(at / len);
     return { i, run: at - i * len };
   };
-  const hint = (ctx, w, y, demo) => C.text(ctx, `${demo.run} 버튼을 눌러 보자`, w / 2, y, { size: 12, align: 'center', base: 'middle' });
   const fig = (id, make) => document.querySelectorAll(`[data-figure="tls-certificate-${id}"]`).forEach((root) => hwa.scene(root, make(root)));
 
   // Browser and server either side of the network: symmetric key, key agreement, signature.
@@ -124,7 +123,7 @@
 
   // Demo: TCP plus TLS 1.2 or TLS 1.3 to a server 100ms away, until the first response arrives.
   fig('handshake', () => {
-    const SEC = 6.5, HOLD = 2, SPAN = 400, demo = { modes: ['TLS 1.2', 'TLS 1.3'], run: '접속하기' };
+    const SEC = 6.5, HOLD = 2, SPAN = 400, demo = { modes: ['TLS 1.2', 'TLS 1.3'], sec: SEC + 0.5, hold: HOLD };
     const COL = { tcp: '#94a3b8', tls: U.purple, http: U.blue };
     const M = [
       { pill: 'TLS 1.2', end: 400, stamp: ['첫 응답 400ms', 'bad'], note: 'TLS 1.2: TCP 1 RTT, 핸드셰이크 2 RTT, 요청 1 RTT로 첫 응답까지 400ms다.',
@@ -135,7 +134,7 @@
         bands: [[0, 100, 'TCP', 'tcp'], [100, 200, 'TLS 1 RTT', 'tls'], [200, 300, '요청', 'http']] },
     ];
     return {
-      height: 222, still: SEC + HOLD + SEC, notes: M.map((m) => m.note), demo: demo,
+      height: 222, still: SEC + 0.5, notes: M.map((m) => m.note), demo: demo,
       frame: (ctx, w, h, time, say, ui) => {
         const { i, run } = play(time, ui, demo, SEC, HOLD, 2), m = M[i], k = clamp(run / SEC), t = k * SPAN;
         const lw = Math.min(64, w * 0.18), x0 = lw, x1 = w - 10, yB = 62, yS = 150, X = (v) => x0 + (v / SPAN) * (x1 - x0), room = X(100) - X(0) - 8;
@@ -162,7 +161,6 @@
         if (k > 0 && k < 1) C.dashed(ctx, X(t), yB - 4, X(t), yS + 4, U.now);
         if (t >= m.end) C.dashed(ctx, X(m.end), yB, X(m.end), yS + 22, U.tones[m.stamp[1]][1]);
         stamp(ctx, w, (x0 + x1) / 2, (yB + yS) / 2, m.stamp[0], m.stamp[1], (run - SEC) / 0.4);
-        if (run < 0) hint(ctx, w, (yB + yS) / 2, demo);
         say(`${m.pill}. ${m.note}`);
       },
     };
@@ -220,13 +218,13 @@
 
   // Demo: the server sends its certificate with or without the intermediate; the client climbs to a root it trusts.
   fig('chain', () => {
-    const SEC = 6, HOLD = 2, TOP = 30, demo = { modes: ['중간 인증서까지 보냄', '서버 인증서만 보냄'], run: '접속하기' };
+    const SEC = 6, HOLD = 2, TOP = 30, demo = { modes: ['중간 인증서까지 보냄', '서버 인증서만 보냄'], sec: SEC + 0.5, hold: HOLD };
     const notes = [
       '중간 인증서까지 보내면 서버 인증서, 중간 CA, 저장소의 루트 순으로 서명이 이어진다.',
       '서버 인증서만 보내면 발급자인 중간 CA를 찾지 못해 첫 칸에서 검증이 멈춘다.',
     ];
     return {
-      height: TOP + 262, still: SEC + HOLD + SEC + 0.5, notes, demo: demo,
+      height: TOP + 262, still: SEC + 0.5, notes, demo: demo,
       frame: (ctx, w, h, time, say, ui) => {
         const { i, run } = play(time, ui, demo, SEC, HOLD, 2), k = clamp(run / SEC), full = i === 0;
         const cw = Math.round(w * 0.58), sw = w - cw - 14, sx0 = w - sw, scx = sx0 + sw / 2, lx = cw / 2;
@@ -240,7 +238,7 @@
         ['루트 A', '루트 B', '루트 C'].forEach((s, j) => tag(ctx, s, 8 + (cw - 16) * (j * 2 + 1) / 6, ROOT, j === 1 && rootOk ? GREEN : MUTE));
         [[INT, '중간 CA'], [LEAF, '서버 인증서']].forEach(([y, s]) => {
           C.box(ctx, lx - 50, y - 12, 100, 24, { fill: U.plot, dash: [3, 3], r: 6 });
-          if (run < 0 || (y === INT && !full)) C.text(ctx, y === INT && !full && k >= 0.5 ? '발급자 없음' : s, lx, y + 0.5, { size: 9, weight: y === INT && !full && k >= 0.5 ? 700 : 400, color: y === INT && !full && k >= 0.5 ? RED[1] : '#94a3b8', align: 'center', base: 'middle' });
+          if (y === INT && !full) C.text(ctx, y === INT && !full && k >= 0.5 ? '발급자 없음' : s, lx, y + 0.5, { size: 9, weight: y === INT && !full && k >= 0.5 ? 700 : 400, color: y === INT && !full && k >= 0.5 ? RED[1] : '#94a3b8', align: 'center', base: 'middle' });
         });
         // Server side: what nginx sends.
         C.text(ctx, full ? 'fullchain.crt' : 'server.crt', sx0 + 10, TOP + 38, { size: 10, weight: 600, color: U.text });
@@ -252,19 +250,17 @@
           C.text(ctx, '중간 CA 빠짐', scx, SY[1] + 0.5, { size: 9, weight: 600, color: RED[1], align: 'center', base: 'middle' });
         }
         tag(ctx, 'server.key', scx, TOP + 150, MUTE, { icon: key });
-        if (run >= 0) {
-          const f1 = mv(k, 0.05, 0.3), f2 = mv(k, 0.12, 0.37);
-          if (f1 >= 1) tag(ctx, '서버 인증서', lx, LEAF, BLUE); else if (f1 > 0) tag(ctx, '서버 인증서', ...mix([scx, SY[0]], [lx, LEAF], f1), BLUE);
-          if (full) { if (f2 >= 1) tag(ctx, '중간 CA', lx, INT, PURPLE); else if (f2 > 0) tag(ctx, '중간 CA', ...mix([scx, SY[1]], [lx, INT], f2), PURPLE); }
-          const l1 = mv(k, 0.42, 0.55), l2 = mv(k, 0.6, 0.72);
-          if (full) {
-            C.arrow(ctx, [[lx, LEAF - 12], [lx, INT + 12]], l1, GREEN[1], { width: 1.6 });
-            C.arrow(ctx, [[lx, INT - 12], [lx, ROOT + 11]], l2, GREEN[1], { width: 1.6 });
-          } else C.arrow(ctx, [[lx, LEAF - 12], [lx, INT + 14]], l1, RED[1], { width: 1.6, dash: [4, 3] });
-          if (l1 >= 1 && tw(ctx, '발급자 확인', 9, 600) + 64 < cw - lx) C.text(ctx, '발급자 확인', lx + 8, (LEAF + INT) / 2, { size: 9, weight: 600, color: full ? GREEN[1] : RED[1], base: 'middle' });
-          const wide = full ? 'Verify return code: 0 (ok)' : 'unable to get local issuer certificate', short = full ? '검증 성공' : '발급자를 찾지 못함';
-          stamp(ctx, w, w / 2, GB + 24, tw(ctx, wide, 13, 700) + 40 < w ? wide : short, full ? 'ok' : 'bad', (k - 0.84) / 0.08);
-        } else hint(ctx, w, GB + 24, demo);
+        const f1 = mv(k, 0.05, 0.3), f2 = mv(k, 0.12, 0.37);
+        if (f1 >= 1) tag(ctx, '서버 인증서', lx, LEAF, BLUE); else if (f1 > 0) tag(ctx, '서버 인증서', ...mix([scx, SY[0]], [lx, LEAF], f1), BLUE);
+        if (full) { if (f2 >= 1) tag(ctx, '중간 CA', lx, INT, PURPLE); else if (f2 > 0) tag(ctx, '중간 CA', ...mix([scx, SY[1]], [lx, INT], f2), PURPLE); }
+        const l1 = mv(k, 0.42, 0.55), l2 = mv(k, 0.6, 0.72);
+        if (full) {
+          C.arrow(ctx, [[lx, LEAF - 12], [lx, INT + 12]], l1, GREEN[1], { width: 1.6 });
+          C.arrow(ctx, [[lx, INT - 12], [lx, ROOT + 11]], l2, GREEN[1], { width: 1.6 });
+        } else C.arrow(ctx, [[lx, LEAF - 12], [lx, INT + 14]], l1, RED[1], { width: 1.6, dash: [4, 3] });
+        if (l1 >= 1 && tw(ctx, '발급자 확인', 9, 600) + 64 < cw - lx) C.text(ctx, '발급자 확인', lx + 8, (LEAF + INT) / 2, { size: 9, weight: 600, color: full ? GREEN[1] : RED[1], base: 'middle' });
+        const wide = full ? 'Verify return code: 0 (ok)' : 'unable to get local issuer certificate', short = full ? '검증 성공' : '발급자를 찾지 못함';
+        stamp(ctx, w, w / 2, GB + 24, tw(ctx, wide, 13, 700) + 40 < w ? wide : short, full ? 'ok' : 'bad', (k - 0.84) / 0.08);
         say(`${demo.modes[i]}. ${notes[i]}`);
       },
     };

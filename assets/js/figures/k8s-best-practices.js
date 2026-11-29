@@ -52,8 +52,6 @@
     if (state) tag(ctx, state, b.x + b.w - 6, sub ? cy - 6 : cy, col, { align: 'right', size: 9, h: 16 });
   };
   const stampIf = (ctx, cx, cy, s, tone, k) => { if (k > 0) C.stamp(ctx, cx, cy, s, tone, k); };
-  // Bottom hint shown before a demo has been run.
-  const hint = (ctx, w, y, run) => C.text(ctx, `'${run}' 버튼을 눌러 보자`, w / 2, y, { size: 12, align: 'center', base: 'middle' });
 
   // Group: lane timelines. One lane per pod or per probe, blocks for states, dots for requests or probe results.
   {
@@ -212,26 +210,26 @@
       });
     });
 
-    // Liveness, interactive: a load spike slows every pod. Strict liveness (timeout 1s) restarts A, its share moves to B and C, and they follow.
+    // Liveness: a load spike slows every pod. Strict liveness (timeout 1s) restarts A, its share moves to B and C, and they follow.
     each('liveness', (root) => {
-      const ROW = 48, SPIKE = [0.6, 5.0], END = 7, RUN = '부하 몰리게 하기';
+      const ROW = 48, SPIKE = [0.6, 5.0], END = 7;
       // Restart times follow checks every 0.5 after latency passes 1s: A from 0.9, B and C once A's share lands on them.
       const DOWN = [1.9, 3.05, 3.2], CHECK = [0.9, 2.05, 2.2];
       const notes = ['느린 응답도 실패로 보면 A가 재시작되고, A 몫이 몰린 B와 C도 차례로 재시작된다.', '멈춤만 실패로 보면 A가 느려지기만 하고, 부하가 지나가면 돌아온다.'];
       hwa.scene(root, {
         height: 34 + 26 + 3 * ROW + 10 + 28, still: 0, notes,
-        demo: { modes: ['느리면 재시작', '멈추면 재시작'], run: RUN },
+        demo: { modes: ['느리면 재시작', '멈추면 재시작'], sec: END + 0.5, hold: 2.5 },
         frame: (ctx, w, h, time, say, ui) => {
-          const M = map(w, 3, ROW), on = ui.runAt !== null, strict = ui.mode === 0, r = on ? Math.min(time - ui.runAt, END) : -1;
+          const M = map(w, 3, ROW), strict = ui.mode === 0, r = Math.min(time - ui.runAt, END);
           const spike = r >= SPIKE[0] && r < SPIKE[1];
           const down = (j, at) => strict && at >= DOWN[j];
           const up = [0, 1, 2].filter((j) => !down(j, r));
           const lat = (j) => (down(j, r) ? null : !spike ? 0.2 : j === 0 ? 1.3 : strict && r >= DOWN[0] ? 1.6 : 0.9 - j * 0.1);
           const fails = (j) => (strict && spike ? clamp(Math.floor((r - CHECK[j]) / 0.5) + 1, 0, 3) : 0);
-          const segs = on ? [[-100, 0.3], [SPIKE[0], 0.14], [SPIKE[1], 0.3]] : [[-100, 0.3]], now = on ? r : time;
+          const segs = [[-100, 0.3], [SPIKE[0], 0.14], [SPIKE[1], 0.3]], now = r;
           const qs = times(now - 2, now, segs);
-          const pick = (q) => { const e = on ? [0, 1, 2].filter((j) => !down(j, q.s)) : [0, 1, 2]; return e.length ? e[q.j % e.length] : -1; };
-          const fail = (j, at) => on && down(j, at);
+          const pick = (q) => { const e = [0, 1, 2].filter((j) => !down(j, q.s)); return e.length ? e[q.j % e.length] : -1; };
+          const fail = (j, at) => down(j, at);
           C.pill(ctx, 0, 0, strict ? 'timeoutSeconds 1, 느림도 실패' : '멈춤만 실패', strict ? 'warn' : 'ok');
           C.text(ctx, `서비스 중 ${up.length}/3`, w, 11, { size: 11, weight: 700, color: up.length < 3 ? U.tones.bad[1] : U.text, align: 'right', base: 'middle' });
           frameMap(ctx, M, 'Service', '파드');
@@ -245,58 +243,54 @@
           });
           flow(ctx, M, now, qs, pick, fail);
           const by = M.bottom + 16;
-          if (!on) hint(ctx, w, by, RUN);
-          else if (spike) C.text(ctx, '부하 3배', w / 2, by, { size: 11, weight: 700, color: T.orange[1], align: 'center', base: 'middle' });
-          if (on) stampIf(ctx, w / 2, M.ry(1), strict ? '파드 3개 모두 재시작' : '느려졌다 회복', strict ? 'bad' : 'ok', (r - END + 0.6) / 0.4);
+          if (spike) C.text(ctx, '부하 3배', w / 2, by, { size: 11, weight: 700, color: T.orange[1], align: 'center', base: 'middle' });
+          stampIf(ctx, w / 2, M.ry(1), strict ? '파드 3개 모두 재시작' : '느려졌다 회복', strict ? 'bad' : 'ok', (r - END + 0.6) / 0.4);
           say(`${strict ? '느리면 재시작' : '멈추면 재시작'}. 서비스 중인 파드 ${up.length}개. ${notes[ui.mode]}`);
         },
       });
     });
 
-    // preStop, interactive: deleting pod A starts SIGTERM and endpoint removal together. Removal reaching kube-proxy at 2s is a rough value.
+    // preStop: deleting pod A starts SIGTERM and endpoint removal together. Removal reaching kube-proxy at 2s is a rough value.
     each('prestop', (root) => {
-      const ROW = 50, OUT = 2, END = 7, RUN = '파드 A 삭제';
+      const ROW = 50, OUT = 2, END = 7;
       const MODES = [{ term: 0, down: 0.3 }, { term: 5, down: 5.3 }];
       const notes = ['preStop이 없으면 A는 삭제 직후 내려가는데, 규칙에서는 2초 뒤에 빠져 그 사이 A로 간 요청이 실패한다.', 'preStop에서 5초 기다리면 규칙에서 먼저 빠지고 그다음 SIGTERM이 온다. 기다리는 동안에도 A는 요청을 처리한다.'];
       hwa.scene(root, {
         height: 34 + 26 + 2 * ROW + 4 + 74, still: 0, notes,
-        demo: { modes: ['preStop 없음', 'preStop sleep 5'], run: RUN },
+        demo: { modes: ['preStop 없음', 'preStop sleep 5'], sec: END + 0.5, hold: 2.5 },
         frame: (ctx, w, h, time, say, ui) => {
-          const M = map(w, 2, ROW), on = ui.runAt !== null, m = MODES[ui.mode], r = on ? Math.min(time - ui.runAt, END) : -1, wide = w > 460;
-          const now = on ? r : time, qs = times(now - 2, now, [[-100, 0.3]]);
-          const inRule = (s) => !on || s < OUT;
-          const pick = (q) => (inRule(q.s) ? q.j % 2 : 1), fail = (j, at) => on && j === 0 && at >= m.down;
+          const M = map(w, 2, ROW), m = MODES[ui.mode], r = Math.min(time - ui.runAt, END), wide = w > 460;
+          const now = r, qs = times(now - 2, now, [[-100, 0.3]]);
+          const pick = (q) => (q.s < OUT ? q.j % 2 : 1), fail = (j, at) => j === 0 && at >= m.down;
           C.pill(ctx, 0, 0, ui.mode ? 'preStop sleep 5' : 'preStop 없음', ui.mode ? 'ok' : 'warn');
-          if (on) C.text(ctx, `삭제 후 ${Math.max(0, r).toFixed(1)}초`, w, 11, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' });
+          C.text(ctx, `삭제 후 ${Math.max(0, r).toFixed(1)}초`, w, 11, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' });
           frameMap(ctx, M, wide ? '노드의 kube-proxy 규칙' : 'kube-proxy', '파드');
-          endpoint(ctx, M, 0, 'A', on && r >= OUT ? 'out' : 'on', on && r >= OUT ? ['빠짐', U.muted] : null);
+          endpoint(ctx, M, 0, 'A', r >= OUT ? 'out' : 'on', r >= OUT ? ['빠짐', U.muted] : null);
           endpoint(ctx, M, 1, 'B', 'on');
-          const st = !on ? [null, null, null] : r < m.term ? ['preStop', T.orange, '요청 계속 처리'] : r < m.down ? ['SIGTERM', T.red, '종료 중'] : ['종료됨', T.gray, '프로세스 없음'];
-          const gone = on && r >= m.down;
+          const st = r < m.term ? ['preStop', T.orange, '요청 계속 처리'] : r < m.down ? ['SIGTERM', T.red, '종료 중'] : ['종료됨', T.gray, '프로세스 없음'];
+          const gone = r >= m.down;
           pod(ctx, M.card(0), '파드 A', st[0], st[1], { sub: st[2], fill: gone ? U.plot : '#fff', dash: gone ? [4, 3] : null, dim: gone });
           pod(ctx, M.card(1), '파드 B');
           flow(ctx, M, now, qs, pick, fail);
           // Mini time axis: when A stops against when it leaves the rules.
           const ax = 8, bx = w - 8, ay = M.bottom + 26, X = (v) => ax + (v / END) * (bx - ax);
           C.line(ctx, [[ax, ay], [bx, ay]], '#cbd5e1', 1);
-          if (on) {
-            const band = ui.mode ? [0, m.term, T.orange, 'preStop 5초'] : [m.down, OUT + LEG, T.red, '실패 구간'];
-            const b1 = Math.min(r, band[1]);
-            if (b1 > band[0]) {
-              ctx.fillStyle = band[2][0]; ctx.fillRect(X(band[0]), ay - 9, X(b1) - X(band[0]), 9);
-              if (r >= band[1]) C.text(ctx, band[3], (X(band[0]) + X(band[1])) / 2, ay - 14, { size: 9, weight: 700, color: band[2][1], align: 'center' });
-            }
-            const ev = ui.mode ? [[0, '삭제'], [OUT, '규칙에서 빠짐'], [m.term, 'SIGTERM']] : [[0, '삭제, SIGTERM'], [OUT, '규칙에서 빠짐']];
-            ev.forEach(([v, label], j) => {
-              if (r < v) return;
-              C.line(ctx, [[X(v), ay - 4], [X(v), ay + 4]], label.includes('SIGTERM') ? U.red : U.slate, 1.5);
-              const lw = tw(ctx, label, 9, 600), lx = clamp(X(v) - lw / 2, 0, w - lw);
-              C.text(ctx, label, lx, ay + 15 + (j % 2) * 13, { size: 9, weight: 600, color: label.includes('SIGTERM') ? U.red : U.slate });
-            });
-            if (r < END) C.dashed(ctx, X(r), ay - 12, X(r), ay + 4, U.now);
-            const n = failures(times(-2, END, [[-100, 0.3]]), END, pick, fail);
-            stampIf(ctx, w / 2, M.ry(0) + ROW / 2, n ? `요청 ${n}건 실패` : '실패 0건', n ? 'bad' : 'ok', (r - END + 0.6) / 0.4);
-          } else hint(ctx, w, ay + 18, RUN);
+          const band = ui.mode ? [0, m.term, T.orange, 'preStop 5초'] : [m.down, OUT + LEG, T.red, '실패 구간'];
+          const b1 = Math.min(r, band[1]);
+          if (b1 > band[0]) {
+            ctx.fillStyle = band[2][0]; ctx.fillRect(X(band[0]), ay - 9, X(b1) - X(band[0]), 9);
+            if (r >= band[1]) C.text(ctx, band[3], (X(band[0]) + X(band[1])) / 2, ay - 14, { size: 9, weight: 700, color: band[2][1], align: 'center' });
+          }
+          const ev = ui.mode ? [[0, '삭제'], [OUT, '규칙에서 빠짐'], [m.term, 'SIGTERM']] : [[0, '삭제, SIGTERM'], [OUT, '규칙에서 빠짐']];
+          ev.forEach(([v, label], j) => {
+            if (r < v) return;
+            C.line(ctx, [[X(v), ay - 4], [X(v), ay + 4]], label.includes('SIGTERM') ? U.red : U.slate, 1.5);
+            const lw = tw(ctx, label, 9, 600), lx = clamp(X(v) - lw / 2, 0, w - lw);
+            C.text(ctx, label, lx, ay + 15 + (j % 2) * 13, { size: 9, weight: 600, color: label.includes('SIGTERM') ? U.red : U.slate });
+          });
+          if (r < END) C.dashed(ctx, X(r), ay - 12, X(r), ay + 4, U.now);
+          const n = failures(times(-2, END, [[-100, 0.3]]), END, pick, fail);
+          stampIf(ctx, w / 2, M.ry(0) + ROW / 2, n ? `요청 ${n}건 실패` : '실패 0건', n ? 'bad' : 'ok', (r - END + 0.6) / 0.4);
           say(`${ui.mode ? 'preStop sleep 5' : 'preStop 없음'}. ${notes[ui.mode]}`);
         },
       });

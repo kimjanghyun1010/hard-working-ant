@@ -98,9 +98,9 @@
     ];
     hwa.scene(root, {
       height: 250, still: N * DT + 1, notes,
-      demo: { modes: ['학습률 0.02', '학습률 1.02'], run: '10번 갱신하기' },
+      demo: { modes: ['학습률 0.02', '학습률 1.02'], sec: 6.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const lr = LR[ui.mode], run = ui.runAt === null ? -1 : time - ui.runAt, n = run < 0 ? 0 : Math.min(N, Math.floor(run / DT));
+        const lr = LR[ui.mode], run = time - ui.runAt, n = Math.min(N, Math.floor(run / DT));
         const ws = [W0]; for (let k = 0; k < N; k++) ws.push(ws[k] - lr * 2 * ws[k]);
         const loss = ws[n] ** 2;
         C.pill(ctx, 0, 0, `학습률 ${lr}`, ui.mode ? 'bad' : 'warn');
@@ -114,14 +114,13 @@
         C.text(ctx, '바닥', X(0), Y(0) - 6, { size: 9, align: 'center' });
         // Trail: each update is a hop along w; the hop in progress eases.
         const pts = ws.slice(0, n + 1).map((v) => [X(v), Y(v * v)]);
-        const k = run < 0 || n >= N ? 0 : hwa.smooth((run - n * DT) / DT);
+        const k = n >= N ? 0 : hwa.smooth((run - n * DT) / DT);
         const col = ui.mode ? U.red : U.blue;
         pts.forEach((p, j) => { if (j) C.dashed(ctx, pts[j - 1][0], pts[j - 1][1], p[0], p[1], col); ctx.beginPath(); ctx.arc(p[0], p[1], 2.5, 0, TAU); ctx.fillStyle = col; ctx.fill(); });
         let ball = pts[n];
         if (k > 0 && n < N) { const nx = ws[n + 1], cx = ws[n] + (nx - ws[n]) * k; ball = [X(cx), Y(Math.min(MAXL, cx * cx)) - Math.sin(k * Math.PI) * 18]; }
         ctx.beginPath(); ctx.arc(ball[0], ball[1], 6, 0, TAU); ctx.fillStyle = col; ctx.fill();
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
-        if (run < 0) C.text(ctx, '10번 갱신하기 버튼을 눌러 보자', px + pw / 2, py + 30, { size: 12, align: 'center' });
         if (run >= N * DT) C.stamp(ctx, px + pw / 2, py + 34, ui.mode ? `손실 2.56 → ${loss.toFixed(2)}, 커짐` : `손실 2.56 → ${loss.toFixed(2)}`, ui.mode ? 'bad' : 'warn', (run - N * DT) / 0.4);
         say(`학습률 ${lr}, 갱신 ${n}번, 손실 ${loss.toFixed(2)}. ${notes[ui.mode]}`);
       },
@@ -133,9 +132,9 @@
     const B = M.batch, SEC = 6, notes = B.map((b) => `배치 ${b.bs}: 6만 장을 ${b.steps}번에 나눠 보고 가중치를 ${b.steps}번 고친다. 활성값은 ${b.act}MB다.`);
     hwa.scene(root, {
       height: 262, still: SEC + 1, notes,
-      demo: { modes: B.map((b) => `배치 ${b.bs}`), run: '1 에폭 돌리기' },
+      demo: { modes: B.map((b) => `배치 ${b.bs}`), sec: 7, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const b = B[ui.mode], run = ui.runAt === null ? -1 : time - ui.runAt, k = run < 0 ? 0 : Math.min(1, run / SEC), n = Math.round(b.steps * k);
+        const b = B[ui.mode], run = time - ui.runAt, k = Math.min(1, run / SEC), n = Math.round(b.steps * k);
         C.pill(ctx, 0, 0, `배치 ${b.bs}`, 'info');
         const narrow = w < 420, cols = narrow ? [0, w * 0.36, w * 0.7] : [0, 150, 300];
         stat(ctx, cols[0], 34, '본 이미지', `${Math.round(60000 * k).toLocaleString('en-US')}장`);
@@ -147,15 +146,14 @@
         C.text(ctx, '손실', px, py - 7, { size: 10 });
         const last = Math.floor((b.loss.length - 1) * k);
         const pts = b.loss.slice(0, last + 1).map((v, j) => [px + (j / (b.loss.length - 1)) * pw, Y(v)]);
-        if (run >= 0) C.line(ctx, pts, U.blue, 1.4);
-        if (run >= 0 && pts.length) C.dot(ctx, ...pts[pts.length - 1], U.blue);
+        C.line(ctx, pts, U.blue, 1.4);
+        if (pts.length) C.dot(ctx, ...pts[pts.length - 1], U.blue);
         // Data bar: 60,000 images, filled as batches go by.
         const dy = py + ph + 12;
         C.box(ctx, px, dy, pw, 12, { fill: U.cell, r: 3 });
         if (k > 0) C.box(ctx, px, dy, Math.max(6, pw * k), 12, { fill: BLUE[2], stroke: BLUE[2], r: 3 });
         C.text(ctx, '학습 데이터 6만 장', px, dy + 26, { size: 10 });
         C.text(ctx, `한 칸 = ${b.bs}장`, px + pw, dy + 26, { size: 10, align: 'right' });
-        if (run < 0) C.text(ctx, '1 에폭 돌리기 버튼을 눌러 보자', px + pw / 2, py + ph / 2, { size: 12, align: 'center', base: 'middle' });
         if (run >= SEC) C.stamp(ctx, px + pw / 2, py + 30, `${b.steps}번 갱신, 메모리 ${b.mem}MB`, ui.mode ? 'warn' : 'ok', (run - SEC) / 0.4);
         say(notes[ui.mode]);
       },

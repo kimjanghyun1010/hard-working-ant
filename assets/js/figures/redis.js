@@ -39,7 +39,6 @@
     downFill(ctx, b.x, b.y, b.w, b.h);
     unit(ctx, b, name, sub, { col: ['transparent', RED[1], RED[1]], dash: [3, 3], size, subColor: RED[1] });
   };
-  const hint = (ctx, x, y, s) => C.text(ctx, `${s} 버튼을 눌러 보자`, x, y, { size: 12, align: 'center', base: 'middle' });
   // Label centred at x but kept inside [0, w].
   const label = (ctx, s, x, y, w, opt = {}) => {
     const half = tw(ctx, s, opt.size || 10, opt.weight || 400) / 2;
@@ -254,9 +253,9 @@
     const maxWait = PLANS.map((p) => Math.round(Math.max(...p.flat().filter((j) => j.k === 'get').map((j) => j.s - j.a))));
     const notes = ['스크립트와 결제 GET이 한 줄에 선다. GET은 스크립트 25개가 끝나길 240ms 기다린다.', '결제 GET은 자기 인스턴스에서 바로 처리된다. 스크립트가 끝나는 시각은 250ms로 같다.'];
     hwa.scene(root, {
-      height: 248, still: 0, notes, demo: { modes: ['한 인스턴스 공유', '용도별 분리'], run: '스크립트 몰리게 하기' },
+      height: 248, still: 4.8, notes, demo: { modes: ['한 인스턴스 공유', '용도별 분리'], sec: 5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const mode = ui.mode, lanes = PLANS[mode], run = ui.runAt === null ? -1 : time - ui.runAt, s = run < 0 ? -1 : run / SIM;
+        const mode = ui.mode, lanes = PLANS[mode], s = (time - ui.runAt) / SIM;
         const sm = w < 480, srcW = sm ? 56 : 84, lx = srcW + 22, thW = sm ? 50 : 70, qx = lx + 8, qR = w - thW - 10, scale = (qR - qx) / 255;
         const Y = mode === 0 ? [118] : [80, 160], srcY = [80, 160];
         let worst = 0;
@@ -291,8 +290,7 @@
           });
         });
         const end = Math.max(...lanes.flat().map((j) => j.e));
-        if (run < 0) hint(ctx, (lx + w) / 2, 212, '스크립트 몰리게 하기');
-        else if (s < end + 10) C.text(ctx, `${Math.min(Math.round(s), 250)}ms 경과, 보라 칸 하나가 스크립트 10ms`, (lx + w) / 2, 212, { size: 10, align: 'center', base: 'middle' });
+        if (s < end + 10) C.text(ctx, `${Math.min(Math.round(s), 250)}ms 경과, 보라 칸 하나가 스크립트 10ms`, (lx + w) / 2, 212, { size: 10, align: 'center', base: 'middle' });
         else C.stamp(ctx, (lx + w) / 2, 214, mode === 0 ? `250ms에 끝, GET ${maxWait[0]}ms 대기` : '250ms에 끝, GET 바로 처리', mode === 0 ? 'bad' : 'ok', (s - end - 10) / 25);
         say(`${mode === 0 ? '공유' : '분리'}: ${notes[mode]} 지금 결제 GET 최대 대기 ${Math.round(worst)}ms.`);
       },

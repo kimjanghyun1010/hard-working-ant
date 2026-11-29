@@ -52,7 +52,6 @@
     ctx.fillStyle = RED[0]; ctx.fillRect(x, y, w, h);
     ctx.fillStyle = C.hatch(ctx, '#fca5a5'); ctx.fillRect(x, y, w, h);
   };
-  const hint = (ctx, w, y, s) => C.text(ctx, `${s} 버튼을 눌러 보자`, w / 2, y, { size: 12, align: 'center', base: 'middle' });
 
   each('columns', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), R = 5;
@@ -112,23 +111,23 @@
       '100행씩 초당 100번: INSERT마다 파트가 생겨 1,000개에서 지연이 걸리고, 3,000개를 넘자 Too many parts로 거부된다.',
       '1만 행씩 초당 1번: 같은 행 수인데 파트는 1초에 하나라, 머지가 따라가며 열 개 안팎에 머문다.',
     ];
-    // Active parts in the partition over demo time r (simplified shape, not a measurement).
+    // Active parts in the partition over run time r (simplified shape, not a measurement).
     const count = (m, r) => {
-      if (r < 0) return 6;
       if (m === 1) return 6 + Math.floor((r % 3.2) / 0.8);
       return r < 1.5 ? 6 + 660 * r : Math.min(3000, 996 + 400 * (r - 1.5));
     };
     hwa.scene(root, {
-      height: 300, still: 0, notes, demo: { modes: ['100행씩 초당 100번', '1만 행씩 초당 1번'], run: 'INSERT 보내기' },
+      height: 300, still: T + 0.5, notes, demo: { modes: ['100행씩 초당 100번', '1만 행씩 초당 1번'], sec: T + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, r = ui.runAt === null ? -1 : time - ui.runAt, rr = Math.min(r, T), small = w < 480, live = r >= 0 && r < T;
+        const m = ui.mode, r = time - ui.runAt, rr = Math.min(r, T), small = w < 480, live = r < T;
         const p = count(m, rr), delay = m === 0 && p >= 1000, full = m === 0 && p >= 3000;
-        const sent = r < 0 ? 0 : 70000 * rr / T, lost = full ? 70000 * (rr - THROW) / T : 0;
+        const sent = 70000 * rr / T, lost = full ? 70000 * (rr - THROW) / T : 0;
         C.pill(ctx, 0, 0, m ? '1만 행씩 초당 1번' : '100행씩 초당 100번');
         C.text(ctx, `보낸 행 ${num(sent)}`, w, 11, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' });
         if (lost > 0) C.text(ctx, `거부 ${num(lost)}`, w, 27, { size: 10, weight: 700, color: RED[1], align: 'right', base: 'middle' });
         const cw = small ? 54 : 80, gap = small ? 16 : 34, P = { x: cw + gap, y: 38, w: w - cw - gap, h: 112 };
         unit(ctx, { x: 0, y: 66, w: cw, h: 50 }, '수집기', 'INSERT', { size: small ? 10 : 11, subSize: 9 });
+        C.text(ctx, m ? '1만 행씩' : '100행씩', cw / 2, 56, { size: 9, weight: 600, color: BLUE[1], align: 'center', base: 'middle' });
         C.line(ctx, [[cw, 91], [P.x, 91]], LINE, 1);
         if (full) hatchBox(ctx, P); else C.box(ctx, P.x, P.y, P.w, P.h, { r: 8 });
         C.text(ctx, '파티션 2026-11-18', P.x + 10, P.y + 15, { size: 10, weight: 600, color: full ? RED[1] : U.text, base: 'middle' });
@@ -163,7 +162,7 @@
             dot(ctx, mix([cw + 3, y], [P.x - 3, y], ph), full ? U.red : U.blue, 2.4);
           } else {
             const ph = (rr % 0.8) / 0.6;
-            if (ph < 1) tag(ctx, '1만 행', ...mix([cw + 22, 91], [P.x - 22, 91], ph), BLUE, { size: 9 });
+            if (ph < 1) dot(ctx, mix([cw + 4, 91], [P.x - 4, 91], ph), U.blue, 4.5);
           }
         }
         // Part count over time against the delay and throw thresholds.
@@ -173,15 +172,12 @@
         C.dashed(ctx, x0, Y(3000), x0 + gw, Y(3000), U.red);
         C.text(ctx, '지연', x0 + gw - 4, Y(1000) - 5, { size: 9, weight: 700, color: ORANGE[1], align: 'right' });
         C.text(ctx, '거부', x0 + gw - 4, Y(3000) + 11, { size: 9, weight: 700, color: RED[1], align: 'right' });
-        if (r >= 0) {
-          const pts = [];
-          for (let s = 0; s <= rr; s += 0.05) pts.push([X(s), Y(count(m, s))]);
-          pts.push([X(rr), Y(p)]);
-          C.line(ctx, pts, U.blue, 1.8);
-          if (full) hatchRect(ctx, X(THROW), gy + 1, X(rr) - X(THROW), Y(3000) - gy - 1);
-        }
+        const pts = [];
+        for (let s = 0; s <= rr; s += 0.05) pts.push([X(s), Y(count(m, s))]);
+        pts.push([X(rr), Y(p)]);
+        C.line(ctx, pts, U.blue, 1.8);
+        if (full) hatchRect(ctx, X(THROW), gy + 1, X(rr) - X(THROW), Y(3000) - gy - 1);
         if (r >= T) C.stamp(ctx, w / 2, 280, m ? '파트 열 개 안팎, 거부 없음' : `Too many parts, ${num(lost)}행 거부`, m ? 'ok' : 'bad', (r - T) / 0.4);
-        else if (r < 0) hint(ctx, w, 280, 'INSERT 보내기');
         say(`${m ? '1만 행씩 초당 1번' : '100행씩 초당 100번'}. 활성 파트 ${num(p)}개.`);
       },
     });
@@ -398,9 +394,9 @@
       'web 분리와 쿼리 제한: 같은 쿼리가 읽는 양 한도에 걸려 에러로 끝나고, intake는 그대로 받는다.',
     ];
     hwa.scene(root, {
-      height: 300, still: 0, notes, demo: { modes: ['한 프로세스', 'web 분리 + 쿼리 제한'], run: '무거운 쿼리 보내기' },
+      height: 300, still: T + 0.5, notes, demo: { modes: ['한 프로세스', 'web 분리 + 쿼리 제한'], sec: T + 0.5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
-        const m = ui.mode, r = ui.runAt === null ? -1 : time - ui.runAt, rr = Math.min(r, T), small = w < 480;
+        const m = ui.mode, r = time - ui.runAt, rr = Math.min(r, T), small = w < 480;
         const dead = m === 0 && rr >= DOWN[0] && rr < DOWN[1];
         const lw = small ? 50 : 76, gap = small ? 14 : 30, chw = small ? 86 : 140, mx = lw + gap, mw = w - lw - chw - 2 * gap;
         const AG = { x: 0, y: 46, w: lw, h: 40 }, UI = { x: 0, y: 108, w: lw, h: 40 }, CH = { x: w - chw, y: 32, w: chw, h: 128 };
@@ -447,30 +443,27 @@
           dot(ctx, mix([lw + 3, 66], [IN.x - 3, 66], p), U.blue, 2.6);
           dot(ctx, mix([IN.x + IN.w + 3, 66], [CH.x - 3, 66], p), U.blue, 2.6);
         }
-        if (r >= 0) {
-          const q1 = lin(rr, 0.2, 1.0);
-          if (q1 > 0 && q1 < 1) tag(ctx, '쿼리', ...mix([lw + 18, 128], [WEB.x - 18, 128], q1), PURPLE, { size: 9 });
-          if (m === 1) {
-            const q2 = lin(rr, 1.0, 1.8), e1 = lin(rr, 2.9, 3.5), e2 = lin(rr, 3.5, 4.1);
-            if (q2 > 0 && q2 < 1) tag(ctx, '쿼리', ...mix([WEB.x + WEB.w + 18, 128], [CH.x - 18, 128], q2), PURPLE, { size: 9 });
-            if (e1 > 0 && e1 < 1) tag(ctx, '에러', ...mix([CH.x - 18, 128], [WEB.x + WEB.w + 18, 128], e1), RED, { size: 9 });
-            if (e2 > 0 && e2 < 1) tag(ctx, '에러', ...mix([WEB.x - 18, 128], [lw + 18, 128], e2), RED, { size: 9 });
-          }
+        const q1 = lin(rr, 0.2, 1.0);
+        if (q1 > 0 && q1 < 1) tag(ctx, '쿼리', ...mix([lw + 18, 128], [WEB.x - 18, 128], q1), PURPLE, { size: 9 });
+        if (m === 1) {
+          const q2 = lin(rr, 1.0, 1.8), e1 = lin(rr, 2.9, 3.5), e2 = lin(rr, 3.5, 4.1);
+          if (q2 > 0 && q2 < 1) tag(ctx, '쿼리', ...mix([WEB.x + WEB.w + 18, 128], [CH.x - 18, 128], q2), PURPLE, { size: 9 });
+          if (e1 > 0 && e1 < 1) tag(ctx, '에러', ...mix([CH.x - 18, 128], [WEB.x + WEB.w + 18, 128], e1), RED, { size: 9 });
+          if (e2 > 0 && e2 < 1) tag(ctx, '에러', ...mix([WEB.x - 18, 128], [lw + 18, 128], e2), RED, { size: 9 });
         }
         // Ingest rate: a gap only when the shared process is down.
         const x0 = 34, gy = 196, gh = 52, gw = w - x0 - 2, X = (s) => x0 + (s / T) * gw;
         const Y = C.panel(ctx, x0, gy, gw, gh, { title: '수집 속도', right: '행/초', max: 1.25, ticks: [[0, '0'], [1, '평소']] });
         const rate = (s) => (m === 0 && s >= DOWN[0] && s < DOWN[1] ? 0 : 1);
-        const end = r < 0 ? T : rr, pts = [];
-        for (let s = 0; s <= end; s += 0.02) pts.push([X(s), Y(r < 0 ? 1 : rate(s))]);
-        C.line(ctx, pts, r < 0 ? '#cbd5e1' : U.blue, 1.8);
+        const pts = [];
+        for (let s = 0; s <= rr; s += 0.02) pts.push([X(s), Y(rate(s))]);
+        C.line(ctx, pts, U.blue, 1.8);
         if (m === 0 && rr > DOWN[0]) {
           const e = Math.min(rr, DOWN[1]);
           hatchRect(ctx, X(DOWN[0]), Y(1), X(e) - X(DOWN[0]), Y(0) - Y(1));
           if (rr >= DOWN[1]) C.text(ctx, '약 14분 (사례)', (X(DOWN[0]) + X(DOWN[1])) / 2, gy + gh + 12, { size: 9, weight: 700, color: RED[1], align: 'center', base: 'middle' });
         }
         if (r >= T) C.stamp(ctx, w / 2, 284, m ? '쿼리만 실패, 수집은 계속' : '수집 약 14분 멈춤', m ? 'ok' : 'bad', (r - T) / 0.4);
-        else if (r < 0) hint(ctx, w, 284, '무거운 쿼리 보내기');
         say(notes[m]);
       },
     });

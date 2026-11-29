@@ -73,7 +73,7 @@
     });
   });
 
-  // Timeline lanes: blocks for work, double arrows for waits. demo turns scenes into modes played once by the run button.
+  // Timeline lanes: blocks for work, double arrows for waits. demo plays each scene once as a mode.
   {
     const FILL = { inst: '#f59e0b', run: U.blue, read: '#8b5cf6', write: '#14b8a6', v: '#e2e8f0', lost: '#fecaca' };
     const DARK = { v: U.text, lost: '#b91c1c' };
@@ -88,13 +88,14 @@
     };
     const LH = 44;
     const tl = (id, scenes, { SEC = 7, HOLD = 2, demo } = {}) => all(id, (root) => {
-      const n = scenes.length, maxL = Math.max(...scenes.map((s) => s.lanes.length));
+      const n = scenes.length, maxL = Math.max(...scenes.map((s) => s.lanes.length)), len = SEC + HOLD + (demo ? 0.5 : 0);
       hwa.scene(root, {
-        height: 40 + maxL * LH + 28 + (scenes.some((x) => x.stamp) ? 34 : 0), still: (n - 1) * (SEC + HOLD) + SEC + 1, demo,
+        height: 40 + maxL * LH + 28 + (scenes.some((x) => x.stamp) ? 34 : 0), still: (n - 1) * len + SEC + 1,
+        demo: demo && { ...demo, sec: SEC + 0.5, hold: HOLD },
         scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined, notes: scenes.map((s) => s.say),
         frame: (ctx, w, h, time, say, ui) => {
           const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-          const run = demo ? (ui.runAt === null ? -1 : time - ui.runAt) : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD);
+          const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD);
           const k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
           C.pill(ctx, 0, 0, s.pill, s.tone);
           if (s.legend) {
@@ -133,7 +134,6 @@
           if (s.event && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], s.event[2] || U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
           if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
           if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, base + 40, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-          if (demo && run < 0) C.text(ctx, `${demo.run} 버튼을 눌러 보자`, (x0 + x1) / 2, top + (base - top) / 2, { size: 12, align: 'center', base: 'middle' });
           say(`${s.pill}. ${s.say}`);
         },
       });
@@ -171,7 +171,7 @@
         segs: [...A, [1, 31, 34, 'read', ''], [1, 34, 57, 'run', 'VM b 생성'], [1, 57, 60, 'write', ''], [2, 0, 31, 'v', 'v5'], [2, 31, 60, 'v', 'v6'], [2, 60, 66, 'v', 'v7']],
         arcs: [[1, 6, 31, 'wait', '잠금 대기']], event: [31, '잠금 해제', U.tones.ok[1]], stamp: ['B 25초 대기, 둘 다 남음', 'ok'],
         say: 'B는 A가 잠금을 풀 때까지 기다렸다가 A가 쓴 state를 읽고 시작해, 두 VM이 모두 남는다.' },
-    ], { demo: { modes: ['잠금 없음', '잠금 있음'], run: '둘이 동시에 apply' } });
+    ], { demo: { modes: ['잠금 없음', '잠금 있음'] } });
 
   }
 
@@ -259,9 +259,9 @@
       { pill: 'for_each', addr: (j) => `user["${ITEMS[j]}"]`, val: ['a', 'b', 'c'], res: [['그대로', 'ok'], ['- 삭제', 'bad'], ['그대로', 'ok']], link: [[0, 0, 0], [2, 1, 2]], stamp: ['b 하나만 삭제', 'ok'], say: 'for_each는 키로 찾으니 b만 지우고 a와 c는 그대로 둔다.' },
     ];
     hwa.scene(root, {
-      height: 200, demo: { modes: ['count (순번)', 'for_each (키)'], run: '가운데 b 빼기' }, notes: M.map((m) => m.say),
+      height: 200, still: 3.8, demo: { modes: ['count (순번)', 'for_each (키)'], sec: 4.1, hold: 2.5 }, notes: M.map((m) => m.say),
       frame: (ctx, w, h, time, say, ui) => {
-        const m = M[ui.mode], run = ui.runAt === null ? -1 : time - ui.runAt;
+        const m = M[ui.mode], run = time - ui.runAt;
         const gone = ease(run, 0.2, 1.0), link = ease(run, 1.3, 2.3), res = ease(run, 2.5, 3.0);
         const lw = Math.min(120, w * 0.26), gap = Math.max(40, w * 0.1), rx = lw + gap, rw = w - rx, top = 34;
         C.pill(ctx, 0, 0, m.pill, 'info');
@@ -284,8 +284,7 @@
         });
         if (link > 0) m.link.forEach(([, from, to]) => C.arrow(ctx, [[lw + 3, rowY(from)], [rx - 3, rowY(to)]], link, U.blue, { width: 1.6 }));
         const by = top + 32 + 3 * RH + 22;
-        if (run < 0) C.text(ctx, '가운데 b 빼기 버튼을 눌러 보자', w / 2, by, { size: 12, align: 'center', base: 'middle' });
-        else C.stamp(ctx, w / 2, by, m.stamp[0], m.stamp[1], (run - 3.2) / 0.4);
+        C.stamp(ctx, w / 2, by, m.stamp[0], m.stamp[1], (run - 3.2) / 0.4);
         say(`${m.pill}. ${m.say}`);
       },
     });
