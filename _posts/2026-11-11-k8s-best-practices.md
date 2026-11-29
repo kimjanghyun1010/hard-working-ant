@@ -21,17 +21,17 @@ scripts: [figures/k8s-best-practices.js]
 
 아래 장치들은 파드를 새로 띄우고 내리는 동안에도 요청이 준비된 파드로만 가게 한다.
 
-- **kubelet**: 노드마다 돌며 컨테이너를 띄우고 검사(probe)한다. 검사 결과를 API 서버에 올린다.
+- **kubelet**: 노드마다 돌며 컨테이너를 띄우고 검사(probe)한다. 검사 결과를 API 서버(클러스터의 상태를 모아 두는 창구)에 올린다.
 - **EndpointSlice**: 한 Service에 속한 파드들의 IP 목록이다. 어느 파드가 속하는지는 파드에 붙인 이름표(라벨)로 정한다.
 - **kube-proxy**: 노드마다 돌며 이 목록을 iptables 규칙(커널이 패킷의 목적지를 바꾸는 규칙)으로 바꾼다.
 - **Service**: 파드 묶음 앞에 세운 고정 주소(Service IP) 하나다. 요청은 이 주소로 보내고, 보낸 쪽 노드의 iptables 규칙이 이를 파드 IP 하나로 바꾼다.
 - **Deployment와 PDB**: 흐름 밖에서 한 번에 몇 개를 바꾸고, 몇 개까지 내려도 되는지 정한다.
 
 ```flow
-kubelet → EndpointSlice → kube-proxy → iptables 규칙
+요청 → Service IP → 노드의 iptables 규칙 → 준비된 파드
 ```
 
-화살표는 파드의 검사 결과가 노드의 규칙까지 전해지는 길이다. 요청은 이 길을 따르지 않는다. Service IP로 들어와 이 규칙을 거쳐 파드로 간다.
+화살표는 요청 하나가 가는 길이다. 이 길의 규칙은 따로 만들어진다. kubelet이 검사 결과를 올리면 EndpointSlice 목록이 바뀌고, kube-proxy가 그 목록을 보고 노드마다 규칙을 고친다.
 
 목록의 IP마다 "요청을 보내도 되는지" 표시(`ready`)가 붙는다. 이 표시는 파드가 준비 검사를 통과했고 삭제 중이 아닐 때만 켜진다. 평소 요청은 표시가 켜진 IP로만 간다.
 

@@ -24,7 +24,7 @@ scripts: [figures/gpu-kubeflow.js]
 - **Kubeflow Pipelines**: 학습 과정을 단계로 나눠, 단계마다 GPU를 요청하는 파드를 띄운다.
 - **스케줄러**: GPU가 남은 노드를 골라 파드를 배치한다.
 - **kubelet**: 노드마다 돌며 배치된 파드의 컨테이너를 만든다.
-- **device plugin**: 노드의 GPU 개수를 kubelet에 알리고, 파드에 줄 GPU를 정한다.
+- **device plugin**: 노드의 GPU 개수를 kubelet에 미리 알려 두고, kubelet이 파드를 띄울 때 줄 GPU를 골라 준다.
 - **nvidia 런타임**: 컨테이너를 시작할 때 고른 GPU와 서버의 드라이버를 컨테이너 안에 넣는다.
 
 ```flow

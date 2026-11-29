@@ -29,7 +29,7 @@ Terraform은 클라우드 자원이 "있어야 할 모습"을 코드로 받아, 
 코드 → Terraform → provider → 클라우드 → state → backend
 ```
 
-화살표는 코드가 클라우드에 닿고, 클라우드가 돌려준 ID가 state에 적혀 저장되기까지의 길이다.
+화살표는 코드가 클라우드에 닿고, 클라우드가 돌려준 ID를 Terraform이 state에 적어 저장하기까지의 길이다.
 
 `google_compute_instance.web`은 Terraform 안에서만 쓰는 주소이고, 클라우드는 자원을 만들 때 자기 ID를 붙인다. 아래 그림처럼 apply가 VM을 만들면 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다. 다음 실행은 그 ID로 실제 VM을 찾아간다.
 
