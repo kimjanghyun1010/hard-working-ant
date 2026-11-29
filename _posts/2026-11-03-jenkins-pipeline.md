@@ -25,7 +25,7 @@ Jenkins는 Git에 push된 커밋을 받아 테스트하고, 이미지를 만들�
 - **kaniko**: 에이전트 파드 안에서 Docker 데몬 없이 이미지를 만들어 레지스트리로 push한다.
 - **Shared Library**: 여러 서비스의 Jenkinsfile이 같이 부르는 빌드 코드를 담은 Git 저장소다.
 
-```text
+```flow
 git push → webhook → 컨트롤러 큐 → Jenkinsfile 해석 → sh → 에이전트 파드 → kaniko → 레지스트리
 ```
 

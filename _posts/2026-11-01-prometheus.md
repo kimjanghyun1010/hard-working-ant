@@ -24,7 +24,7 @@ Prometheus는 서버와 앱이 내놓는 숫자를 주기마다 가져와 시간
 - **Alertmanager**: Prometheus가 만든 알림을 묶어 Slack 같은 곳으로 보낸다.
 - **Thanos**: TSDB의 블록을 객체 저장소에 올려 여러 Prometheus를 오래 조회하게 한다.
 
-```text
+```flow
 exporter /metrics → 스크레이프 → TSDB → PromQL → 알림 규칙 → Alertmanager → Slack
 ```
 

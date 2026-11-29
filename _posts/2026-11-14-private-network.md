@@ -25,7 +25,7 @@ scripts: [figures/private-network.js]
 - **VNet 피어링**: 두 VNet을 Azure 백본으로 바로 잇는다.
 - **허브 방화벽**: 허브 VNet에서 스포크로 오가는 트래픽을 검사한다.
 
-```text
+```flow
 사무실 PC → FortiGate → IPsec 터널 → VPN 게이트웨이 → 허브 방화벽 → 피어링 → 스포크 VM
 ```
 

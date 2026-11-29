@@ -30,6 +30,7 @@
   });
 
   document.querySelectorAll('.prose > .highlighter-rouge, .prose > pre').forEach((b) => {
+    if (langOf(b) === 'flow') return; // overview flow line: a map, not code
     const box = document.createElement('div');
     box.className = 'code';
     box.innerHTML = `<div class="code-head"><span class="code-lang">${esc(langOf(b))}</span>${copyBtn}</div>`;

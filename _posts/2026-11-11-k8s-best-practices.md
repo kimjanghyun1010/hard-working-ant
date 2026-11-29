@@ -25,7 +25,7 @@ scripts: [figures/k8s-best-practices.js]
 - **kubelet**: 노드마다 돌며 컨테이너를 띄우고 검사(probe)한다.
 - **Deployment와 PDB**: 한 번에 몇 개를 바꾸고, 몇 개까지 내려도 되는지 정한다.
 
-```text
+```flow
 kubelet 검사 → 파드 Ready → EndpointSlice ready → kube-proxy 규칙 → 요청 도착
 ```
 

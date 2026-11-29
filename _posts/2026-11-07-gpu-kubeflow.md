@@ -25,7 +25,7 @@ scripts: [figures/gpu-kubeflow.js]
 - **device plugin**: 노드의 GPU 개수를 kubelet에 알리고, 파드에 줄 GPU를 정한다.
 - **nvidia 런타임**: 컨테이너를 시작할 때 고른 GPU의 장치 파일과 드라이버 라이브러리를 넣는다.
 
-```text
+```flow
 파이프라인 단계 → 스케줄러 → kubelet → device plugin → nvidia 런타임 → 컨테이너
 ```
 

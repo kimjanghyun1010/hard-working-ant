@@ -25,7 +25,7 @@ scripts: [figures/cpu.js]
 - **대역폭 제어**: 컨테이너가 100ms마다 쓸 CPU 시간의 상한을 지킨다. limit이 여기에 쓰인다.
 - **cgroup**: 프로세스를 묶어 CPU 몫과 상한을 거는 리눅스 기능. 컨테이너 하나가 cgroup 하나이고, kubelet이 넘긴 request와 limit을 런타임(runc)이 여기에 적는다.
 
-```text
+```flow
 요청 → 앱 스레드 → 실행 대기 줄 → 스케줄러(request) → 쿼터(limit) → vCPU
 ```
 

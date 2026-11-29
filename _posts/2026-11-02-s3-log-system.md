@@ -25,7 +25,7 @@ scripts: [figures/s3-log-system.js]
 - **Glue Data Catalog**: 어떤 S3 경로가 어떤 테이블인지 적어 둔 목록이다.
 - **Athena**: 카탈로그를 보고 S3의 파일에 SQL을 실행한다.
 
-```text
+```flow
 수집기 → S3 원본 → 변환 컨테이너 → Iceberg 테이블 → Glue Data Catalog → Athena
 ```
 

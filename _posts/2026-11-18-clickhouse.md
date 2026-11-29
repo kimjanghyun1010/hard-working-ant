@@ -25,7 +25,7 @@ ClickHouse는 로그, 메트릭, 트레이스처럼 쌓기만 하는 대량 데�
 - **web**: UI와 조회 API다. 사용자의 필터를 ClickHouse SQL로 바꿔 보낸다.
 - **ClickHouse Keeper**: 레플리카끼리 복제 순서를 맞추는 조정 서비스다.
 
-```text
+```flow
 에이전트 → intake → 스풀 → INSERT → 파트 → 머지 → 롤업, web 조회
 ```
 

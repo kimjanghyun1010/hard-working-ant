@@ -25,7 +25,7 @@ DB 비밀번호 하나는 git에서 파드 안 프로세스까지 여러 칸을 
 - **API 서버와 etcd**: Secret 객체를 받아 클러스터의 저장소 etcd에 쓴다.
 - **kubelet**: 노드마다 돌며 Secret을 파드에 파일이나 환경 변수로 넘긴다.
 
-```text
+```flow
 git(암호문, 참조) → 컨트롤러(+외부 저장소) → API 서버 → etcd → kubelet → 파드 프로세스
 ```
 

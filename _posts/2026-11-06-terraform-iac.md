@@ -25,7 +25,7 @@ Terraform은 클라우드 자원이 "있어야 할 모습"을 코드로 받아, 
 - **backend**: state를 두는 원격 저장소(GCS, Azure Storage, S3). 동시 apply를 막는 잠금도 건다.
 - **Packer와 Ansible**: API로 보이지 않는 서버 안쪽(패키지, 설정 파일)을 맡는다.
 
-```text
+```flow
 코드 → refresh(실제 읽기) → plan(비교) → 의존성 그래프 → apply(API 호출) → state 저장(잠금)
 ```
 

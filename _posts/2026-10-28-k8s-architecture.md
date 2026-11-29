@@ -30,7 +30,7 @@ scripts: [figures/k8s-architecture.js]
 - **kubelet**: 노드마다 하나씩 돌며 자기 노드에 배정된 파드를 띄운다.
 - **컨테이너 런타임**: kubelet의 지시로 이미지를 받고 컨테이너를 만든다. containerd가 대표적이다.
 
-```text
+```flow
 kubectl → API 서버 → etcd → 컨트롤러 → 스케줄러 → kubelet → 컨테이너 런타임
 ```
 

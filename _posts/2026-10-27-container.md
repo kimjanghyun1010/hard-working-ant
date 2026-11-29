@@ -26,7 +26,7 @@ scripts: [figures/container.js]
 - **이미지 레이어**: 파일 변경분을 묶은 읽기 전용 묶음. 여러 컨테이너가 같이 읽는다.
 - **OverlayFS**: 레이어들과 컨테이너의 쓰기 층을 겹쳐 하나의 /로 보여 준다.
 
-```text
+```flow
 clone(namespace) → cgroup에 넣기 → 루트 교체(pivot_root) → 이미지 레이어(OverlayFS) → 쓰기(copy-up, 볼륨)
 ```
 
