@@ -115,7 +115,7 @@ a.tag:hover { background: var(--border); color: var(--text); }
 .prose strong { color: var(--text-strong); font-weight: 600; }
 .prose ul, .prose ol { margin: 0 0 16px; padding-left: 24px; }
 .prose li + li { margin-top: 4px; }
-.prose :not(pre) > code { padding: 1px 5px; border-radius: 3px; background: var(--bg-hover); color: var(--text); font: 0.86em var(--mono); }
+.prose :not(pre) > code { padding: 1px 5px; border-radius: 3px; background: var(--bg-hover); color: var(--text); font: 0.86em var(--mono); overflow-wrap: anywhere; }
 .prose blockquote { position: relative; margin: 20px 0; padding: 12px 16px 12px 44px; border-radius: 4px; background: var(--accent-soft); }
 .prose blockquote::before { content: "i"; position: absolute; left: 14px; top: 14px; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px/18px var(--sans); text-align: center; }
 .prose blockquote p:last-child { margin: 0; }
