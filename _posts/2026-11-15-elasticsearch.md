@@ -12,8 +12,9 @@ scripts: [figures/elasticsearch.js]
 - 노드 역할: 서너 대까지는 노드마다 모든 역할을 맡겨도 된다. 그보다 커지면 마스터 후보 3대를 따로 두어, 무거운 검색과 색인이 선출된 마스터의 응답을 늦추지 않게 한다.
 - 샤드 크기: 샤드 하나를 10~50GB, 문서 2억 개 아래로 맞춘다. 프라이머리 수는 문서 위치를 정하는 나눗셈의 제수라 만든 뒤에는 못 바꾸고, 시계열 데이터는 롤오버로 새 인덱스를 만들며 조절한다.
 - 복제: 프라이머리가 쓰기마다 순번(seq_no)을 매겨 in-sync 레플리카 전부에 보내고, 모두 받은 뒤 응답한다. 읽기는 복사본 중 덜 바쁜 쪽으로 간다. 같은 샤드의 복사본은 한 노드에 두지 않는다.
+- refresh: 응답한 쓰기는 refresh가 새 세그먼트를 열어야 검색된다. 쓰기가 많고 몇십 초 늦게 보여도 되는 인덱스는 `refresh_interval`을 30초로 늘려 세그먼트와 병합 부담을 줄인다.
 - 큐: write와 search 스레드 풀의 큐가 차면 429로 거절한다. 큐를 키우면 거절이 대기로 바뀔 뿐이라, 클라이언트가 백오프하고 모자란 처리량은 노드로 채운다.
-- 스케일아웃: 노드를 더하면 샤드가 파일 복사, 놓친 작업 재생, 전환 순서로 옮겨 가고, 그동안 원래 복사본이 요청을 받는다. 샤드 하나가 너무 크면 노드를 늘려도 그 샤드는 빨라지지 않는다.
+- 스케일아웃: 노드를 더하면 샤드가 파일 복사, 놓친 작업 재생, 전환 순서로 옮겨 가고, 그동안 원래 복사본이 요청을 받는다. 샤드 하나가 너무 크면 노드를 늘려도 그 샤드는 빨라지지 않는다. 쿠버네티스에서 파드 전체 재시작이 부담이면 OnDelete 전략과 임시 taint로 새 파드만 더한다.
 
 ## 노드 역할 분리
 
@@ -130,6 +131,35 @@ cluster.routing.allocation.awareness.attributes: zone
   <figcaption>복사본 사이의 읽기 분산과 노드 장애 뒤 승격</figcaption>
 </figure>
 
+## refresh와 세그먼트
+
+쓰기가 응답을 받았다고 바로 검색되지는 않는다. 문서는 먼저 메모리의 색인 버퍼와 트랜스로그(translog)에 들어가고, refresh가 버퍼를 새 세그먼트로 만들어 열어야 검색에 보인다. 쓰고 나서 잠깐 뒤에 보이는 이 방식을 준실시간(near real-time) 검색이라 한다.
+
+- 트랜스로그: 응답 전에 디스크에 fsync한다(`index.translog.durability: request`). 노드가 죽어도 응답한 쓰기는 여기서 되살린다.
+- refresh: 버퍼를 세그먼트로 만들어 검색에 연다. 파일시스템 캐시에만 쓰고 fsync하지 않는다.
+- flush: 세그먼트를 디스크에 확정(Lucene commit)하고 트랜스로그를 비운다.
+
+`index.refresh_interval`의 기본값은 1초다. 값을 직접 적지 않은 인덱스는 30초(`index.search.idle.after`) 동안 검색이 없으면 주기적 refresh를 멈추고, 다음 검색이 오면 refresh한 뒤 답한다. 값을 직접 적으면 이 동작이 꺼지고 적은 주기대로 돈다.
+
+refresh 한 번마다 작은 세그먼트가 하나 생기고, 작은 세그먼트는 백그라운드 병합(merge)이 다시 읽어 큰 세그먼트로 합친다. 쓰기가 계속 들어오는 인덱스에서 1초 주기면 샤드마다 1초에 세그먼트 하나, 30초 주기면 30초에 하나다. 병합할 양과 refresh 때 무효가 되는 캐시가 그만큼 준다. 공식 문서도 색인 처리량을 올리는 방법으로 refresh 주기를 30초처럼 늘리라고 권한다.
+
+대가는 새 문서가 검색에 늦게 보이는 것이다. 30초면 방금 쓴 문서가 최대 30초 동안 검색 결과에 없다. 그래서 주기는 인덱스마다 데이터 성격으로 정한다.
+
+- 판매 완료 거래처럼 쓰기는 많고 검색은 몇십 초 늦어도 되는 인덱스: 30초
+- 방금 등록한 매물이 목록에 바로 떠야 하는 인덱스: 기본 1초
+- 처음 대량 적재: `-1`(refresh 끔)과 `number_of_replicas: 0`으로 넣고, 끝난 뒤 원래 값으로 돌린다
+
+특정 요청만 바로 보여야 하면 주기를 줄이지 않고 그 요청에 `refresh=wait_for`를 붙인다. 다음 refresh까지 응답을 미룰 뿐 refresh를 더 일으키지 않는다. `refresh=true`는 그 자리에서 refresh를 강제해 작은 세그먼트를 만들므로 쓰기마다 붙이지 않는다. 문서 ID로 읽는 GET은 refresh와 상관없이 최신 값을 돌려준다.
+
+`refresh_interval`은 인덱스 설정이라 애플리케이션 코드에 없고, 환경마다 따로 걸어야 한다. 새 환경에 인덱스를 만들면서 이 값을 빠뜨리면, 같은 코드가 운영 환경과 다른 주기로 돈다. 인덱스 템플릿에 넣어 두면 그 이름 패턴으로 만들어지는 인덱스에 같은 값이 붙는다.
+
+```text
+PUT _index_template/sold
+{ "index_patterns": ["sold-*"], "template": { "settings": { "index.refresh_interval": "30s" } } }
+```
+
+refresh와 병합도 색인과 같은 노드의 CPU와 디스크를 쓴다. 주기를 늘려 줄인 몫만큼 색인에 쓸 자원이 남는다.
+
 ## 스레드 풀과 큐
 
 노드는 작업 종류마다 정해진 수의 스레드와 대기 줄(큐)을 둔다. 스레드가 모두 바쁘면 요청은 큐에서 대기하고, 큐까지 차면 거절된다.
@@ -196,6 +226,31 @@ cluster.routing.allocation.node_concurrent_recoveries=2     노드당 동시 복
 
 노드를 늘려 빨라지는 것은 샤드가 여러 노드로 흩어질 때뿐이다. 샤드 하나의 검색은 스레드 하나에서 돌고, 쓰기는 그 샤드의 프라이머리 노드 하나에서 일어난다. 프라이머리가 3개인 인덱스는 노드가 10대여도 쓰기를 받는 노드가 3대다. 200GB 샤드 하나는 어느 노드로 옮겨도 200GB라 검색이 느리고, 옮기는 데만 1시간 25분이 걸린다. 이럴 때는 노드가 아니라 샤드를 나눈다. split으로 프라이머리를 늘리거나, 롤오버 조건을 낮춰 다음 인덱스부터 샤드를 작게 만든다.
 
+### StatefulSet에서 노드 추가
+
+쿠버네티스에서 ES 노드는 StatefulSet 파드다. 노드를 더하면서 nodeAffinity 같은 파드 템플릿을 함께 고치면 StatefulSet은 롤링 업데이트로 기존 파드를 하나씩 다시 만든다. 롤링이라 서비스는 이어지지만, 파드가 모두 한 번씩 재시작한다. 이것이 부담이면 업데이트 전략과 taint로 막는다.
+
+1. 새 쿠버네티스 노드에 임시 taint를 건다.
+2. updateStrategy를 OnDelete로 바꾼다. 파드는 사람이 지울 때만 새 템플릿으로 다시 뜬다.
+3. replicas와 nodeAffinity를 고쳐 배포한다. 기존 파드는 그대로이고 새 파드만 Pending으로 기다린다.
+4. taint를 걷으면 새 파드가 자리를 잡고 클러스터에 합류해 샤드를 받는다.
+
+### 무중단 검증
+
+끊김이 없었는지는 확장하는 동안 요청을 계속 보내며 잰다. 검증에서는 동시 작업 5개가 쓰기와 ID 읽기를 번갈아 보냈고, 쓰기에는 `refresh=wait_for`를 붙여 검색에 보일 때까지 기다리게 했다.
+
+- 성공률과 작업별 p50, p95, p99 지연
+- 최장 연속 실패: 성공률이 99.9%여도 실패가 한 구간에 몰려 있으면 그동안 실제로 끊긴 것이다. 고립된 실패와 연속 끊김을 가르는 지표다.
+
+클러스터 쪽은 10초마다 `_cluster/health`와 `_cat` API로 찍는다.
+
+- relocating, initializing: 0보다 크면 재배치가 진행 중이다
+- unassigned: 0이 아니면 자리를 못 찾은 샤드가 있다
+- `_cat/thread_pool`의 rejected: 오르면 재배치가 서비스 요청을 밀어내고 있다
+- 노드별 샤드 수: 새 노드 몫이 늘고 기존 노드 몫이 주는지 본다
+
+검증 환경(노드 3대에서 4대, 문서 50만 개와 1만 개인 인덱스 2개, 프라이머리 3개에 레플리카 2벌)에서는 약 10초의 재배치로 샤드 복사본 9개가 4대에 나뉘었다(사례 값). 문서가 적어 10초였고, 샤드가 수십 GB면 앞의 계산처럼 수십 분 단위가 된다.
+
 ## 참고
 
 - [Elastic — Node roles](https://www.elastic.co/docs/deploy-manage/distributed-architecture/clusters-nodes-shards/node-roles)
@@ -218,6 +273,11 @@ cluster.routing.allocation.node_concurrent_recoveries=2     노드당 동시 복
 - [Elastic — Rejected requests](https://www.elastic.co/docs/troubleshoot/elasticsearch/rejected-requests)
 - [Elastic — Indexing pressure](https://www.elastic.co/docs/reference/elasticsearch/index-settings/pressure)
 - [Elastic — Why am I seeing bulk rejections in my Elasticsearch cluster?](https://www.elastic.co/blog/why-am-i-seeing-bulk-rejections-in-my-elasticsearch-cluster)
+- [Elastic — Near real-time search](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/near-real-time.html)
+- [Elastic — Refresh API](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/indices-refresh.html)
+- [Elastic — refresh parameter](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/docs-refresh.html)
+- [Elastic — Translog](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-modules-translog.html)
+- [Elastic — Index templates](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/index-templates.html)
 - [Elastic — Tune for indexing speed](https://www.elastic.co/docs/deploy-manage/production-guidance/optimize-performance/indexing-speed)
 - [Elastic — Cluster-level shard allocation and routing settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/cluster-level-shard-allocation-routing-settings)
 - [Elastic — Index recovery settings](https://www.elastic.co/docs/reference/elasticsearch/configuration-reference/index-recovery-settings)
