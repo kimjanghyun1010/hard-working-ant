@@ -85,34 +85,38 @@
     const SEC = 6, HOLD = 1.8, S = hwa.loopScenes(SEC, HOLD, 3), FAIL = 1.6, GAP = 0.42, DUR = 2.6;
     const NAMES = ['사용자', 'DNS', 'CDN', 'LB', '앱', 'DB'];
     const SC = [
-      ['평소', 'info', null, '요청은 DNS부터 DB까지 모든 계층을 지나야 응답이 된다.'],
+      ['평소', 'info', null, '요청은 DNS에서 주소를 받은 뒤 CDN부터 DB까지 모든 계층을 지나야 응답이 된다.'],
       ['DB 장애', 'bad', ['앞 계층이 멀쩡해도 응답 0', 'bad'], 'DB 한 대가 멈추면 앞 계층이 멀쩡해도 응답은 0이 된다. DB가 단일 장애점이다.'],
       ['계층마다 두 대', 'ok', ['남은 DB로 계속 응답', 'ok'], '계층마다 두 대를 두면 DB 한 대가 멈춰도 남은 쪽으로 응답한다.'],
     ];
     fig('spof', {
-      height: 214, still: S.at(1) + SEC + 1, scenes: S, notes: SC.map((s) => s[3]),
+      height: 236, still: S.at(1) + SEC + 1, scenes: S, notes: SC.map((s) => s[3]),
       frame: (ctx, w, h, time, say) => {
-        const { i, t, run } = sceneOf(time, SEC, HOLD, 3), pair = i === 2, bw = w < 420 ? 42 : Math.min(84, (w - 90) / 6), g = (w - bw * 6) / 5, cy = 118;
-        const X = (c) => c * (bw + g), ys = (c) => (pair && c > 0 ? [cy - 22, cy + 22] : [cy]), bh = pair ? 36 : 46;
+        const { i, t, run } = sceneOf(time, SEC, HOLD, 3), pair = i === 2, bw = w < 420 ? 42 : Math.min(84, (w - 90) / 6), g = (w - bw * 6) / 5, cy = 134;
+        // DNS sits above the request path: the user asks it for an address, then connects to the CDN.
+        const X = (c) => c * (bw + g), ys = (c) => (c === 1 ? (pair ? [cy - 84, cy - 46] : [cy - 64]) : pair && c > 0 ? [cy - 22, cy + 22] : [cy]), bh = pair ? 36 : 46;
         const dead = (tt) => i > 0 && tt >= FAIL;
         C.pill(ctx, 0, 0, SC[i][0], SC[i][1]);
-        for (let c = 0; c < 5; c++) ys(c).forEach((a) => ys(c + 1).forEach((b) => C.line(ctx, [[X(c) + bw, a], [X(c + 1), b]], '#e2e8f0', 1)));
+        ys(1).forEach((b) => C.line(ctx, [[X(0) + bw, cy], [X(1), b]], '#e2e8f0', 1));
+        ys(2).forEach((b) => C.line(ctx, [[X(0) + bw, cy], [X(2), b]], '#e2e8f0', 1));
+        for (let c = 2; c < 5; c++) ys(c).forEach((a) => ys(c + 1).forEach((b) => C.line(ctx, [[X(c) + bw, a], [X(c + 1), b]], '#e2e8f0', 1)));
         const box = (c, y, part) => {
           const st = c === 5 && y === ys(5)[0] && dead(t) ? 'down' : 'ok';
           node(ctx, { x: X(c), y: y - bh / 2, w: bw, h: bh, t: NAMES[c], size: w < 420 ? 10 : 11 }, st, part);
         };
         const route = (tb, j) => {
           const lane = pair ? j % 2 : 0, down = dead(tb + DUR), db = pair && down ? 1 : lane;
-          const pts = [[X(0) + bw / 2, cy]];
-          for (let c = 1; c < 6; c++) pts.push([c === 5 && !pair && down ? X(5) - 5 : X(c) + bw / 2, ys(c)[c === 5 ? db : lane]]);
+          const pts = [[X(0) + bw, cy], [X(1), ys(1)[lane]], [X(0) + bw, cy]];
+          for (let c = 2; c < 6; c++) pts.push([c === 5 && !pair && down ? X(5) - 5 : X(c) + bw / 2, ys(c)[c === 5 ? db : lane]]);
           return { pts, fail: !pair && down };
         };
         flow(ctx, t, GAP, DUR, route);
         for (let c = 0; c < 6; c++) ys(c).forEach((y) => box(c, y, 'all'));
-        for (let c = 1; c < 6; c++) C.text(ctx, pair ? '2대' : '1대', X(c) + bw / 2, cy + (pair ? 22 + 18 : 23) + 14, { size: 10, align: 'center' });
+        for (let c = 2; c < 6; c++) C.text(ctx, pair ? '2대' : '1대', X(c) + bw / 2, cy + (pair ? 22 + 18 : 23) + 14, { size: 10, align: 'center' });
+        C.text(ctx, pair ? '2대' : '1대', X(1) - 6, (ys(1)[0] + ys(1).at(-1)) / 2, { size: 10, align: 'right', base: 'middle' });
         const last = route(Math.floor((t - DUR) / GAP) * GAP, Math.floor((t - DUR) / GAP));
         metric(ctx, w, '응답', last.fail ? '0%' : '100%', last.fail);
-        if (SC[i][2]) C.stamp(ctx, w / 2, 48, SC[i][2][0], SC[i][2][1], (run - SEC) / 0.4);
+        if (SC[i][2]) C.stamp(ctx, w / 2, h - 16, SC[i][2][0], SC[i][2][1], (run - SEC) / 0.4);
         say(`${SC[i][0]}. ${SC[i][3]}`);
       },
     });
@@ -169,7 +173,7 @@
   {
     const SEC = 6.5, HOLD = 1.8, S = hwa.loopScenes(SEC, HOLD, 3), FT = 1.4, GAP = 0.3, DUR = 2.0;
     const SC = [
-      { pill: '둘 다 정상', tone: 'ok', note: '두 레코드 모두 정상이면 가중치 70 : 30 비율로 답한다.' },
+      { pill: '둘 다 정상', tone: 'ok', note: '사용자는 Route 53에서 주소를 받아 CDN에 직접 접속한다. 두 레코드 모두 정상이면 70 : 30 비율로 답한다.' },
       { pill: 'CloudFront 비정상', tone: 'warn', stamp: ['Front Door만 답함', 'ok'], note: 'CloudFront 헬스체크가 실패하면 그 레코드를 빼고 Front Door만 답한다.' },
       { pill: '둘 다 비정상', tone: 'bad', stamp: ['전부 정상으로 보고 70 : 30', 'warn'], note: '둘 다 실패하면 Route 53은 전부 정상으로 보고 다시 가중치대로 답한다. 죽은 주소라도 답을 준다.' },
     ];
@@ -187,15 +191,18 @@
           const a = downA(tt), b = downB(tt);
           return a && !b ? 1 : !a && b ? 0 : pickA(j) ? 0 : 1;
         };
+        // DNS only answers: the dot asks a record row, comes back, then goes to the CDN around Route 53.
+        const lane = (k) => (k ? r53.y + r53.h + 14 : r53.y - 14), ux = user.x + user.w / 2;
+        const http = (k) => [[ux, k ? user.y + user.h : user.y], [ux, lane(k)], [cdn[k].x - 12, lane(k)], [cdn[k].x - 12, cdn[k].y + cdn[k].h / 2], [cdn[k].x, cdn[k].y + cdn[k].h / 2]];
         const route = (tb, j) => {
-          const k = answer(tb + DUR * 0.4, j), c = cdn[k];
-          return { pts: [[user.x + user.w / 2, 128], [r53.x, ry[k]], [r53.x + r53.w, ry[k]], [c.x, c.y + c.h / 2]], fail: (k ? downB : downA)(tb + DUR) };
+          const k = answer(tb + DUR * 0.2, j);
+          return { pts: [[user.x + user.w, 128], [r53.x + 26, ry[k]], [user.x + user.w, 128], ...http(k)], fail: (k ? downB : downA)(tb + DUR) };
         };
         C.pill(ctx, 0, 0, SC[i].pill, SC[i].tone);
         const share = i === 1 && t >= FT ? '0 : 100' : '70 : 30';
         metric(ctx, w, narrow ? 'CF : FD' : 'CloudFront : Front Door', share, i === 2 && t >= FT);
         C.line(ctx, [[user.x + user.w, 128], [r53.x, 128]], '#e2e8f0', 1);
-        cdn.forEach((c, k) => C.line(ctx, [[r53.x + r53.w, ry[k]], [c.x, c.y + c.h / 2]], '#e2e8f0', 1));
+        cdn.forEach((c, k) => C.line(ctx, http(k), '#e2e8f0', 1));
         C.box(ctx, r53.x, r53.y, r53.w, r53.h, { fill: U.plot, r: 10 });
         C.text(ctx, 'Route 53', r53.x + 10, r53.y + 16, { size: 11, weight: 600, color: U.text });
         if (!narrow) C.text(ctx, 'cdn.example.com, TTL 60초', r53.x + r53.w - 10, r53.y + 16, { size: 10, align: 'right' });

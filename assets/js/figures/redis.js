@@ -232,7 +232,7 @@
           C.arrow(ctx, ask, ease(t, 1.6, 2.4), U.accent, { width: 1.4 });
           if (t > 1.6 && t < 2.5 && !sm) C.text(ctx, '주소 묻기', aw / 2 + 6, ny - 8, { size: 9, color: U.accent });
           C.arrow(ctx, go, ease(t, 2.6, 3.4), U.accent, { width: 1.4 });
-          C.stamp(ctx, w / 2 + aw / 2, h - 16, '성공 응답한 40건이 사라짐', 'bad', ease(t, 3.8, 4.2));
+          C.stamp(ctx, w / 2 + aw / 2, h - 16, '성공 응답한 쓰기가 사라짐', 'bad', ease(t, 3.8, 4.2));
         }
         say(`${PILL[i]}. ${notes[i]}`);
       },
@@ -301,14 +301,14 @@
 
   each('expire', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), NK = 60;
-    const notes = ['GET이 만료된 키를 건드리면 그때 지운다. 아무도 읽지 않는 만료 키는 남는다.', '100ms마다 표본 20개를 뽑아 만료된 것을 지우고, 25%를 넘으면 바로 다시 뽑는다.'];
+    const notes = ['GET이 만료된 키를 건드리면 그때 지운다. 아무도 읽지 않는 만료 키는 남는다.', '100ms마다 표본 20개를 뽑아 만료된 것을 지우고, 10%를 넘으면 바로 다시 뽑는다.'];
     // Fixed shuffle so every reader sees the same keys and samples.
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const order = Array.from({ length: NK }, (_, j) => j).sort(() => rnd() - 0.5);
     const expired = new Set(order.slice(0, 18)), live = order.slice(18);
     const spare = [order[0], ...order.slice(12, 18)], A = [...order.slice(1, 9), ...live.slice(0, 12)];
-    const B = [...order.slice(9, 12), ...live.slice(12, 29)];
+    const B = [...order.slice(9, 11), ...live.slice(12, 30)];
     hwa.scene(root, {
       height: 262, still: S.at(1) + SEC, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
@@ -346,7 +346,7 @@
         } else {
           const msg = t < 0.6 ? '100ms마다 만료 키 중 20개를 뽑는다'
             : t < 2.8 ? '표본 20개 중 만료 8개(40%) → 다시 뽑기'
-              : '표본 20개 중 만료 3개(15%) → 다음 주기까지 쉼';
+              : '표본 20개 중 만료 2개(10%) → 다음 주기까지 쉼';
           C.text(ctx, msg, gx, base, { size: sm ? 10 : 11, weight: 600, color: U.text, base: 'middle' });
           C.stamp(ctx, (gx + w) / 2, base + 30, `${left}개는 다음 주기를 기다림`, 'warn', ease(t, 4.4, 4.8));
         }

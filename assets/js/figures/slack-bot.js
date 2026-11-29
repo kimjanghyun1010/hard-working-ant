@@ -224,12 +224,12 @@
     });
   });
 
-  // Demo: the original and three retries reach the listener; an event_id store lets only the first through.
+  // Demo: the original's 200 is lost, so retry 1 comes; its 200 lands and Slack sends no more. The store lets one through.
   document.querySelectorAll('[data-figure="slack-bot-dedup"]').forEach((root) => {
-    const SEC = 7.2, GAP = 1.5, TRY = [['원본', '0초'], ['1회차', '즉시'], ['2회차', '1분 뒤'], ['3회차', '5분 뒤']];
+    const SEC = 4.4, GAP = 1.5, TRY = [['원본', '0초'], ['1회차', '즉시'], ['2회차', '1분 뒤'], ['3회차', '5분 뒤']];
     const MODES = [
-      { pill: '거르지 않음', tone: 'bad', stamp: ['답 4번', 'bad'], note: '거르지 않으면 원본과 재시도 세 번이 모두 리스너를 지나 답이 네 번 달린다.' },
-      { pill: 'event_id로 거름', tone: 'ok', stamp: ['답 1번', 'ok'], note: '처음 본 event_id만 저장하고 통과시켜, 나머지 세 번은 200만 돌려주고 건너뛴다.' },
+      { pill: '거르지 않음', tone: 'bad', stamp: ['답 2번', 'bad'], note: '원본의 200이 슬랙에 닿지 못해 1회차가 오고, 거르지 않으면 둘 다 리스너를 지나 답이 두 번 달린다.' },
+      { pill: 'event_id로 거름', tone: 'ok', stamp: ['답 1번', 'ok'], note: '처음 본 event_id만 저장하고 통과시켜, 1회차는 200만 돌려주고 건너뛴다. 200을 받은 슬랙은 더 보내지 않는다.' },
     ];
     hwa.scene(root, {
       height: 262, notes: MODES.map((m) => m.note), demo: { modes: MODES.map((m) => m.pill), run: '재전송 일으키기' },
@@ -238,15 +238,15 @@
         const nar = w < 480, sl = nar ? 70 : 120, g = nar ? 14 : 44, gx = sl + g, gw = nar ? 118 : 210, cx = gx + gw + g, cw = w - cx;
         const lis = { x: gx + 8, y: 66, w: gw - 16, h: 50, t: '리스너', s: m ? 'event_id 확인' : '바로 처리' };
         const sto = { x: gx + 8, y: 146, w: gw - 16, h: 54, t: m ? '저장소' : '저장소 없음' }, ly = lis.y + 25, lx = lis.x + lis.w / 2;
-        const done = (j) => j * GAP + (m ? 2.0 : 1.3), replies = run < 0 ? 0 : m ? (t >= done(0) ? 1 : 0) : [0, 1, 2, 3].filter((j) => t >= done(j)).length;
+        const done = (j) => j * GAP + (m ? 2.0 : 1.3), replies = run < 0 ? 0 : m ? (t >= done(0) ? 1 : 0) : [0, 1].filter((j) => t >= done(j)).length;
         C.pill(ctx, 0, 0, M.pill, M.tone);
         C.text(ctx, `답 ${replies}번`, w, 15, { size: 12, weight: 700, color: replies > 1 ? U.red : U.text, align: 'right' });
 
         C.group(ctx, 0, 40, sl, 170, '슬랙', 56);
         TRY.forEach(([a, b], j) => {
-          const on = run >= j * GAP;
+          const on = j < 2 && run >= j * GAP, stop = j >= 2 && run >= 0 && t >= done(1);
           C.text(ctx, a, 10, 84 + j * 31, { size: 10, weight: 600, color: on ? U.text : U.muted });
-          C.text(ctx, b, 10, 97 + j * 31, { size: 9, color: on ? COL[j ? 'warn' : 'blue'][1] : U.muted });
+          C.text(ctx, stop ? '안 보냄' : b, 10, 97 + j * 31, { size: 9, color: on ? COL[j ? 'warn' : 'blue'][1] : U.muted });
         });
         C.group(ctx, gx, 40, gw, 170, '봇 서버', 56);
         C.group(ctx, cx, 40, cw, 170, '#ops', 56);
@@ -257,7 +257,7 @@
         sto.s = m ? (t >= 1.0 && run >= 0 ? 'Ev06ABC 처리함' : '비어 있음') : '';
         C.card(ctx, sto, m ? { fill: '#fff' } : { dim: true, dash: [4, 3], fill: U.plot });
 
-        for (let j = 0; j < 4; j++) {
+        for (let j = 0; j < 2; j++) {
           if (run < 0 || t >= done(j)) continue;
           const d = j * GAP;
           if (t < d) continue;

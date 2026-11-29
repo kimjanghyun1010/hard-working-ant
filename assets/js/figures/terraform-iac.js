@@ -255,7 +255,7 @@
   all('foreach', (root) => {
     const ITEMS = ['a', 'b', 'c'];
     const M = [
-      { pill: 'count', addr: (j) => `user[${j}]`, val: ['a', 'c', 'c'], res: [['그대로', 'ok'], ['~ c로 교체', 'warn'], ['- 삭제', 'bad']], link: [[0, 0, 0], [2, 1, 1]], stamp: ['자원 2개가 바뀜', 'bad'], say: 'count는 c가 1번으로 당겨져, 1번을 c로 바꾸고 2번을 지운다.' },
+      { pill: 'count', addr: (j) => `user[${j}]`, val: ['a', 'c', 'c'], res: [['그대로', 'ok'], ['~ c로 변경', 'warn'], ['- 삭제', 'bad']], link: [[0, 0, 0], [2, 1, 1]], stamp: ['자원 2개가 바뀜', 'bad'], say: 'count는 c가 1번으로 당겨져, 1번을 c로 바꾸고 2번을 지운다.' },
       { pill: 'for_each', addr: (j) => `user["${ITEMS[j]}"]`, val: ['a', 'b', 'c'], res: [['그대로', 'ok'], ['- 삭제', 'bad'], ['그대로', 'ok']], link: [[0, 0, 0], [2, 1, 2]], stamp: ['b 하나만 삭제', 'ok'], say: 'for_each는 키로 찾으니 b만 지우고 a와 c는 그대로 둔다.' },
     ];
     hwa.scene(root, {

@@ -221,7 +221,7 @@
           ride(ctx, '0', [[bx + bw, 92], [px, 92]], ease(t, 3.0, 3.8), RED, 10);
         }
         ride(ctx, 'GET', [[px, 166], [sw - 8, 166]], ease(t, 0.5, 1.4), MUTE, 9);
-        ride(ctx, 'up 1', [[sw - 8, 182], [px, 182]], ease(t, 1.8, 2.8), GREEN, 9);
+        ride(ctx, '200', [[sw - 8, 182], [px, 182]], ease(t, 1.8, 2.8), GREEN, 9);
         const upNew = t >= 2.8, prNew = t >= (bad ? 3.8 : 4.9), pv = bad && prNew ? 0 : 1;
         const ry = 240, lx = w * 0.28, lr = w * 0.68;
         C.text(ctx, '안에서', lx, ry - 16, { size: 9, align: 'center' });

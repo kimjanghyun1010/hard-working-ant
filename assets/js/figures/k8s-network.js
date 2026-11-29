@@ -304,12 +304,12 @@
     });
   });
 
-  // BGP: nodes peer with two routers, advertise the LB pool, then receive the traffic the routers send them.
+  // BGP: nodes peer with two routers, advertise each LB IP as a /32, then receive the traffic the routers send them.
   on('bgp', (root) => {
     const LENS = [5, 5.6, 6], S = seq(LENS, 1.8);
     const notes = [
       'Cilium이 BGP를 켠 노드마다 라우터와 TCP 179로 세션(피어)을 맺는다.',
-      '노드가 LB IP 풀 203.0.113.0/27을 광고하면, 라우터가 그 대역으로 가는 길을 노드 둘로 배운다.',
+      '노드가 풀에서 받은 LB IP를 /32로 광고하면, 라우터가 그 IP로 가는 길을 노드 둘로 배운다.',
       '사용자가 LB IP로 보낸 요청을 라우터가 배운 두 경로로 나눠 보낸다(ECMP를 켠 경우).',
     ];
     hwa.scene(root, {
@@ -317,8 +317,8 @@
       frame: (ctx, w, h, time, say) => {
         const { i, t, run } = S.pos(time), narrow = w < 480;
         const cw = narrow ? 54 : 84, rw = narrow ? 90 : 130, ww = narrow ? 100 : 150, rx = cw + (narrow ? 14 : 44), wx = w - ww, RY = [50, 148], H = 52;
-        C.pill(ctx, 0, 0, ['BGP 피어', '대역 광고', '트래픽'][i], 'info');
-        C.text(ctx, narrow ? 'LB 풀 /27' : 'LB 풀 203.0.113.0/27', w, 11, { size: 10, weight: 600, color: U.text, align: 'right', base: 'middle' });
+        C.pill(ctx, 0, 0, ['BGP 피어', 'LB IP 광고', '트래픽'][i], 'info');
+        C.text(ctx, narrow ? 'LB IP .10' : 'LB IP 203.0.113.10 (풀 /27)', w, 11, { size: 10, weight: 600, color: U.text, align: 'right', base: 'middle' });
         const peer = (a, b) => [[wx, RY[b] + H / 2], [rx + rw, RY[a] + H / 2]];
         RY.forEach((y) => link(ctx, [[cw, 124], [rx, y + H / 2]]));
         [0, 1].forEach((a) => [0, 1].forEach((b) => {
@@ -328,18 +328,18 @@
         }));
         C.text(ctx, 'TCP 179', (rx + rw + wx) / 2, RY[0] + H / 2 - 8,{ size: 9, weight: 600, color: PURPLE[1], align: 'center' });
         const learned = i === 2 || (i === 1 && t > 3.6);
-        RY.forEach((y, a) => C.card(ctx, { x: rx, y, w: rw, h: H, t: `라우터 ${a + 1}`, s: learned ? '/27 경로 2개' : 'AS 64513' }, { lit: i === 1 && learned }));
+        RY.forEach((y, a) => C.card(ctx, { x: rx, y, w: rw, h: H, t: `라우터 ${a + 1}`, s: learned ? '/32 경로 2개' : 'AS 64513' }, { lit: i === 1 && learned }));
         RY.forEach((y, b) => C.card(ctx, { x: wx, y, w: ww, h: H, t: `worker ${b + 1}`, s: 'Cilium AS 64512' }, { lit: i === 2 && t > 1.2 }));
         C.card(ctx, { x: 0, y: 98, w: cw, h: 52, t: '사용자', size: 11 });
         if (i === 1) [0, 1].forEach((a) => [0, 1].forEach((b) => {
           const idx = a * 2 + b, k = ease(t, 0.5 + idx * 0.4, 2.3 + idx * 0.4);
-          if (k > 0 && k < 1) tag(ctx, narrow ? '/27' : '203.0.113.0/27', ...along(peer(a, b), k), PURPLE, { size: 9 });
+          if (k > 0 && k < 1) tag(ctx, narrow ? '/32' : '203.0.113.10/32', ...along(peer(a, b), k), PURPLE, { size: 9 });
         }));
         if (i === 2) for (let q = 0; q < 10; q++) {
           const k = (t - 0.3 - q * 0.5) / 1.6, a = q % 2, b = (q >> 1) % 2;
           if (k > 0 && k < 1) dot(ctx, along([[cw, 124], [rx, RY[a] + H / 2], [rx + rw, RY[a] + H / 2], [wx, RY[b] + H / 2]], k), U.blue, 4.5);
         }
-        if (i) C.stamp(ctx, w / 2, 228, i === 1 ? '라우터가 LB 대역을 배움' : '두 노드로 나눠 들어옴', i === 1 ? 'info' : 'ok', (run - LENS[i]) / 0.4);
+        if (i) C.stamp(ctx, w / 2, 228, i === 1 ? '라우터가 LB IP 경로를 배움' : '두 노드로 나눠 들어옴', i === 1 ? 'info' : 'ok', (run - LENS[i]) / 0.4);
         say(notes[i]);
       },
     });

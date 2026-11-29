@@ -154,9 +154,9 @@
   // Three calls of 3, 2 and 1 seconds: one after another, then awaited together on the event loop.
   tl('python-concurrency-loop', [
     { pill: '차례로 호출', tone: 'bad', span: 6.4, lanes: ['호출 A', '호출 B', '호출 C', '스레드'], ticks: [1, 2, 3, 4, 5, 6].map((v) => [v, `${v}초`]),
-      segs: [[3, 0, 3, 'heavy', 'A 대기'], [3, 3, 5, 'heavy', 'B 대기'], [3, 5, 6, 'heavy', 'C']],
-      arcs: [[0, 0, 3, 'wait', '3초 대기'], [1, 3, 5, 'wait', '2초'], [2, 5, 6, 'wait', ''], [1, 0, 3, 'late', '차례 대기'], [2, 0, 5, 'late', '차례 대기']],
-      stamp: ['6초 걸림', 'bad'], say: '하나가 끝나야 다음을 불러 대기가 이어 붙고 6초가 걸린다. 스레드는 그동안 묶여 있다.' },
+      segs: [0, 3, 5, 6].map((v) => [3, v, v + 0.08, 'cpu', '']),
+      arcs: [[0, 0, 3, 'wait', '3초 대기'], [1, 3, 5, 'wait', '2초'], [2, 5, 6, 'wait', ''], [1, 0, 3, 'late', '차례 대기'], [2, 0, 5, 'late', '차례 대기'], [3, 0.1, 3, 'idle', '다른 일 가능'], [3, 3.1, 5, 'idle', ''], [3, 5.1, 6, 'idle', '']],
+      stamp: ['6초 걸림', 'bad'], say: '하나를 await해서 끝나야 다음을 불러 대기가 이어 붙고 6초가 걸린다. 스레드는 대기 중에 다른 태스크를 돌릴 수 있다.' },
     { pill: 'await로 함께 대기', tone: 'ok', span: 6.4, lanes: ['호출 A', '호출 B', '호출 C', '스레드'], ticks: [1, 2, 3, 4, 5, 6].map((v) => [v, `${v}초`]),
       segs: [0, 1, 2, 3].map((v) => [3, v, v + 0.08, 'cpu', '']),
       arcs: [[0, 0, 3, 'wait', '3초 대기'], [1, 0, 2, 'wait', '2초 대기'], [2, 0, 1, 'wait', '1초'], [3, 0.1, 3, 'idle', '다른 일 가능']],

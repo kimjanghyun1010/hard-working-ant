@@ -49,7 +49,7 @@
 
   // Context window: every turn resends the system prompt and the whole history, so input grows each turn.
   each('context', (root) => {
-    const SYS = 500, Q = 100, A = 500, WIN = 4096, N = 7, MAX = 4900, STEP = 1.1, HOLD = 2.6, RH = 24, TOP = 44;
+    const SYS = 400, Q = 100, A = 500, WIN = 4096, N = 7, MAX = 4900, STEP = 1.1, HOLD = 2.6, RH = 24, TOP = 44;
     const input = (n) => SYS + (n - 1) * (Q + A) + Q;
     hwa.scene(root, {
       height: TOP + N * RH + 30, still: N * STEP + 1,
@@ -213,9 +213,9 @@
     });
     const sec = (n) => Array.from({ length: n }, (_, i) => [(i + 1) * 1000, `${i + 1}초`]);
 
-    // Same output, longer input: the wait before the first token grows, the token rate does not.
+    // Same output, longer input. Prefill scales with input tokens (600 -> 35ms, 20,600 -> 1.2s); the 0.1s send is fixed.
     tl('flow', [
-      { pill: '입력 600토큰', tone: 'ok', span: 4000, lanes: ['앱', '모델'], ticks: sec(4), legend: [['pre', '입력 처리'], ['tok', '출력 토큰']], segs: [[0, 0, 100, 'net', ''], [1, 100, 300, 'pre', ''], ...toks(1, 300, 40, 60)], arcs: [[0, 100, 300, 'wait', '']], event: [300, '첫 토큰'], below: [[300, 2700, '토큰 40개 생성']], stamp: ['첫 토큰 0.3초', 'ok'], say: '입력이 짧으면 입력 처리가 금방 끝나 0.3초에 첫 토큰이 나온다.' },
+      { pill: '입력 600토큰', tone: 'ok', span: 4000, lanes: ['앱', '모델'], ticks: sec(4), legend: [['pre', '입력 처리'], ['tok', '출력 토큰']], segs: [[0, 0, 100, 'net', ''], [1, 100, 135, 'pre', ''], ...toks(1, 135, 40, 60)], arcs: [[0, 100, 135, 'wait', '']], event: [135, '첫 토큰'], below: [[135, 2535, '토큰 40개 생성']], stamp: ['첫 토큰 0.14초', 'ok'], say: '입력 처리는 토큰 수에 비례해 600토큰이면 35ms로 끝나고, 전송 0.1초를 더해 0.14초에 첫 토큰이 나온다.' },
       { pill: '입력 20,600토큰', tone: 'warn', span: 4000, lanes: ['앱', '모델'], ticks: sec(4), legend: [['pre', '입력 처리'], ['tok', '출력 토큰']], segs: [[0, 0, 100, 'net', ''], [1, 100, 1300, 'pre', '입력 처리'], ...toks(1, 1300, 40, 60)], arcs: [[0, 100, 1300, 'wait', '첫 토큰 대기']], event: [1300, '첫 토큰'], below: [[1300, 3700, '토큰 40개 생성']], stamp: ['첫 토큰 1.3초', 'warn'], say: '입력이 길면 입력 처리가 길어져 첫 토큰이 늦다. 토큰 40개를 만드는 시간은 같다.' },
     ]);
 

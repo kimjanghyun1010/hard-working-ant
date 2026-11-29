@@ -56,8 +56,8 @@
   each('oplog', (root) => {
     const SEC = 5.5, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 3);
     const notes = [
-      '프라이머리가 쓰기를 oplog에 한 줄 적으면 A가 그 줄을 당겨 가고, B는 체이닝으로 A에게서 받는다.',
-      'A가 늦으면 A를 소스로 둔 B도 함께 늦는다. 프라이머리의 oplog만 앞서 나간다.',
+      '프라이머리가 쓰기를 oplog에 한 줄 적으면 A와 B가 각자 그 줄을 동시에 당겨 간다.',
+      'A가 늦어도 B는 프라이머리를 따라간다. 과반 2/3은 프라이머리와 B로 찬다.',
       '프라이머리가 10초 넘게 응답하지 않으면 A가 term 2로 선거를 열고, B의 표까지 2표로 과반을 얻는다.',
     ];
     // Member box with its oplog as a row of cells; n cells are filled, the newest eased in by fresh.
@@ -90,34 +90,34 @@
         C.card(ctx, app);
         C.line(ctx, [[aw, 113], [P.x, 113]], LINE, 1);
         const pa = [[cx(P) + 6, P.y], [cx(P) + 6, 50], [cx(A) - 8, 50], [cx(A) - 8, A.y]];
-        const ab = [[cx(A) + 8, A.y], [cx(A) + 8, 50], [cx(B), 50], [cx(B), B.y]];
+        const pb = [[cx(P) - 6, P.y], [cx(P) - 6, 32], [cx(B), 32], [cx(B), B.y]];
         C.arrow(ctx, pa, 1, LINE, { width: 1.2, dash: down ? [3, 3] : null });
-        C.arrow(ctx, ab, 1, LINE, { width: 1.2 });
+        C.arrow(ctx, pb, 1, LINE, { width: 1.2, dash: down ? [3, 3] : null });
         C.text(ctx, 'oplog', (cx(P) + cx(A)) / 2, 43, { size: 9, align: 'center' });
-        C.text(ctx, '체이닝', (cx(A) + cx(B)) / 2, 43, { size: 9, align: 'center' });
-        // Scene 1: one entry travels P, A, B. Scene 2: A stalls with P running ahead.
+        // Scene 1: one entry travels to A and B at once. Scene 2: A stalls, B keeps up.
         if (i === 0) {
           const k = ease(t, 0.3, 1.2);
           if (k < 1) tag(ctx, 'insert', ...mix([aw + 4, 113], [P.x - 4, 113], k), BLUE, { size: 9 });
           member(ctx, P, NAMES[0], '쓰기 받음', 3 + (t > 1.2), { col: BLUE, roleColor: BLUE[1], fresh: ease(t, 1.2, 1.5) });
           member(ctx, A, NAMES[1], 'P에게서 받음', 3 + (t > 2.8), { lit: t > 1.6 && t < 2.9, fresh: ease(t, 2.8, 3.1) });
-          member(ctx, B, NAMES[2], 'A에게서 받음', 3 + (t > 4.0), { lit: t > 2.9 && t < 4.1, fresh: ease(t, 4.0, 4.3) });
-          const k1 = ease(t, 1.6, 2.8), k2 = ease(t, 2.9, 4.0);
+          member(ctx, B, NAMES[2], 'P에게서 받음', 3 + (t > 3.2), { lit: t > 1.6 && t < 3.3, fresh: ease(t, 3.2, 3.5) });
+          const k1 = ease(t, 1.6, 2.8), k2 = ease(t, 1.6, 3.2);
           if (k1 > 0 && k1 < 1) tag(ctx, 'op', ...at(pa, k1), BLUE, { size: 9 });
-          if (k2 > 0 && k2 < 1) tag(ctx, 'op', ...at(ab, k2), BLUE, { size: 9 });
+          if (k2 > 0 && k2 < 1) tag(ctx, 'op', ...at(pb, k2), BLUE, { size: 9 });
           C.stamp(ctx, w / 2, 214, '세 멤버가 같은 순서로 적용', 'info', (t - 4.4) / 0.4);
         } else if (i === 1) {
           const n = 3 + (t > 1.0) + (t > 2.2) + (t > 3.4);
           [[0.4, 1.0], [1.6, 2.2], [2.8, 3.4]].forEach(([a, b]) => { const k = ease(t, a, b); if (k > 0 && k < 1) tag(ctx, 'insert', ...mix([aw + 4, 113], [P.x - 4, 113], k), BLUE, { size: 9 }); });
           member(ctx, P, NAMES[0], '쓰기 받음', n, { col: BLUE, roleColor: BLUE[1], fresh: ease(t % 1.2, 0, 0.3) });
           member(ctx, A, NAMES[1], '지연', 3, { col: ORANGE, roleColor: ORANGE[1] });
-          member(ctx, B, NAMES[2], 'A를 기다림', 3, { roleColor: ORANGE[1] });
-          C.stamp(ctx, w / 2, 214, 'A가 늦으면 B도 늦음', 'warn', (t - 3.8) / 0.4);
+          [[1.1, 1.9], [2.3, 3.1], [3.5, 4.3]].forEach(([a, b]) => { const k = ease(t, a, b); if (k > 0 && k < 1) tag(ctx, 'op', ...at(pb, k), BLUE, { size: 9 }); });
+          member(ctx, B, NAMES[2], 'P에게서 받음', 3 + (t > 1.9) + (t > 3.1) + (t > 4.3));
+          C.stamp(ctx, w / 2, 214, 'A만 늦고 B는 따라옴', 'warn', (t - 4.4) / 0.4);
         } else {
           if (down) bad(ctx, P, NAMES[0], '응답 없음', small ? 10 : 11);
           else member(ctx, P, NAMES[0], '쓰기 받음', 4, { col: BLUE, roleColor: BLUE[1] });
           member(ctx, A, NAMES[1], won ? '새 프라이머리' : cand ? '후보, term 2' : 'P에게서 받음', 4, { col: won ? BLUE : WHITE, lit: cand, roleColor: won ? BLUE[1] : cand ? U.accent : U.muted });
-          member(ctx, B, NAMES[2], 'A에게서 받음', 4);
+          member(ctx, B, NAMES[2], 'P에게서 받음', 4);
           const tk = ease(t, 0.8, 2.4), tb = 1 - ease(t, 2.5, 2.8);
           fade(ctx, tb * ease(t, 0.6, 0.9), () => {
             const x0 = A.x, x1 = B.x + B.w;

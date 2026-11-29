@@ -371,7 +371,7 @@
     const S = seq([6, 5], 2);
     const COLS = ['DEV/api', 'DEV/web', 'PROD/api'];
     const ROWS = [['admin', ['전체', '전체', '전체'], PURPLE], ['developer', ['빌드', '빌드', '없음'], BLUE], ['authenticated', ['읽기', '읽기', '읽기'], GREEN]];
-    const notes = ['항목 역할은 정규식으로 폴더를 고른다. developer는 DEV 폴더만 빌드하고 PROD는 보지 못한다.', '글로벌 Shared Library에 push할 수 있으면 역할 표와 상관없이 Jenkins 전체를 다룬다.'];
+    const notes = ['항목 역할은 정규식으로 폴더를 고른다. developer는 DEV 폴더만 빌드하고, PROD에는 authenticated로 받은 읽기만 있다.', '글로벌 Shared Library에 push할 수 있으면 역할 표와 상관없이 Jenkins 전체를 다룬다.'];
     hwa.scene(root, {
       height: 252, still: S.at(1) + 5.5, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {

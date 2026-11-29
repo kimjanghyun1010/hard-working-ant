@@ -134,7 +134,7 @@
 
   each('api', (root) => {
     const SEC = 5, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 3);
-    const STAGE = [['인증', '실패 401'], ['인가', '실패 403'], ['어드미션', '쓰기만'], ['검증', '형식 검사']];
+    const STAGE = [['인증', '실패 401'], ['인가', '실패 403'], ['어드미션', '변경'], ['검증', '형식, 정책']];
     const SC = [
       { pill: 'kubectl get pods', req: 'GET /api/v1/namespaces/default/pods?limit=500', verb: 'GET', stamp: ['200 OK, 캐시에서 응답', 'ok'] },
       { pill: 'kubectl apply', req: 'POST /apis/apps/v1/namespaces/default/deployments', verb: 'POST', stamp: ['201 Created, etcd 저장', 'ok'] },
@@ -209,7 +209,7 @@
           const pts = [[L.x + L.w / 2, L.y], [L.x + L.w / 2, 66], [b.x + b.w / 2, 66], [b.x + b.w / 2, b.y]];
           dot(ctx, at(pts, hwa.smooth((ph - 0.45) / 0.45)), U.blue, 4);
         });
-        else tag(ctx, 'PUT 실패', L.x - 30, ly, RED, { a: 1 - (ph - 0.45) / 0.55 });
+        else tag(ctx, 'PUT 실패', aw / 2, A.y + A.h + 14, RED, { a: 1 - (ph - 0.45) / 0.55 });
         if (run >= 0) C.stamp(ctx, w / 2, 218, N === 3 ? '두 번째 고장에서 멈춤' : '4대도 두 번째에서 멈춤', 'bad', (run - 4.2) / 0.4);
         if (run < 0) hint(ctx, w, 220, '한 대씩 끄기');
         say(`etcd ${N}대, 과반 ${q}. 살아 있는 멤버 ${alive}대, ${ok ? '쓰기 가능' : '쓰기 멈춤'}.`);
@@ -364,16 +364,25 @@
 
   each('reconcile', (root) => {
     const NAMES = [['test-a', 'test-b', 'test-c'], ['api-7d4b-x2k9', 'api-7d4b-p8mz', 'api-7d4b-q1ns']], NEW = 'api-7d4b-z7tf';
-    const notes = ['직접 만든 파드는 지키는 컨트롤러가 없어 지운 만큼 그대로 줄어든다.', 'ReplicaSet 컨트롤러가 원하는 3과 실제 2의 차이를 보고 새 파드를 만들어 3개로 되돌린다.'];
+    const notes = ['직접 만든 파드는 지키는 컨트롤러가 없어 지운 만큼 그대로 줄어든다.', 'ReplicaSet 컨트롤러가 watch로 원하는 3과 실제 2의 차이를 보고 API 서버에 Pod를 만들면, 스케줄러와 kubelet이 이어받아 3개로 되돌린다.'];
     const SEC = 5.2, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
     hwa.scene(root, {
-      height: 256, still: S.at(1) + SEC, scenes: S, notes,
+      height: 300, still: S.at(1) + SEC, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
         const { i, t: run } = hwa.loop(time, SEC, HOLD, 2), dep = i === 1, names = NAMES[i];
-        const del = ease(run, 0.6, 1.4), born = dep && run >= 2.6, ready = dep && run >= 3.6;
+        const del = ease(run, 0.6, 1.4), made = dep && run >= 2.4, born = dep && run >= 3.0, ready = dep && run >= 3.6;
         const count = 3 - (del >= 1 ? 1 : 0) + (ready ? 1 : 0), diff = dep && run >= 1.6 && !ready;
         C.pill(ctx, 0, 0, dep ? `파드 ${count}/3` : `파드 ${count}개`, count === 3 ? 'ok' : dep ? 'warn' : 'bad');
-        const cb = { x: 0, y: 34, w, h: 56 };
+        const cb = { x: 0, y: 34, w, h: 44 }, api = { x: 0, y: 104, w, h: 36 }, mx = w / 2;
+        unit(ctx, api, 'API 서버', `Pod 객체 ${3 - (del >= 1 ? 1 : 0) + (made ? 1 : 0)}개`, { col: [U.accentSoft, U.text, U.accentLine], lit: dep && run >= 2.0 && run < 3.0 });
+        if (dep && del >= 1) {
+          C.arrow(ctx, [[mx - 40, api.y], [mx - 40, cb.y + cb.h]], ease(run, 1.4, 1.6), diff ? U.accent : LINE, { width: diff ? 2 : 1.4 });
+          C.text(ctx, 'watch', mx - 48, (api.y + cb.y + cb.h) / 2, { size: 10, align: 'right', base: 'middle' });
+        }
+        if (dep && run >= 2.0) {
+          C.arrow(ctx, [[mx + 40, cb.y + cb.h], [mx + 40, api.y]], ease(run, 2.0, 2.4), U.accent, { width: 2 });
+          C.text(ctx, 'Pod 생성', mx + 48, (api.y + cb.y + cb.h) / 2, { size: 10, weight: 600, color: U.accent, base: 'middle' });
+        }
         if (dep) {
           unit(ctx, cb, 'ReplicaSet 컨트롤러', diff ? `원하는 3, 실제 ${ready ? 3 : 2}` : `원하는 3, 실제 ${count}`, { col: diff ? ORANGE : ['#fff', U.text, U.grid], lit: diff, subColor: diff ? ORANGE[1] : U.muted });
           const lx = w - 28, ly = cb.y + cb.h / 2, a0 = time * 2.4;
@@ -381,11 +390,11 @@
           dot(ctx, [lx + 10 * Math.cos(a0 + TAU * 0.75), ly + 10 * Math.sin(a0 + TAU * 0.75)], diff ? ORANGE[1] : U.accent, 2.8);
           C.text(ctx, '조정 루프', lx - 18, ly, { size: 10, align: 'right', base: 'middle' });
         } else unit(ctx, cb, '컨트롤러 없음', '지켜보는 쪽이 없다', { col: [U.plot, U.muted, U.grid], dash: [4, 3] });
-        C.group(ctx, 0, 116, w, 118, '클러스터');
+        C.group(ctx, 0, 172, w, 118, '워커 노드');
         const pw = (w - 16 - 16) / 3;
         names.forEach((s, j) => {
-          const b = { x: 8 + j * (pw + 8), y: 148, w: pw, h: 54 };
-          if (dep) C.dashed(ctx, b.x + pw / 2, cb.y + cb.h, b.x + pw / 2, b.y, LINE);
+          const b = { x: 8 + j * (pw + 8), y: 204, w: pw, h: 54 };
+          if (j !== 1) C.dashed(ctx, b.x + pw / 2, api.y + api.h, b.x + pw / 2, b.y, LINE);
           if (j === 1 && del > 0) {
             if (born) unit(ctx, b, NEW, ready ? 'Running' : '생성 중', { col: ready ? BLUE : ORANGE, dash: ready ? null : [3, 2], size: 10 });
             else if (del < 1) fade(ctx, 1 - del * 0.7, () => unit(ctx, b, s, '삭제 중', { col: RED, size: 10 }));
@@ -394,8 +403,11 @@
           }
           unit(ctx, b, s, 'Running', { col: BLUE, size: 10 });
         });
-        if (dep && run >= 2.0) C.arrow(ctx, [[w / 2 + 12, cb.y + cb.h], [w / 2 + 12, 146]], ease(run, 2.0, 2.6), U.accent, { width: 2 });
-        C.stamp(ctx, w / 2, 222, dep ? '3개로 복구' : '2개로 남음, 아무도 안 살림', dep ? 'ok' : 'bad', (run - (dep ? 4.2 : 2.4)) / 0.4);
+        if (made) {
+          C.arrow(ctx, [[mx + 12, api.y + api.h], [mx + 12, 202]], ease(run, 2.4, 3.0), U.accent, { width: 2 });
+          C.text(ctx, w < 480 ? '스케줄러, kubelet watch' : '스케줄러와 kubelet이 watch로 이어받음', mx + 20, 156, { size: 10, color: U.accent, base: 'middle' });
+        }
+        C.stamp(ctx, w / 2, 276, dep ? '3개로 복구' : '2개로 남음, 아무도 안 살림', dep ? 'ok' : 'bad', (run - (dep ? 4.2 : 2.4)) / 0.4);
         say(`${dep ? 'Deployment' : '직접 만든 파드'}: 파드 ${count}개. ${notes[i]}`);
       },
     });

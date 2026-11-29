@@ -85,12 +85,12 @@
         C.pill(ctx, 0, 0, i ? '할당' : '등록과 보고', 'info');
         C.group(ctx, 0, 34, cpW, h - 40, '컨트롤 플레인', 50);
         C.group(ctx, nx, 34, nw, h - 40, 'GPU 노드', 50);
-        const left = i ? (t >= 4.2 ? 3 : 4) : t >= 4.4 ? 4 : null;
+        const left = i || t >= 4.4 ? 4 : null;
         const api = { x: 8, y: 62, w: cpW - 16, h: 48, t: 'API 서버', s: left === null ? 'GPU 정보 없음' : `${wide ? 'nvidia.com/' : ''}gpu: ${left}`, size: 11 };
         const sch = { x: 8, y: 150, w: cpW - 16, h: 48, t: '스케줄러', size: 11 };
         const kub = { x: nx + 8, y: 62, w: nw - 16, h: 48, t: 'kubelet', size: 11 };
         const plg = { x: nx + 8, y: 150, w: nw - 16, h: 48, t: 'device plugin', s: 'DaemonSet', size: 11 };
-        C.card(ctx, api, { lit: (i === 0 && t >= 4.4) || (i === 1 && t >= 4.2) });
+        C.card(ctx, api, { lit: (i === 0 && t >= 4.4) || (i === 1 && t >= 0.7 && t < 1.6) });
         C.card(ctx, sch, { lit: i === 1 && t < 1.8 });
         C.card(ctx, kub, { lit: (i === 0 && t >= 2.4 && t < 4.4) || (i === 1 && t >= 1.4 && t < 2.6) });
         C.card(ctx, plg, { lit: (i === 0 && t < 2.4) || (i === 1 && t >= 2.6 && t < 4.2) });
@@ -108,8 +108,10 @@
           if (t >= 3.4 && t < 4.6) tag(ctx, 'gpu: 4', ...mix([kub.x, 86], [api.x + api.w, 86], ease(t, 3.4, 4.4)), BLUE);
           C.stamp(ctx, w / 2, 213, '스케줄러가 GPU 4개를 앎', 'ok', (t - 4.8) / 0.4);
         } else {
-          if (t < 1.8) tag(ctx, 'gpu: 1 파드', sch.x + sch.w / 2, 140, ORANGE, ease(t, 0, 0.4));
-          if (t >= 0.8 && t < 1.8) C.arrow(ctx, [[sch.x + sch.w, 174], [nx - 2, 174], [nx - 2, 86], [kub.x, 86]], ease(t, 0.8, 1.6), U.accent);
+          if (t < 0.7) tag(ctx, 'gpu: 1 파드', sch.x + sch.w / 2, 140, ORANGE, ease(t, 0, 0.4));
+          // The scheduler writes the binding to the API server; kubelet picks it up from there.
+          if (t >= 0.7 && t < 1.8) C.arrow(ctx, [[sch.x + sch.w - 14, 150], [sch.x + sch.w - 14, 112]], ease(t, 0.7, 1.1), U.accent);
+          if (t >= 1.1 && t < 1.8) C.arrow(ctx, [[api.x + api.w + 1, 86], [kub.x - 1, 86]], ease(t, 1.1, 1.6), U.accent);
           if (t >= 1.6 && t < 2.6) tag(ctx, 'gpu: 1 파드', ...mix([kub.x + 40, 86], [kx, 86], ease(t, 1.6, 2.4)), ORANGE);
           if (t >= 2.6 && t < 3.6) tag(ctx, 'Allocate: GPU 2', ...mix([kx, 110], [px, 150], ease(t, 2.6, 3.4)), BLUE);
           if (t >= 3.8 && t < 5.0) tag(ctx, '환경 변수, 장치', ...mix([px, 150], [kx, 110], ease(t, 3.8, 4.8)), GREEN);
@@ -123,14 +125,14 @@
   // GPU Operator on a new node: NFD labels it, then each layer starts after the one below is ready.
   {
     const ROWS = [['NFD', 'GPU 노드 라벨'], ['드라이버', '커널 모듈 적재'], ['container toolkit', 'containerd 설정'], ['device plugin', 'GPU 개수 보고'], ['GFD, DCGM', '모델 라벨, 지표']];
-    const STEP = 1.3, N = ROWS.length + 1;
+    const STEP = 1.3, N = ROWS.length;
     fig('operator', {
       height: 330, still: N * STEP + 1.5,
       frame: (ctx, w, h, time, say) => {
         const s = hwa.steps(time, N, STEP, 2.6), cur = s.done ? N : s.active, opW = Math.max(92, Math.min(150, Math.round(w * 0.26))), nx = opW + 12, nw = w - nx;
-        C.pill(ctx, 0, 0, cur >= N ? 'GPU 노드 준비 끝' : cur === N - 1 ? 'allocatable 등록' : `${ROWS[cur][0]} 기동`, cur >= N - 1 ? 'ok' : 'info');
+        C.pill(ctx, 0, 0, cur >= N ? 'GPU 노드 준비 끝' : `${ROWS[cur][0]} 기동`, cur >= N ? 'ok' : 'info');
         const op = { x: 0, y: 150, w: opW, h: 52, t: 'GPU Operator', s: 'ClusterPolicy', size: 11 };
-        C.card(ctx, op, { lit: cur < N - 1 });
+        C.card(ctx, op, { lit: cur < N });
         C.group(ctx, nx, 34, nw, h - 40, '새 GPU 노드', 50);
         tag(ctx, 'pci-10de.present', nx + nw - 8 - (tw(ctx, 'pci-10de.present', 10, 600) + 14) / 2, 47, GREEN, s.k(0), 10);
         ROWS.forEach(([name, note], j) => {
@@ -149,8 +151,8 @@
           ctx.globalAlpha = 1;
           if (cur === j) C.arrow(ctx, [[opW + 1, 176], [nx - 2, 176], [nx - 2, y + 18], [nx + 7, y + 18]], hwa.smooth((time % (s.run + 2.6) - j * STEP) / (STEP * 0.6)), U.accent);
         });
-        tag(ctx, 'nvidia.com/gpu: 4', nx + nw / 2, 300, GREEN, s.k(N - 1), 11);
-        say(cur >= N - 1 ? '라벨, 드라이버, toolkit, device plugin, GFD와 DCGM이 차례로 올라와 노드에 nvidia.com/gpu 4개가 생겼다.' : `GPU Operator가 ${ROWS[cur][0]}을 띄운다. 앞 층이 준비되어야 다음 층이 뜬다.`);
+        tag(ctx, 'nvidia.com/gpu: 4', nx + nw / 2, 300, GREEN, s.k(3), 11);
+        say(cur >= N ? '라벨, 드라이버, toolkit, device plugin, GFD와 DCGM이 차례로 올라왔다. nvidia.com/gpu 4개는 device plugin이 등록할 때 생긴다.' : `GPU Operator가 ${ROWS[cur][0]}을 띄운다. 앞 층이 준비되어야 다음 층이 뜬다.`);
       },
     });
   }

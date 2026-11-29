@@ -138,10 +138,10 @@
         ['bak', 'who', 's3cr3t', 'plain', '백업만 있으면 읽힌다', ['who', '읽힘', 'plain']],
       ], stamp: ['백업만으로 읽힘', 'bad'] },
       { pill: 'KMS v2', tone: 'ok', note: 'KMS v2를 켜면 etcd와 백업에는 암호문만 있고, 푸는 키는 클러스터 밖 KMS에 있다.', steps: [
-        ['user', 'api', 's3cr3t', 'plain', 'Secret을 만든다'],
-        ['api', 'kms', 'DEK', 'info', '데이터 키(DEK)를 KMS로 감싼다'],
-        ['kms', 'api', '감싼 DEK', 'enc', '감싼 키만 돌려받는다'],
-        ['api', 'etcd', 'k8s:enc:kms:v2', 'enc', 'DEK로 암호화해 etcd에 쓴다', ['etcd', '암호문', 'enc']],
+        ['api', 'kms', 'DEK', 'info', '기동 때 한 번 데이터 키(DEK)를 KMS로 감싼다'],
+        ['kms', 'api', '감싼 DEK', 'enc', '감싼 키만 돌려받아 둔다'],
+        ['user', 'api', 's3cr3t', 'plain', 'Secret을 만든다. KMS는 부르지 않는다'],
+        ['api', 'etcd', 'k8s:enc:kms:v2', 'enc', '메모리의 DEK로 암호화해 etcd에 쓴다', ['etcd', '암호문', 'enc']],
         ['etcd', 'bak', '암호문', 'enc', '백업 파일로 복사된다', ['bak', '암호문', 'enc']],
         ['bak', 'who', '암호문', 'enc', '키가 클러스터 밖이라 풀지 못한다', ['who', '못 읽음', 'enc']],
       ], stamp: ['백업만으로는 못 읽음', 'ok'] },
@@ -193,16 +193,17 @@
 
   // argocd-vault-plugin: the placeholder becomes the value inside repo-server, and the manifest is cached.
   flow('secret-management-avp', {
-    cols: 4, rows: 2,
-    nodes: { git: [0, 0, 'git', 'values.yaml'], helm: [1, 0, 'helm', 'template'], avp: [2, 0, 'AVP', 'generate'], asm: [3, 0, 'ASM', '시크릿 저장소'], redis: [2, 1, 'Redis', '캐시'], k8s: [3, 1, '클러스터', 'Secret'] },
-    groups: [['Argo CD', 1, 0, 2, 1]],
+    cols: 4, rows: 3,
+    nodes: { git: [0, 0, 'git', 'values.yaml'], helm: [1, 0, 'helm', 'template'], avp: [2, 0, 'AVP', 'generate'], asm: [3, 0, 'ASM', '시크릿 저장소'], redis: [2, 1, 'Redis', '캐시'], ctrl: [2, 2, '컨트롤러', '동기화'], k8s: [3, 2, '클러스터', 'Secret'] },
+    groups: [['Argo CD', 1, 0, 2, 2]],
     scenes: [{ pill: 'argocd-vault-plugin', tone: 'warn', note: '자리표시자는 repo-server 안에서 평문이 되고, 완성된 매니페스트는 Redis에 평문으로 캐시된다.', steps: [
       ['git', 'helm', '<path:...#key>', 'ref', '자리표시자가 든 values를 읽는다'],
       ['helm', 'avp', '<path:...#key>', 'ref', 'helm template 결과를 AVP에 넘긴다'],
       ['avp', 'asm', 'company/dev', 'ref', '경로로 ASM에 값을 묻는다'],
       ['asm', 'avp', 's3cr3t', 'plain', '평문 값을 받아 자리표시자를 바꾼다', ['avp', '평문', 'plain']],
-      ['avp', 'redis', '매니페스트', 'plain', '완성된 매니페스트를 캐시한다', ['redis', '평문', 'plain']],
-      ['redis', 'k8s', 's3cr3t', 'plain', '동기화로 Secret을 적용한다', ['k8s', '평문', 'plain']],
+      ['avp', 'redis', '매니페스트', 'plain', 'repo-server가 완성된 매니페스트를 Redis에 캐시한다', ['redis', '평문', 'plain']],
+      ['redis', 'ctrl', '매니페스트', 'plain', 'application-controller가 repo-server에서 매니페스트를 받는다', ['ctrl', '평문', 'plain']],
+      ['ctrl', 'k8s', 's3cr3t', 'plain', '컨트롤러가 Secret을 클러스터에 적용한다', ['k8s', '평문', 'plain']],
     ], stamp: ['Argo CD가 평문을 쥠', 'bad'] }],
   });
 

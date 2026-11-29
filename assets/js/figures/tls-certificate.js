@@ -178,7 +178,7 @@
     const S = [
       { c: NEW, s: INTER, pill: 'Intermediate 설정', stamp: '연결: TLS 1.3', note: '최신 브라우저는 첫 줄의 TLS 1.3 조합이 바로 겹친다.' },
       { c: OLD, s: INTER, pill: 'Intermediate 설정', stamp: '연결: TLS 1.2', note: 'TLS 1.3을 모르는 클라이언트도 Intermediate의 ECDHE GCM 줄과 겹쳐 붙는다.' },
-      { c: OLD, s: MODERN, pill: 'Modern 설정', stamp: 'handshake failure', note: 'Modern은 TLS 1.3만 받아서, 같은 클라이언트와 겹치는 줄이 없어 연결이 끊긴다.' },
+      { c: OLD, s: MODERN, pill: 'Modern 설정', stamp: 'protocol_version', note: 'Modern은 TLS 1.3만 받아서, 같은 클라이언트와 버전부터 겹치지 않아 protocol_version 경고로 끊긴다.' },
     ];
     const match = (c, s) => c[0] === s[0] && (s[1] === '*' || s[1] === c[1]);
     const TOP = 32, RY = (j) => TOP + 62 + j * 30;

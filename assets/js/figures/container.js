@@ -252,19 +252,19 @@
     });
   });
 
-  // kubelet and containerd make the cgroup directory, write limits, add the PID, then the kernel counts usage.
-  // Data: Guaranteed pod path with the systemd cgroup driver; memory.max 1Gi = 1073741824.
+  // kubelet makes the pod cgroup; runc makes the container cgroup, adds the PID, writes limits, then starts the app; the kernel counts usage.
+  // Data: runc process_linux.go Apply(pid) before Set(resources); Guaranteed pod, systemd driver; 1Gi = 1073741824.
   each('container-cgroup', (root) => {
     const STEP = 1.4, HOLD = 2.4, N = 4;
-    const DIRS = [['kubepods.slice', 22], ['kubepods-pod1a2b.slice', 36], ['cri-containerd-9f3c.scope', 50]];
-    const FILES = [['memory.max', 'max', '1073741824', 1], ['cpu.max', 'max 100000', '100000 100000', 1], ['cgroup.procs', '', '4321', 2]];
-    const TXT = ['디렉터리 하나가 cgroup 하나', '파일에 상한을 쓴다', 'PID를 넣으면 제한이 걸린다', '커널이 사용량을 잰다'];
+    const DIRS = [['kubepods.slice', 22, 'kubelet이 만듦'], ['kubepods-pod1a2b.slice', 36, 'kubelet이 만듦'], ['cri-containerd-9f3c.scope', 50, 'runc가 만듦']];
+    const FILES = [['memory.max', 'max', '1073741824', 2], ['cpu.max', 'max 100000', '100000 100000', 2], ['cgroup.procs', '', '4321', 1]];
+    const TXT = ['디렉터리 하나가 cgroup 하나', 'PID를 먼저 넣는다', '상한을 쓰고 앱을 시작한다', '커널이 사용량을 잰다'];
     hwa.scene(root, {
       height: 306, still: N * STEP + 0.8, scenes: hwa.stepScenes(N, STEP, HOLD),
-      notes: ['kubelet과 containerd가 디렉터리를 만들고 상한을 쓴 뒤 PID를 넣으면, 커널이 그 프로세스의 사용량을 잰다.'],
+      notes: ['kubelet이 파드 cgroup을, runc가 컨테이너 cgroup을 만든다. runc가 PID를 넣고 상한을 쓴 뒤 앱을 시작하면 커널이 사용량을 잰다.'],
       frame: (ctx, w, h, time, say) => {
         const tt = time % (N * STEP + HOLD), cur = Math.min(N - 1, Math.floor(tt / STEP)), loc = (j) => clamp((tt - j * STEP) / (STEP * 0.75));
-        const card = { x: 0, y: 34, w: Math.min(180, w * 0.56), h: 34, t: 'kubelet, containerd' };
+        const card = { x: 0, y: 34, w: Math.min(180, w * 0.56), h: 40, t: 'runc', s: 'containerd가 호출' };
         C.pill(ctx, 0, 0, `${cur + 1}. ${TXT[cur]}`, 'info');
         C.card(ctx, card, { lit: (cur === 1 || cur === 2) && tt < N * STEP });
         if (w >= 420) C.text(ctx, 'limits: memory 1Gi, cpu 1', w, 51, { size: 10, align: 'right', base: 'middle' });
@@ -272,10 +272,11 @@
         C.text(ctx, '/sys/fs/cgroup', 10, 99, { size: 11, weight: 600, color: U.text });
         const a0 = hwa.smooth(loc(0) / 0.6);
         ctx.globalAlpha = a0;
-        DIRS.forEach(([s, ind], j) => {
+        DIRS.forEach(([s, ind, by], j) => {
           const y = 122 + j * 22, px = ind - 8;
           C.line(ctx, [[px, y - 14], [px, y - 4], [ind - 2, y - 4]], '#cbd5e1', 1);
           C.text(ctx, s, ind, y, { size: 10, weight: j === 2 ? 700 : 400, color: j === 2 ? U.text : U.muted, base: 'middle' });
+          C.text(ctx, by, w - 10, y, { size: 9, color: j === 2 ? BLUE[1] : U.muted, align: 'right', base: 'middle' });
         });
         const fy = (r) => 194 + r * 24;
         [...FILES.map((x) => x[0]), 'memory.current'].forEach((s, r) => {
@@ -400,8 +401,8 @@
 
   // Demo: the first write to a file from the image copies it up whole before the write runs. Data: 1 GB/s disk, rough.
   tl('container-cow', [
-    { pill: '설정 파일 4KB', tone: 'ok', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 1, 'copy', ''], [1, 1, 6, 'write', '']], event: [0, 'write()'], stamp: ['1ms 안에 끝남', 'ok'], say: '4KB 파일은 복사가 1ms도 안 걸려 바로 쓴다.' },
-    { pill: 'DB 파일 2GB', tone: 'bad', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 2000, 'copy', '2GB copy-up'], [1, 2000, 2010, 'write', '']], arcs: [[1, 0, 2000, 'late', '쓰기 대기']], event: [0, 'write()'], stamp: ['첫 쓰기 2초 대기', 'bad'], say: '2GB 파일은 한 바이트를 고쳐도 2GB를 위층에 복사하는 약 2초 동안 쓰기가 기다린다.' },
+    { pill: '설정 파일 4KB', tone: 'ok', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 1, 'copy', ''], [1, 1, 6, 'write', '']], event: [0, 'open()'], stamp: ['1ms 안에 끝남', 'ok'], say: '4KB 파일은 복사가 1ms도 안 걸려 바로 쓴다.' },
+    { pill: 'DB 파일 2GB', tone: 'bad', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 2000, 'copy', '2GB copy-up'], [1, 2000, 2010, 'write', '']], arcs: [[1, 0, 2000, 'late', '쓰기 대기']], event: [0, 'open()'], stamp: ['첫 쓰기 2초 대기', 'bad'], say: '2GB 파일은 한 바이트를 고쳐도 2GB를 위층에 복사하는 약 2초 동안 쓰기가 기다린다.' },
   ], { SEC: 5, demo: { modes: ['설정 파일 4KB', 'DB 파일 2GB'], run: '한 줄 고치기' } });
 
 })();

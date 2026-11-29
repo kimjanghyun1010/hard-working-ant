@@ -368,7 +368,7 @@
       { pill: '대칭 경로', tone: 'ok', gwr: ['10.2.0.0/16', '방화벽 10.1.9.4'], stamp: ['왕복이 같은 방화벽', 'ok'], note: 'GatewaySubnet에도 스포크 대역을 방화벽으로 보내는 UDR을 두면 왕복이 같은 방화벽을 지난다.' },
     ];
     return {
-      height: 262, still: SEC + HOLD + SEC, scenes: S, notes: notesOf(SC),
+      height: 282, still: SEC + HOLD + SEC, scenes: S, notes: notesOf(SC),
       frame: (ctx, w, h, time, say) => {
         const { i, t } = hwa.loop(time, SEC, HOLD, 2), sc = SC[i];
         C.pill(ctx, 0, 0, sc.pill, sc.tone);
@@ -396,7 +396,8 @@
         if (i === 0 && kr >= 1) cross(ctx, hx + hw - 10, fy + 4, ease(t, 4.4, 4.6), 5);
         const tW = (w - 12) / 2, ty = 180;
         table(ctx, 0, ty, tW, 'GatewaySubnet 경로', [sc.gwr], () => (i === 1 ? 'on' : ''));
-        table(ctx, w - tW, ty, tW, '스포크 서브넷 경로', [['0.0.0.0/0', '방화벽 10.1.9.4']], () => 'on');
+        // Propagation off: otherwise the office prefix via the gateway beats 0.0.0.0/0 and the reply skips the firewall.
+        table(ctx, w - tW, ty, tW, '스포크 서브넷 경로', [['0.0.0.0/0', '방화벽 10.1.9.4'], ['게이트웨이 경로', '전파 끔']], (j) => (j ? 'skip' : 'on'));
         C.stamp(ctx, w / 2, h - 22, sc.stamp[0], sc.stamp[1], (t - 4.7) / 0.4);
         say(`${sc.pill}. ${sc.note}`);
       },
