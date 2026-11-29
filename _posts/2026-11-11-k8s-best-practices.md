@@ -1,5 +1,5 @@
 ---
-title: K8S 무중단 파드 교체
+title: K8S 무중단 배포/운영
 description: 파드가 뜨고, 검사받고, 교체되고, 내려가고, 노드에서 비워지는 동안 요청을 놓치지 않게 맞물리는 probe, 롤링 업데이트, preStop, PDB, 분산 배치를 파드의 일생 순서로 따라간다.
 date: 2026-11-11 12:00:00 +0900
 series: Kubernetes
