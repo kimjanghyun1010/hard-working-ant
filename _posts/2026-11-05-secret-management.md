@@ -25,7 +25,7 @@ DB 비밀번호 하나는 git에서 파드 안 앱까지 여러 칸을 지나고
 - **배포 도구(Argo CD)**: git을 읽어 그 내용을 클러스터에 올린다. 값을 채우는 플러그인을 쓰면 평문이 여기서 생긴다.
 - **외부 저장소**: Vault, AWS Secrets Manager(ASM), Azure Key Vault처럼 비밀값을 git 밖에 둔다. 흐름에서는 컨트롤러 옆에 붙어, 컨트롤러가 참조를 받으면 여기서 값을 꺼내 온다.
 - **컨트롤러**: git의 암호문이나 참조를 받아 쿠버네티스 Secret(비밀값을 담는 객체)을 만든다. Sealed Secrets와 External Secrets Operator(ESO)가 있다.
-- **API 서버와 etcd**: API 서버가 Secret 객체를 받아 클러스터의 저장소 etcd에 쓴다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
+- **API 서버와 etcd**: 클러스터의 모든 요청을 받는 창구인 API 서버가 Secret 객체를 받아 클러스터의 저장소 etcd에 쓴다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
 - **kubelet**: 노드마다 돌며 API 서버에서 Secret을 받아 파드에 파일이나 환경 변수로 넘긴다.
 
 ```flow
