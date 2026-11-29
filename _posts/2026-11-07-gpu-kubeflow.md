@@ -9,10 +9,10 @@ scripts: [figures/gpu-kubeflow.js]
 
 ## 요약
 
-- Kubeflow Pipelines는 단계마다 파드를 띄워, 학습 단계가 도는 동안만 GPU를 쥔다. 노트북은 열려 있는 내내 쥔다.
-- 스케줄러는 device plugin이 올린 GPU 개수만 본다. GPU는 정수로만 요청하고 넘쳐 쓰지 않아서, GPU 하나가 컨테이너 하나에 통째로 간다.
-- 나눠 쓰는 방법은 time-slicing, MPS, MIG 셋이다. 메모리와 장애까지 하드웨어로 격리하는 것은 MIG뿐이다.
-- 개수로는 T4와 A100을 가리지 못한다. DRA는 GPU 메모리 같은 속성으로 장치를 요청한다.
+- Kubeflow Pipelines는 단계마다 파드를 띄워, 학습 단계가 도는 동안만 GPU를 쥔다. 개발용 노트북 서버는 열려 있는 내내 쥔다.
+- 스케줄러는 device plugin(노드의 GPU를 쿠버네티스에 알리는 프로그램)이 올린 GPU 개수만 본다. GPU는 정수로만 요청하고 초과 할당하지 않아서, GPU 하나가 컨테이너 하나에 통째로 간다.
+- 나눠 쓰는 방법은 시간 나눠 쓰기(time-slicing), MPS, MIG 셋이다. 메모리와 장애까지 하드웨어로 격리하는 것은 GPU를 칸으로 쪼개는 MIG뿐이다.
+- 개수로는 GPU 모델(T4와 A100)을 가리지 못한다. DRA 방식은 GPU 메모리 같은 속성으로 장치를 요청한다.
 - 컨테이너 이미지에는 GPU 드라이버가 없다. nvidia 런타임이 시작 시점에 호스트의 장치 파일과 라이브러리를 넣는다.
 
 ## 전체 구조
@@ -29,7 +29,7 @@ scripts: [figures/gpu-kubeflow.js]
 파이프라인 단계 → 스케줄러 → kubelet → device plugin → nvidia 런타임 → 컨테이너
 ```
 
-이 층들을 노드마다 손으로 깔면 순서가 어긋나기 쉽다. GPU Operator는 드라이버, 런타임 설정(toolkit), device plugin, 지표 수집기를 쿠버네티스 파드로 올리고, 아래 그림처럼 앞 층이 준비된 뒤에 다음 층을 띄운다.
+이 층들을 노드마다 손으로 깔면 순서가 어긋나기 쉽다. GPU Operator는 드라이버, 런타임 설정(toolkit), device plugin, 지표 수집기를 쿠버네티스 파드로 올린다. 아래 그림처럼 앞 층이 준비된 뒤에 다음 층을 띄운다.
 
 <figure class="fig" data-figure="gpu-kubeflow-operator">
   <figcaption>새 GPU 노드에 GPU Operator가 층을 올리는 순서</figcaption>

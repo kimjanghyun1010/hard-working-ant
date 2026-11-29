@@ -9,20 +9,20 @@ scripts: [figures/jenkins-pipeline.js]
 
 ## 요약
 
-- 컨트롤러는 큐와 해석만 맡고 실행기는 0개로 둔다. 파드 에이전트는 큐 대기를 파드 생성 15초로 바꾸지만 `containerCap`과 노드 자리가 새 천장이다.
-- Jenkinsfile의 Groovy는 모든 빌드가 컨트롤러 JVM 하나에서 돌린다. 파싱 같은 무거운 일은 `sh`로 에이전트에 넘긴다.
+- Jenkins 본체(컨트롤러)는 빌드 대기열(큐)과 Jenkinsfile 해석만 맡고, 직접 빌드하는 실행기는 0개로 둔다. 빌드마다 파드를 띄우는 에이전트는 큐 대기를 파드 생성 15초로 바꾼다. 대신 파드 수 상한(`containerCap`)과 노드 자리가 새 천장이다.
+- 모든 빌드의 Jenkinsfile(Groovy 코드)은 컨트롤러 프로세스(JVM) 하나에서 돈다. 파싱 같은 무거운 일은 셸 명령(`sh`)으로 에이전트에 넘긴다.
 - `sh` 명령 문자열은 컨트롤러에서 완성된다. 비밀값은 작은따옴표로 넘겨 에이전트의 셸이 풀게 한다.
-- 노드에 Docker 데몬이 없어 이미지는 kaniko로 만든다. 에이전트와 kaniko가 한 컨테이너면 `--ignore-path`로 workspace를 지킨다.
-- 글로벌 Shared Library는 샌드박스 밖에서 돌아, 그 저장소의 push 권한이 Jenkins 관리자 권한과 같다.
+- 노드에 Docker 데몬이 없어 이미지는 kaniko로 만든다. 에이전트와 kaniko가 한 컨테이너면 `--ignore-path`로 작업 폴더(workspace)를 지킨다.
+- 모든 빌드가 같이 쓰는 글로벌 Shared Library는 보안 제한(샌드박스) 밖에서 돈다. 그래서 그 저장소의 push 권한이 Jenkins 관리자 권한과 같다.
 
 ## 전체 구조
 
-Jenkins는 Git에 push된 커밋을 받아 테스트하고, 이미지를 만들어 배포까지 잇는 CI 서버다. 그 순서는 저장소 안의 Jenkinsfile에 Groovy 코드로 적는다.
+Jenkins는 Git에 push된 커밋을 받아 테스트하고, 이미지를 만들어 배포까지 자동으로 잇는 CI 서버다. 그 순서는 저장소 안의 Jenkinsfile에 Groovy 코드로 적는다.
 
 - **Git 서버**: push가 생기면 webhook(Jenkins로 보내는 HTTP 요청)으로 알린다.
 - **컨트롤러(controller)**: 빌드를 큐에 넣고, Jenkinsfile을 해석해 순서를 정하고, 로그와 결과를 기록한다.
 - **에이전트(agent)**: 컨트롤러가 보낸 명령을 실제로 실행한다. 여기서는 빌드마다 뜨는 쿠버네티스 파드다.
-- **kaniko**: 에이전트 파드 안에서 Docker 데몬 없이 이미지를 만들어 레지스트리로 push한다.
+- **kaniko**: 에이전트 파드 안에서 Docker 데몬 없이 이미지를 만들어 이미지 저장소(레지스트리)로 push한다.
 - **Shared Library**: 여러 서비스의 Jenkinsfile이 같이 부르는 빌드 코드를 담은 Git 저장소다.
 
 ```flow

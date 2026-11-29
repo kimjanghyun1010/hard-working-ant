@@ -9,11 +9,11 @@ scripts: [figures/terraform-iac.js]
 
 ## 요약
 
-- state는 코드의 주소와 클라우드 ID를 잇는 대응표다. 잃으면 이미 있는 자원을 새로 만들려 한다.
-- plan은 실제 자원을 읽어 state를 맞춘 뒤 코드와 주소별로 견준다. 바뀌는 목록은 순번(count)이 아니라 키(for_each)로 주소를 붙인다.
-- apply는 의존이 끝난 자원부터 기본 10개씩 병렬로 실행한다. 교체는 기본이 지우고 만들기라, 중단이 안 되는 자원은 이름을 겹치지 않게 하고 create_before_destroy를 켠다.
-- 원격 state는 저장소의 "없을 때만 만들기"로 잠근다. 잠금이 없으면 나중에 쓴 apply가 앞 apply의 자원을 state에서 지운다.
-- API로 보이지 않는 서버 안쪽은 Packer 이미지와 Ansible의 멱등한 작업이 맡는다.
+- state는 코드 속 자원 이름(주소)과 클라우드가 붙인 ID를 잇는 대응표다. 잃으면 이미 있는 자원을 새로 만들려 한다.
+- 변경 계획(plan)은 실제 자원을 읽어 state를 맞춘 뒤, 코드와 주소별로 견준다. 항목이 늘고 주는 목록은 순번(count)이 아니라 키(for_each)로 주소를 붙인다.
+- 적용(apply)은 먼저 있어야 할 자원이 끝난 것부터 기본 10개씩 병렬로 실행한다. 교체는 기본이 지운 뒤 만들기라, 끊기면 안 되는 자원은 이름을 겹치지 않게 하고 새것부터 만드는 create_before_destroy를 켠다.
+- 원격 저장소에 둔 state는 저장소의 "없을 때만 만들기" 기능으로 잠근다. 잠금이 없으면 나중에 쓴 apply가 앞 apply의 자원을 state에서 지운다.
+- 클라우드 API로 보이지 않는 서버 안쪽은 Packer로 구운 이미지와, 여러 번 돌려도 결과가 같은(멱등) Ansible 작업이 맡는다.
 
 ## 전체 구조
 
@@ -26,10 +26,10 @@ Terraform은 클라우드 자원이 "있어야 할 모습"을 코드로 받아, 
 - **Packer와 Ansible**: API로 보이지 않는 서버 안쪽(패키지, 설정 파일)을 맡는다.
 
 ```flow
-코드 → refresh(실제 읽기) → plan(비교) → 의존성 그래프 → apply(API 호출) → state 저장(잠금)
+코드 → refresh(실제 읽기) → plan(비교) → 의존성 그래프(순서) → apply(API 호출) → state 저장(잠금)
 ```
 
-`google_compute_instance.web`은 Terraform 안에서만 쓰는 주소이고, 클라우드는 자원을 만들 때 자기 ID를 붙인다. 아래 그림처럼 apply가 VM을 만들면 클라우드가 돌려준 ID를 주소와 짝지어 state에 적고, 다음 실행은 그 ID로 실제 VM을 찾아간다.
+`google_compute_instance.web`은 Terraform 안에서만 쓰는 주소이고, 클라우드는 자원을 만들 때 자기 ID를 붙인다. 아래 그림처럼 apply가 VM을 만들면 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다. 다음 실행은 그 ID로 실제 VM을 찾아간다.
 
 <figure class="fig" data-figure="terraform-iac-state">
   <figcaption>apply 한 번으로 코드, state, 클라우드가 이어지는 순서</figcaption>

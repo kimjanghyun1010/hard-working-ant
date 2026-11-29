@@ -9,11 +9,11 @@ scripts: [figures/prometheus.js]
 
 ## 요약
 
-- `up` 1은 `/metrics`가 응답했다는 뜻까지다. exporter는 마지막 성공 시각을 내보내고, 사용자 쪽 장애는 blackbox로 밖에서 잰다.
-- 점 사이의 사건은 Counter로 쌓아 rate로 읽는다. rate는 범위 전체의 평균이라 짧은 몰림이 묽어진다.
-- 느린 꼬리는 Histogram 버킷으로 세어 p99로 읽는다. 버킷과 라벨은 시계열 수를 곱으로 늘린다.
-- 알림의 `for`는 튐을 거르는 만큼 진짜 장애도 늦게 알린다. Alertmanager는 알림을 묶고, 원인 알림으로 결과 알림을 막는다.
-- 로컬 TSDB는 15일을 남기는 단일 노드 저장소라, Thanos로 블록을 객체 저장소에 올리고 해상도를 낮춰 오래 읽는다.
+- 수집 성공 지표 `up`이 1이어도 `/metrics` 주소가 응답했다는 뜻까지다. 숫자를 내주는 exporter는 마지막 성공 시각을 따로 내보내고, 사용자 쪽 장애는 blackbox 프로브로 밖에서 찔러 본다.
+- 수집과 수집 사이의 사건은 늘기만 하는 Counter로 쌓아 초당 증가율(rate)로 읽는다. rate는 범위 전체의 평균이라 짧은 몰림이 묽어진다.
+- 드문 느린 요청은 응답 시간 구간(버킷)별 개수인 Histogram으로 세어 p99(느린 쪽 1%의 경계)로 읽는다. 버킷과 라벨은 저장할 시계열 수를 곱으로 늘린다.
+- 알림 규칙의 `for`(조건이 이어져야 하는 시간)는 순간 튐을 거르는 만큼 진짜 장애도 늦게 알린다. Alertmanager는 알림을 묶고, 원인 알림으로 결과 알림을 막는다.
+- Prometheus 자체 저장소(TSDB)는 15일을 남기는 서버 한 대짜리 저장소다. 오래 볼 데이터는 Thanos로 객체 저장소에 올리고, 해상도를 낮춰 읽는다.
 
 ## 전체 구조
 
@@ -22,10 +22,10 @@ Prometheus는 서버와 앱이 내놓는 숫자를 주기마다 가져와 시간
 - **exporter**: OS나 앱이 세는 숫자를 `/metrics` 주소에 텍스트로 내준다.
 - **Prometheus**: 주기마다 `/metrics`를 가져가 시계열 DB(TSDB)에 적고, 알림 규칙을 평가한다.
 - **Alertmanager**: Prometheus가 만든 알림을 묶어 Slack 같은 곳으로 보낸다.
-- **Thanos**: TSDB의 블록을 객체 저장소에 올려 여러 Prometheus를 오래 조회하게 한다.
+- **Thanos**: TSDB에 쌓인 데이터를 S3 같은 객체 저장소에 올려, 여러 Prometheus의 데이터를 오래 조회하게 한다.
 
 ```flow
-exporter /metrics → 스크레이프 → TSDB → PromQL → 알림 규칙 → Alertmanager → Slack
+exporter /metrics → 스크레이프 → TSDB → PromQL(조회 언어) → 알림 규칙 → Alertmanager → Slack
 ```
 
 Prometheus는 값을 받아 두지 않고 가지러 간다(pull). `scrape_interval`(기본 1분, 흔히 15초로 줄인다)마다 대상의 `/metrics`에 HTTP GET을 보내고, 돌아온 텍스트를 시각과 함께 적는다. 이 한 번의 수집을 스크레이프(scrape)라고 한다.
@@ -35,13 +35,13 @@ node_cpu_seconds_total{cpu="0",mode="idle"} 8231.52
 node_cpu_seconds_total{cpu="0",mode="user"} 912.07
 ```
 
-중괄호 안의 `cpu="0"` 같은 이름과 값 쌍을 라벨(label)이라고 한다. 지표 이름과 라벨 값이 모두 같은 줄이 시간에 따라 쌓인 것이 시계열(time series) 하나라서, 위 두 줄은 시계열 두 개다. 아래 그림처럼 대상마다 15초에 한 칸씩 쌓인다.
+중괄호 안의 `cpu="0"` 같은 이름과 값 쌍을 라벨(label)이라고 한다. 지표 이름과 라벨 값이 모두 같은 줄이 시간에 따라 쌓인 것을 시계열(time series) 하나라고 한다. 위 두 줄은 시계열 두 개다. 아래 그림처럼 대상마다 15초에 한 칸씩 쌓인다.
 
 <figure class="fig" data-figure="prometheus-scrape">
   <figcaption>15초마다 세 대상에서 값을 가져오는 스크레이프</figcaption>
 </figure>
 
-Prometheus가 아는 것은 이 점들뿐이다. 아래 절은 흐름을 따라 점이 놓치는 것을 메운다.
+Prometheus가 아는 것은 이 점들뿐이다.
 
 1. 수집 실패와 외부 프로브: 스크레이프가 성공해도 놓치는 장애를 잡는다.
 2. Counter와 rate: 점 사이에서 일어난 몰림을 남긴다.
