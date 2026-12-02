@@ -1,29 +1,44 @@
 ---
 title: Terraform과 IaC
-description: Terraform 코드 한 줄이 refresh와 plan, 의존성 그래프, apply, 잠금 걸린 원격 state를 거쳐 클라우드 자원이 되는 순서와, Terraform이 보지 못하는 서버 안쪽을 맡는 Packer와 Ansible.
+description: VM 하나를 코드로 만드는 장면에서 시작해, 자원 ID를 적어 두는 state, 코드와 실제를 견주는 plan, apply 순서를 정하는 의존성 그래프, Terraform이 보지 못하는 서버 안쪽을 맡는 Packer와 Ansible, 여러 사람이 같은 state를 쓸 때의 잠금까지 차례로 따라간다.
 date: 2026-11-06 12:00:00 +0900
 series: CI/CD와 IaC
 tags: [terraform, iac, packer, ansible]
 scripts: [figures/terraform-iac.js]
 ---
 
-## 전체 구조
+## 코드와 클라우드 자원
 
-Terraform은 클라우드 자원이 "있어야 할 모습"을 코드로 받아, 지금 있는 것과 견주고 차이만큼만 클라우드 API를 부른다. 코드 한 줄은 실행할 명령이 아니라 선언이다.
+클라우드 콘솔에서 VM 하나를 만들려면 이름, 크기, 지역을 골라 버튼을 누른다. Terraform은 같은 일을 코드로 한다. 클라우드 자원이 "있어야 할 모습"을 `.tf` 파일에 적으면, 지금 있는 것과 견주고 차이만큼만 클라우드 API를 부른다.
 
-- **코드(`.tf`)**: 있어야 할 모습. HCL이라는 설정 언어로 적는다.
-- **provider**: 클라우드 API를 감싼 플러그인. 자원을 읽고, 변경을 예측하고, 적용한다.
-- **state**: Terraform이 만든 자원의 목록과 마지막으로 읽은 속성. JSON 파일이다. 클라우드가 돌려준 ID가 여기에 적힌다.
-- **backend**: state 파일을 두는 원격 저장소(GCS, Azure Storage, S3). 동시 apply를 막는 잠금도 건다.
-- **Packer와 Ansible**: 흐름 밖에서 API로 보이지 않는 서버 안쪽(패키지, 설정 파일)을 맡는다.
-
-```flow
-코드 → Terraform → provider → 클라우드 → state → backend
+```hcl
+resource "google_compute_instance" "web" {
+  name         = "web"
+  machine_type = "e2-small"
+  zone         = "asia-northeast3-a"
+  # boot_disk, network_interface 생략
+}
 ```
 
-화살표는 코드가 클라우드에 닿고, 클라우드가 돌려준 ID를 Terraform이 state에 적어 저장하기까지의 길이다.
+`.tf` 파일은 HCL이라는 설정 언어로 쓴다. 코드 한 줄은 실행할 명령이 아니라 선언이라서, 같은 코드로 두 번 실행해도 VM은 하나다.
 
-`google_compute_instance.web`은 Terraform 안에서만 쓰는 주소이고, 클라우드는 자원을 만들 때 자기 ID를 붙인다. 아래 그림처럼 apply가 VM을 만들면 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다. 다음 실행은 그 ID로 실제 VM을 찾아간다.
+Terraform이 클라우드와 직접 말하지는 않는다. 클라우드 API를 감싼 플러그인인 **provider**가 자원을 읽고, 변경을 예측하고, 적용한다. 위 코드의 `google_compute_instance`는 google provider가 아는 자원 종류다.
+
+```flow
+코드 → Terraform(provider) → 클라우드
+```
+
+## state와 자원 ID
+
+두 번째 실행에서 Terraform은 web이 이미 있다는 것을 어떻게 알까? `google_compute_instance.web`은 Terraform 안에서만 쓰는 주소이고, 클라우드는 자원을 만들 때 자기 ID를 따로 붙인다. 둘을 잇는 기록이 따로 있어야 한다.
+
+**state**: Terraform이 만든 자원의 목록과 마지막으로 읽은 속성을 담은 JSON 파일.
+
+```flow
+코드 → Terraform(provider) → 클라우드 → state
+```
+
+아래 그림처럼 apply(코드대로 클라우드를 바꾸는 명령)가 VM을 만들면 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다. 다음 실행은 그 ID로 실제 VM을 찾아간다.
 
 <figure class="fig" data-figure="terraform-iac-state">
   <figcaption>apply 한 번으로 코드, state, 클라우드가 이어지는 순서</figcaption>
@@ -41,14 +56,9 @@ Terraform은 클라우드 자원이 "있어야 할 모습"을 코드로 받아, 
 
 state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만들려 한다. `sensitive = true`로 표시한 비밀 값도 state에는 평문으로 남으므로, state는 git이 아니라 접근을 제한한 원격 저장소에 둔다.
 
-1. plan과 자원 주소: 코드와 실제를 견주는 방식.
-2. 의존성 그래프: apply가 자원을 만들고 바꾸는 순서.
-3. 원격 state와 잠금: 여러 사람이 같은 state를 쓸 때.
-4. Terraform 밖의 층: 서버 안쪽을 맡는 Packer와 Ansible.
-
 ## plan과 자원 주소
 
-누가 콘솔에서 VM 크기를 바꿔 두었다면 다음 plan은 무엇을 낼까? `terraform plan`은 기본으로 세 단계를 거친다.
+누가 콘솔에서 VM 크기를 바꿔 두었다면 state의 기록과 실제가 어긋난다. 이렇게 실제 상태가 기록과 어긋나는 것을 드리프트(drift)라고 한다. apply 전에 변경을 미리 보는 `terraform plan`은 기본으로 세 단계를 거친다.
 
 1. refresh: state에 적힌 ID로 실제 자원을 읽어 state를 최신으로 맞춘다.
 2. 비교: 코드와 refresh한 state를 주소별로 견준다.
@@ -60,7 +70,7 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
   <figcaption>plan이 코드, state, 클라우드를 견주는 방식</figcaption>
 </figure>
 
-실제 상태가 기록과 어긋나는 것을 드리프트(drift)라고 한다. 콘솔에서 바꾼 값은 refresh로 state에 들어오고, 코드와 다르니 코드 쪽으로 되돌리는 plan이 나온다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다. plan 출력은 줄 앞의 기호로 읽는다.
+콘솔에서 바꾼 값은 refresh로 state에 들어오고, 코드와 다르니 코드 쪽으로 되돌리는 plan이 나온다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다. plan 출력은 줄 앞의 기호로 읽는다.
 
 ```text
   + create
@@ -75,13 +85,15 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
 - `count`: 순번으로 부른다. `user[0]`, `user[1]`, `user[2]`
 - `for_each`: map(키와 값을 짝지은 묶음)의 키로 부른다. `user["a"]`, `user["b"]`, `user["c"]`
 
-아래 그림은 가운데 b를 뺄 때 `count`와 `for_each`를 차례로 보여 준다. plan에 자원이 몇 개 걸리는지 비교한다.
+아래 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 견준다.
 
 <figure class="fig" data-figure="terraform-iac-foreach">
   <figcaption>목록에서 b를 뺄 때 count와 for_each의 plan</figcaption>
 </figure>
 
-count에서는 b가 빠지면 c가 1번으로 당겨져, 1번을 c로 바꾸고 2번을 지우는 plan이 나온다. for_each는 키로 짝지으니 `user["b"]` 하나만 지운다. 코드에서 뺀 것은 둘 다 하나인데, count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다. 이미 count로 만든 자원은 `moved` 블록으로 state 안의 주소만 옮기고, 실제 자원은 지우지 않는다.
+count에서는 b가 빠지면 c가 1번으로 당겨져, 1번을 c로 바꾸고 2번을 지우는 plan이 나온다. for_each는 키로 짝지으니 `user["b"]` 하나만 지운다. 코드에서 뺀 것은 둘 다 하나인데, count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다.
+
+이미 count로 만든 자원은 `moved` 블록으로 state 안의 주소만 옮기고, 실제 자원은 지우지 않는다.
 
 ```hcl
 moved {
@@ -122,27 +134,9 @@ lifecycle {
   <figcaption>VM 교체의 두 순서 (시간은 대략값)</figcaption>
 </figure>
 
-기본 순서는 새 VM이 뜰 때까지 서비스가 끊기고, create_before_destroy는 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로, 이름에 접미사를 붙인 뒤에 켠다. VM이나 DB 줄에 `-/+`가 보이면 디스크와 IP가 바뀔 수 있으니 apply 전에 멈춘다.
+기본 순서는 새 VM이 뜰 때까지 서비스가 끊기고, create_before_destroy는 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로, 이름에 접미사를 붙인 뒤에 켠다.
 
-## 원격 state와 잠금
-
-apply는 state를 읽고, 클라우드를 바꾸고, 새 state를 쓴다. 팀이 원격 backend에 state를 두면, 둘이 같은 state를 읽어 놓고 각자 써서 나중에 쓴 쪽이 앞의 결과를 덮는 일이 생긴다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 그림은 잠금이 없을 때와 있을 때를 차례로 보여 준다. 맨 아래 state 줄에 무엇이 남는지 비교한다.
-
-<figure class="fig" data-figure="terraform-iac-lock">
-  <figcaption>두 사람이 같은 state에 동시에 apply할 때 (시간은 대략값)</figcaption>
-</figure>
-
-잠금이 없으면 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다. 잠금이 있으면 B의 apply가 25초 늦어지는 대신 두 VM이 모두 state에 남는다.
-
-Terraform은 state를 쓰는 명령마다 자동으로 잠금을 건다. `-lock-timeout` 기본값이 `0s`라 잠금을 얻지 못하면 기다리지 않고 바로 실패하고, 그림처럼 기다리게 하려면 `-lock-timeout=5m`을 준다.
-
-잠금은 저장소가 제공하는 "없을 때만 만들기"로 구현한다. 두 사람이 동시에 시도해도 저장소가 한쪽만 성공시킨다.
-
-- gcs: state 옆에 `.tflock` 객체를 "존재하지 않을 때만" 조건으로 쓴다.
-- azurerm: state를 담은 blob에 기한 없는 임대(lease)를 건다. 임대 ID 없이는 그 blob을 쓸 수 없다.
-- s3: `use_lockfile = true`면 `.tflock` 객체를 `If-None-Match: *` 조건으로 쓴다. 기본값은 false다.
-
-잠금은 동시에 쓰는 것만 막는다. 잘못 고친 state를 쓰거나 지우는 사고는 막지 못해서, 버킷의 객체 버전 관리를 함께 켠다.
+VM이나 DB 줄에 `-/+`가 보이면 디스크와 IP가 바뀔 수 있으니 apply 전에 멈춘다.
 
 ## Terraform 밖의 층
 
@@ -175,7 +169,35 @@ Packer는 임시 VM을 띄워 그 안에서 스크립트를 실행한 뒤 디스
   <figcaption>같은 플레이북을 두 번 실행한 결과</figcaption>
 </figure>
 
-Ansible은 state 같은 기록 없이 매번 서버를 직접 확인한다. 그래서 플레이북에서 작업을 지워도 서버에 깔린 것은 남고, 지우려면 `state: absent`로 없어야 할 상태를 적는다. Terraform의 plan에 해당하는 것은 `--check` 모드다. 서버를 바꾸지 않고 바뀔 작업만 보고하지만, 모의 실행이라 앞 작업의 결과에 기대는 작업은 제대로 예측하지 못한다.
+Ansible은 state 같은 기록 없이 매번 서버를 직접 확인한다. 그래서 플레이북에서 작업을 지워도 서버에 깔린 것은 남고, 지우려면 `state: absent`로 없어야 할 상태를 적는다.
+
+Terraform의 plan에 해당하는 것은 `--check` 모드다. 서버를 바꾸지 않고 바뀔 작업만 보고하지만, 모의 실행이라 앞 작업의 결과에 기대는 작업은 제대로 예측하지 못한다.
+
+## 원격 state와 잠금
+
+팀이 함께 쓰면 state는 한 사람의 노트북이 아니라 원격 저장소에 있어야 한다. state 파일을 두는 이 원격 저장소를 **backend**라고 하고, GCS, Azure Storage, S3를 쓴다.
+
+```flow
+코드 → Terraform(provider) → 클라우드 → state → backend
+```
+
+apply는 state를 읽고, 클라우드를 바꾸고, 새 state를 쓴다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 그림은 잠금이 없을 때와 있을 때 맨 아래 state 줄에 무엇이 남는지 견준다.
+
+<figure class="fig" data-figure="terraform-iac-lock">
+  <figcaption>두 사람이 같은 state에 동시에 apply할 때 (시간은 대략값)</figcaption>
+</figure>
+
+잠금이 없으면 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다. 잠금이 있으면 B의 apply가 25초 늦어지는 대신 두 VM이 모두 state에 남는다.
+
+Terraform은 state를 쓰는 명령마다 자동으로 잠금을 건다. `-lock-timeout` 기본값이 `0s`라 잠금을 얻지 못하면 기다리지 않고 바로 실패하고, 그림처럼 기다리게 하려면 `-lock-timeout=5m`을 준다.
+
+잠금은 저장소가 제공하는 "없을 때만 만들기"로 구현한다. 두 사람이 동시에 시도해도 저장소가 한쪽만 성공시킨다.
+
+- gcs: state 옆에 `.tflock` 객체를 "존재하지 않을 때만" 조건으로 쓴다.
+- azurerm: state를 담은 blob에 기한 없는 임대(lease)를 건다. 임대 ID 없이는 그 blob을 쓸 수 없다.
+- s3: `use_lockfile = true`면 `.tflock` 객체를 `If-None-Match: *` 조건으로 쓴다. 기본값은 false다.
+
+잠금은 동시에 쓰는 것만 막는다. 잘못 고친 state를 쓰거나 지우는 사고는 막지 못해서, 버킷의 객체 버전 관리를 함께 켠다.
 
 ## 참고
 

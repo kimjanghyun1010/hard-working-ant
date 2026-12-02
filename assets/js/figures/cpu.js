@@ -475,4 +475,59 @@
       },
     });
   });
+  // One core without and with SMT: A and B each compute, then wait on memory. Ratios are illustrative.
+  document.querySelectorAll('[data-figure="cpu-ht"]').forEach((root) => {
+    const SEC = 7, HOLD = 2.2, SPAN = 100, TONE = { A: U.blue, B: U.purple };
+    const HALVES = [
+      { title: '하이퍼스레딩 없음', sub: '코어 1개 = 논리 CPU 1개', slots: [['논리 CPU 0', 'A', 60, 'B']],
+        run: { A: [[0, 15], [30, 45]], B: [[64, 79], [94, 100]] },
+        mem: { A: [[15, 30], [45, 60]], B: [[79, 94]] }, queue: { A: [[60, 100]], B: [[0, 64]] }, sw: [60, 64], busy: '약 50%' },
+      { title: '하이퍼스레딩', sub: '코어 1개 = 논리 CPU 2개', slots: [['논리 CPU 0', 'A'], ['논리 CPU 1', 'B']],
+        run: { A: [[0, 15], [30, 45], [60, 75], [90, 100]], B: [[20, 32], [50, 58], [78, 90]] },
+        mem: { A: [[15, 30], [45, 60], [75, 90]], B: [[0, 20], [32, 50], [58, 78], [90, 100]] }, queue: {}, busy: '약 85%' },
+    ];
+    const union = (h) => { const all = [...h.run.A, ...h.run.B, ...(h.sw ? [h.sw] : [])].sort((a, b) => a[0] - b[0]), out = [];
+      all.forEach(([a, b]) => { const l = out[out.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], b); else out.push([a, b]); }); return out; };
+    const gaps = (u) => { const g = []; let x = 0; u.forEach(([a, b]) => { if (a > x) g.push([x, a]); x = b; }); if (x < SPAN) g.push([x, SPAN]); return g; };
+    const half = (ctx, h, ox, oy, hw, t, k) => {
+      C.text(ctx, h.title, ox, oy + 12, { size: 12, weight: 700, color: U.strong });
+      C.text(ctx, h.sub, ox, oy + 28, { size: 10 });
+      const sy = oy + 40, gap = 6, sw = (hw - gap * (h.slots.length - 1)) / h.slots.length;
+      h.slots.forEach(([name, first, at, next], i) => {
+        const x = ox + i * (sw + gap), who = at !== undefined && t >= at ? next : first;
+        C.box(ctx, x, sy, sw, 34, { fill: U.plot });
+        C.text(ctx, name, x + 8, sy + 17, { size: 10, weight: 600, color: U.text, base: 'middle' });
+        C.text(ctx, `스레드 ${who}`, x + sw - 10, sy + 17, { size: 11, weight: 700, color: TONE[who], align: 'right', base: 'middle' });
+      });
+      const lx = ox + 46, rx = ox + hw, X = (v) => lx + (v / SPAN) * (rx - lx), L = { A: sy + 58, B: sy + 84, core: sy + 116 };
+      const clip = ([a, b]) => [a, Math.min(b, t)];
+      ['A', 'B'].forEach((id) => {
+        C.text(ctx, `스레드 ${id}`, ox, L[id], { size: 10, weight: 600, color: U.text, base: 'middle' });
+        (h.mem[id] || []).forEach((r) => { const [a, b] = clip(r); if (b > a) C.dashed(ctx, X(a), L[id], X(b), L[id], '#adb5bd'); });
+        (h.queue[id] || []).forEach((r) => { const [a, b] = clip(r); if (b > a) { ctx.fillStyle = '#ffe8cc'; ctx.fillRect(X(a), L[id] - 3, X(b) - X(a), 6); } });
+        h.run[id].forEach((r) => { const [a, b] = clip(r); if (b > a) { ctx.fillStyle = TONE[id]; ctx.beginPath(); ctx.roundRect(X(a), L[id] - 8, X(b) - X(a), 16, 3); ctx.fill(); } });
+      });
+      C.text(ctx, '코어', ox, L.core, { size: 10, weight: 700, color: U.strong, base: 'middle' });
+      C.box(ctx, lx, L.core - 10, rx - lx, 20, { r: 4 });
+      ['A', 'B'].forEach((id) => h.run[id].forEach((r) => { const [a, b] = clip(r); if (b > a) { ctx.fillStyle = TONE[id]; ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); } }));
+      if (h.sw) { const [a, b] = clip(h.sw); if (b > a) { ctx.fillStyle = U.red; ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); } }
+      gaps(union(h)).forEach((r) => { const [a, b] = clip(r); if (b > a) { ctx.fillStyle = C.hatch(ctx, '#ced4da'); ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); } });
+      if (t > 0 && t < SPAN) C.dashed(ctx, X(t), sy + 46, X(t), L.core + 10, U.now);
+      if (h.sw && t >= h.sw[0]) C.text(ctx, '전환', X(h.sw[0]) + 2, L.core + 22, { size: 9, weight: 600, color: U.red });
+      C.stamp(ctx, ox + hw / 2, L.core + 44, `코어가 계산한 시간 ${h.busy}`, h.sw ? 'warn' : 'ok', k);
+    };
+    // shortcut: side-by-side or stacked is fixed at load; resizing across 560px keeps the first layout.
+    const side = root.clientWidth >= 560;
+    hwa.scene(root, {
+      height: side ? 230 : 470,
+      still: SEC + 0.6,
+      frame: (ctx, w, h, time, say) => {
+        const { t: run } = hwa.loop(time, SEC, HOLD), t = (run / SEC) * SPAN, k = (time % (SEC + HOLD) - SEC) / 0.4;
+        const hw = side ? (w - 32) / 2 : w;
+        HALVES.forEach((hf, i) => half(ctx, hf, side ? i * (hw + 32) : 0, side ? 0 : i * 235, hw, t, k));
+        if (side) C.line(ctx, [[hw + 16, 0], [hw + 16, 220]], U.grid, 1);
+        say('하이퍼스레딩이 없으면 스레드 A가 메모리를 기다리는 동안 코어가 논다. 하이퍼스레딩이면 그 틈에 스레드 B가 계산한다.');
+      },
+    });
+  });
 })();
