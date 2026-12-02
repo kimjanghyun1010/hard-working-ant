@@ -1,0 +1,499 @@
+// Volume post: storage stack, Kubernetes hostPath, CSI steps, zonal disks, Longhorn, HDD vs SSD reads, SATA vs NVMe queues, DAS/iSCSI/VM volume paths, RAID layouts, rebuild time, LVM linear vs striped.
+(() => {
+  const U = hwa.ui, C = hwa.cv, TAU = Math.PI * 2;
+  const ease = (t, a, b) => hwa.smooth((t - a) / (b - a));
+  const lin = (t, a, b) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+  const mix = (p, q, k) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+  const tw = (ctx, s, size, weight = 400) => { ctx.font = U.font(size, weight); return ctx.measureText(s).width; };
+  const BLUE = ['#dbeafe', '#1d4ed8', '#93c5fd'], ORANGE = ['#fef3c7', '#b45309', '#fcd34d'];
+  const RED = ['#fee2e2', '#dc2626', '#fca5a5'], PURPLE = ['#ede9fe', '#6d28d9', '#c4b5fd'];
+  const WHITE = ['#fff', U.text, U.grid], LINE = '#cbd5e1';
+  const each = (id, fn) => document.querySelectorAll(`[data-figure="volume-${id}"]`).forEach(fn);
+  const num = (n) => Math.round(n).toLocaleString('en-US');
+  // Chip centred at (x, y). col = [bg, fg, line].
+  const tag = (ctx, s, x, y, col, { w, a = 1, size = 10, h = 18 } = {}) => {
+    if (a <= 0) return 0;
+    const cw = w || tw(ctx, s, size, 600) + 14;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, a);
+    ctx.beginPath();
+    ctx.roundRect(x - cw / 2 + 0.5, y - h / 2 + 0.5, cw - 1, h - 1, 5);
+    ctx.fillStyle = col[0];
+    ctx.fill();
+    ctx.strokeStyle = col[2];
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    C.text(ctx, s, x, y + 0.5, { size, weight: 600, color: col[1], align: 'center', base: 'middle' });
+    ctx.restore();
+    return cw;
+  };
+  const dot = (ctx, [x, y], color = U.blue, r = 3) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = color; ctx.fill(); };
+  const at = (pts, k) => C.pathAt(pts, k).pop();
+  // Dots flowing along pts, n of them spaced evenly.
+  const stream = (ctx, pts, time, { n = 3, speed = 0.8, color = U.blue, r = 2.6, off = 0 } = {}) => {
+    for (let j = 0; j < n; j++) dot(ctx, at(pts, (time * speed + j / n + off) % 1), color, r);
+  };
+  const lit2 = (ctx, b, color = U.accent) => { ctx.beginPath(); ctx.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1; };
+  // Box with a name and a second line; col = [bg, fg, line].
+  const unit = (ctx, b, name, sub, { col = WHITE, lit, size = 11, subSize = 10, subColor = U.muted } = {}) => {
+    C.box(ctx, b.x, b.y, b.w, b.h, { fill: col[0], stroke: col[2], r: 7 });
+    if (lit) lit2(ctx, b);
+    const cy = b.y + b.h / 2;
+    C.text(ctx, name, b.x + b.w / 2, sub ? cy - 7 : cy, { size, weight: 600, color: col[1], align: 'center', base: 'middle' });
+    if (sub) C.text(ctx, sub, b.x + b.w / 2, cy + 8, { size: subSize, color: subColor, align: 'center', base: 'middle' });
+  };
+  // Only the broken part is painted: red face and hatch under a dashed red border.
+  const hatchBox = (ctx, b, r = 7) => {
+    ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, r);
+    ctx.fillStyle = RED[0]; ctx.fill(); ctx.fillStyle = C.hatch(ctx, '#fecaca'); ctx.fill();
+    C.box(ctx, b.x, b.y, b.w, b.h, { fill: 'transparent', stroke: RED[1], dash: [3, 3], r });
+  };
+  // Horizontal gauge: fill k of the bar, colour turns orange at the cap.
+  const gauge = (ctx, x, y, w, k, full) => {
+    ctx.fillStyle = U.cell; ctx.fillRect(x, y, w, 8);
+    ctx.fillStyle = full ? ORANGE[2] : BLUE[2]; ctx.fillRect(x, y, w * Math.min(1, k), 8);
+  };
+
+  // Layers a 4KB write crosses, from the app down to a disk sector.
+  each('stack', (root) => {
+    const ROWS = [
+      ['앱', 'access.log에 이어 쓰기', 'write() 4KB'],
+      ['파일시스템', 'ext4, XFS', '파일 위치 → 블록 81920'],
+      ['LVM', '논리 볼륨', 'LV 블록 → 디스크 블록'],
+      ['RAID', 'md, RAID 카드', '디스크 3과 짝 4에 복사'],
+      ['연결 방식', 'DAS, SAN, iSCSI', 'SCSI 쓰기 명령'],
+      ['디스크', 'HDD, SSD', '섹터에 기록'],
+    ];
+    const BANDS = [['사용자', 0, 0], ['커널', 1, 3], ['장치', 4, 5]];
+    const band = (i) => (i === 0 ? 0 : i <= 3 ? 1 : 2);
+    const N = ROWS.length, STEP = 1.2, HOLD = 2.4;
+    hwa.scene(root, {
+      height: 286, still: N * STEP + 1,
+      frame: (ctx, w, h, time, say) => {
+        const s = hwa.steps(time, N, STEP, HOLD), small = w < 480;
+        const gut = small ? 44 : 60, top = 34, rh = 32, rg = 6;
+        const ry = (i) => top + i * (rh + rg) + band(i) * 10, mid = (i) => ry(i) + rh / 2;
+        const lane = gut + (small ? 92 : 250);
+        C.pill(ctx, 0, 0, '쓰기 하나가 지나는 층');
+        BANDS.forEach(([name, a, b]) => {
+          const y0 = ry(a) - 5, y1 = ry(b) + rh + 5;
+          C.box(ctx, 0, y0, w, y1 - y0, { fill: U.plot, r: 9 });
+          C.text(ctx, name, gut / 2, (y0 + y1) / 2, { size: small ? 9 : 10, weight: 600, align: 'center', base: 'middle' });
+        });
+        ROWS.forEach(([name, sub, out], i) => {
+          const x = gut, bw = w - gut - 5;
+          C.box(ctx, x, ry(i), bw, rh, { on: !s.done && s.active === i, r: 7 });
+          C.text(ctx, name, x + 10, mid(i), { size: 11, weight: 600, color: U.text, base: 'middle' });
+          if (!small) C.text(ctx, sub, x + 92, mid(i), { size: 10, base: 'middle' });
+          C.chip(ctx, out, x + bw - 8, mid(i), 'info', s.k(i));
+        });
+        C.dashed(ctx, lane, mid(0), lane, mid(N - 1), LINE);
+        const cur = s.done ? N - 1 : s.active, kk = s.done ? 1 : s.k(cur);
+        const y = cur === 0 ? mid(0) : mid(cur - 1) + (mid(cur) - mid(cur - 1)) * kk;
+        tag(ctx, '4KB', lane, y, BLUE, { size: 10 });
+        say('앱이 쓴 4KB가 파일시스템, LVM, RAID, 연결 방식을 지나 디스크의 섹터에 기록된다.');
+      },
+    });
+  });
+
+  // Eight scattered 4KB reads on a 7200rpm HDD and on an SSD with four NAND chips.
+  each('media', (root) => {
+    const T = 5.5, N = 8, REV = 60000 / 7200;
+    const SEEK = [6, 9, 4, 10, 7, 8, 5, 9], ROT = [3, 6, 1, 5, 4, 2, 7, 3];
+    const TRACK = [0.85, 0.45, 0.7, 0.35, 0.95, 0.55, 0.75, 0.4];
+    const HDD = [];
+    let acc = 0;
+    SEEK.forEach((sk, i) => { HDD.push({ a: acc, seekEnd: acc + sk, end: acc + sk + ROT[i] }); acc += sk + ROT[i]; });
+    const SSD = [...Array(N)].map((_, i) => ({ a: Math.floor(i / 4) * 0.1, end: Math.floor(i / 4) * 0.1 + 0.1, ch: i % 4 }));
+    const TOTAL = [acc, 0.2];
+    const notes = [
+      'HDD 7200rpm: 요청마다 헤드가 트랙을 찾아가고(탐색) 칸이 돌아오길 기다려(회전 대기), 8개에 89ms가 걸린다.',
+      'SSD: 컨트롤러가 칩 4개에 나눠 읽어 같은 8개가 0.2ms에 끝난다. 시간은 HDD보다 약 450배 늘려 그렸다.',
+    ];
+    hwa.scene(root, {
+      height: 280, still: T + 0.5, notes, demo: { modes: ['HDD 7200rpm', 'SSD'], sec: T + 1, hold: 2.5 },
+      frame: (ctx, w, h, time, say, ui) => {
+        const m = ui.mode, r = time - ui.runAt, small = w < 480;
+        const ms = Math.min(r / T, 1) * TOTAL[m], reqs = m ? SSD : HDD;
+        const state = (q) => (ms >= q.end ? 2 : ms >= q.a ? 1 : 0);
+        const done = reqs.filter((q) => state(q) === 2).length;
+        C.pill(ctx, 0, 0, m ? 'SSD' : 'HDD 7200rpm');
+        C.text(ctx, `${m ? ms.toFixed(2) : Math.round(ms)}ms`, w, 11, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' });
+        C.text(ctx, `끝난 읽기 ${done}/8`, w, 27, { size: 10, align: 'right', base: 'middle' });
+        // Request queue on the left.
+        const qw = small ? 58 : 92, gap = small ? 18 : 40;
+        C.text(ctx, '읽기 요청', qw / 2, 46, { size: 10, weight: 600, align: 'center', base: 'middle' });
+        reqs.forEach((q, i) => {
+          const st = state(q), y = 66 + i * 22, label = small ? `#${i + 1}` : `4KB #${i + 1}`;
+          tag(ctx, label, qw / 2, y, st === 2 ? BLUE : st === 1 ? ['#fff', BLUE[1], U.accent] : WHITE, { w: qw - 10, size: 10 });
+        });
+        const dx = qw + gap, dw = w - dx, cy = 140;
+        C.line(ctx, [[qw, cy], [dx, cy]], LINE, 1);
+        if (m === 0) {
+          // Platter with tracks; the head swings to the track, then the sector spins under it.
+          const R = Math.min(small ? 78 : 96, dw / 2 - 26), cx = dx + (dw - 30) / 2, a0 = -0.35;
+          const theta = (ms / REV) * TAU, act = HDD.findIndex((q) => state(q) === 1);
+          ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fillStyle = U.plot; ctx.fill(); ctx.strokeStyle = U.grid; ctx.stroke();
+          for (let k = 0.35; k <= 0.96; k += 0.1) { ctx.beginPath(); ctx.arc(cx, cy, R * k, 0, TAU); ctx.strokeStyle = '#e9ecef'; ctx.stroke(); }
+          C.line(ctx, [[cx, cy], [cx + R * Math.cos(theta), cy + R * Math.sin(theta)]], '#dee2e6', 1);
+          dot(ctx, [cx, cy], U.now, 4);
+          HDD.forEach((q, i) => {
+            const st = state(q);
+            if (st === 0) return;
+            const ang = a0 - TAU * (q.end - ms) / REV;
+            dot(ctx, [cx + R * TRACK[i] * Math.cos(ang), cy + R * TRACK[i] * Math.sin(ang)], st === 2 ? BLUE[2] : ORANGE[1], st === 2 ? 2.6 : 4);
+          });
+          let rho = 0.6;
+          if (act >= 0) {
+            const q = HDD[act], prev = act ? TRACK[act - 1] : 0.6;
+            rho = prev + (TRACK[act] - prev) * ease(ms, q.a, q.seekEnd);
+          } else if (done === N) rho = TRACK[N - 1];
+          const head = [cx + R * rho * Math.cos(a0), cy + R * rho * Math.sin(a0)], pivot = [cx + R + 16, cy + R * 0.6];
+          C.line(ctx, [pivot, head], '#868e96', 3);
+          dot(ctx, pivot, '#868e96', 5);
+          dot(ctx, head, U.strong, 3.5);
+          if (act >= 0) {
+            const q = HDD[act], seeking = ms < q.seekEnd;
+            tag(ctx, seeking ? `탐색 ${SEEK[act]}ms` : `회전 대기 ${ROT[act]}ms`, cx, cy + R + 16, seeking ? BLUE : ORANGE, { size: 10 });
+          }
+        } else {
+          // Controller fans requests out to four NAND chips at once.
+          const B = { x: dx, y: 52, w: dw, h: 176 }, cw = small ? 62 : 84;
+          C.group(ctx, B.x, B.y, B.w, B.h, 'SSD');
+          const CT = { x: B.x + 10, y: cy - 24, w: cw, h: 48 };
+          unit(ctx, CT, '컨트롤러', null, { size: small ? 10 : 11 });
+          const gx = CT.x + cw + (small ? 24 : 60), chw = Math.min(140, B.x + B.w - 10 - gx), chh = 30;
+          const chip = (c) => ({ x: gx, y: 74 + c * (chh + 10), w: chw, h: chh });
+          for (let c = 0; c < 4; c++) {
+            const b = chip(c), busy = SSD.some((q) => q.ch === c && state(q) === 1);
+            C.line(ctx, [[CT.x + cw, cy], [b.x, b.y + chh / 2]], LINE, 1);
+            unit(ctx, b, small ? 'NAND' : `NAND ${c + 1}`, null, { lit: busy, size: 10 });
+          }
+          SSD.forEach((q) => {
+            if (state(q) !== 1) return;
+            const b = chip(q.ch), p = (ms - q.a) / 0.1, path = [[CT.x + cw, cy], [b.x, b.y + chh / 2]];
+            dot(ctx, at(path, p < 0.5 ? p * 2 : 2 - p * 2), U.blue, 3);
+          });
+        }
+        if (r >= T) C.stamp(ctx, w / 2, h - 16, m ? '8개에 0.2ms' : '8개에 89ms', m ? 'info' : 'warn', (r - T) / 0.4);
+        say(notes[m]);
+      },
+    });
+  });
+
+  // The same two files on four disks as JBOD, RAID 0 and RAID 10, then disk 2 fails.
+  each('raid', (root) => {
+    const T = 5.6, FAIL = 3.4, NB = 8;
+    const MODES = ['JBOD', 'RAID 0', 'RAID 10'];
+    const notes = [
+      'JBOD: 파일 A는 디스크 1, 파일 B는 디스크 2에 통째로 있다. 디스크 2가 죽으면 파일 B만 잃는다.',
+      'RAID 0: 두 파일을 네 장에 번갈아 썼다. 디스크 2가 죽으면 두 파일 모두 구멍이 나 볼륨 전체를 잃는다.',
+      'RAID 10: 디스크 1과 2, 3과 4가 같은 내용을 가진 짝이다. 디스크 2가 죽어도 짝인 디스크 1에서 그대로 읽는다.',
+    ];
+    const CAP = ['64TB, 볼륨 4개', '64TB, 볼륨 1개', '32TB, 볼륨 1개'];
+    // Block k (A1..A4, B1..B4) -> list of [disk, slot].
+    const place = (m, k) => {
+      if (m === 0) return [[Math.floor(k / 4), k % 4]];
+      if (m === 1) return [[k % 4, Math.floor(k / 4)]];
+      const p = k % 2, s = Math.floor(k / 2);
+      return [[2 * p, s], [2 * p + 1, s]];
+    };
+    const LOST = [[false, true], [true, true], [false, false]];
+    hwa.scene(root, {
+      height: 300, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.4, hold: 2.5 },
+      frame: (ctx, w, h, time, say, ui) => {
+        const m = ui.mode, r = time - ui.runAt, small = w < 480, failed = r >= FAIL;
+        C.pill(ctx, 0, 0, MODES[m]);
+        C.text(ctx, `쓸 수 있는 용량 ${CAP[m]}`, w, 11, { size: small ? 9 : 10, weight: 700, color: U.text, align: 'right', base: 'middle' });
+        const fw = small ? 70 : 104, gap = small ? 16 : 34, dx0 = fw + gap, g = small ? 6 : 12, dwid = (w - dx0 - 3 * g) / 4;
+        const dtop = 92, sh = 22, sg = 5, dh = 26 + 4 * (sh + sg);
+        const disk = (d) => ({ x: dx0 + d * (dwid + g), y: dtop, w: dwid, h: dh });
+        const slot = (d, s) => ({ x: disk(d).x + 5, y: dtop + 24 + s * (sh + sg), w: dwid - 10, h: sh });
+        // Files on the left, each a 2 by 2 grid of blocks.
+        const file = (f) => ({ x: 0, y: 70 + f * 92, w: fw, h: 80 });
+        const blockIn = (k) => {
+          const F = file(Math.floor(k / 4)), j = k % 4, bw = (fw - 24) / 2;
+          return { x: F.x + 8 + (j % 2) * (bw + 8), y: F.y + 26 + Math.floor(j / 2) * 24, w: bw, h: 20 };
+        };
+        [0, 1].forEach((f) => {
+          const F = file(f), lost = failed && r >= FAIL + 0.6 && LOST[m][f];
+          if (lost) hatchBox(ctx, F); else C.box(ctx, F.x, F.y, F.w, F.h, { fill: U.plot, r: 7 });
+          C.text(ctx, `파일 ${'AB'[f]}`, F.x + 8, F.y + 13, { size: 10, weight: 700, color: lost ? RED[1] : U.text, base: 'middle' });
+          if (lost && !small) C.text(ctx, '잃음', F.x + F.w - 8, F.y + 13, { size: 10, weight: 700, color: RED[1], align: 'right', base: 'middle' });
+        });
+        const name = (k) => `${'AB'[Math.floor(k / 4)]}${(k % 4) + 1}`;
+        for (let k = 0; k < NB; k++) { const b = blockIn(k); tag(ctx, name(k), b.x + b.w / 2, b.y + b.h / 2, k < 4 ? BLUE : PURPLE, { w: b.w, size: 9, h: b.h }); }
+        // Brackets that show how the OS sees the disks.
+        const bracket = (x0, x1, y, s) => {
+          C.line(ctx, [[x0, y + 6], [x0, y], [x1, y], [x1, y + 6]], U.now, 1);
+          C.text(ctx, s, (x0 + x1) / 2, y - 8, { size: small ? 9 : 10, weight: 600, align: 'center', base: 'middle' });
+        };
+        if (m === 0) for (let d = 0; d < 4; d++) C.text(ctx, small ? `sd${'abcd'[d]}` : `/dev/sd${'abcd'[d]}`, disk(d).x + dwid / 2, 76, { size: small ? 9 : 10, weight: 600, align: 'center', base: 'middle' });
+        else if (m === 1) bracket(disk(0).x, disk(3).x + dwid, 78, '/dev/md0 (RAID 0)');
+        else {
+          bracket(disk(0).x, disk(3).x + dwid, 50, '/dev/md0 (RAID 10)');
+          bracket(disk(0).x, disk(1).x + dwid, 80, '미러');
+          bracket(disk(2).x, disk(3).x + dwid, 80, '미러');
+        }
+        for (let d = 0; d < 4; d++) {
+          const D = disk(d), dead = failed && d === 1;
+          if (dead) hatchBox(ctx, D); else C.box(ctx, D.x, D.y, D.w, D.h, { r: 7 });
+          C.text(ctx, dead ? '고장' : `디스크 ${d + 1}`, D.x + dwid / 2, D.y + 12, { size: small ? 9 : 10, weight: 600, color: dead ? RED[1] : U.text, align: 'center', base: 'middle' });
+          for (let s = 0; s < 4; s++) { const b = slot(d, s); if (!dead) C.box(ctx, b.x, b.y, b.w, b.h, { fill: '#fff', stroke: '#e9ecef', dash: [2, 2], r: 3 }); }
+        }
+        // Blocks fly from the file to every disk slot that holds them.
+        for (let k = 0; k < NB; k++) {
+          const t0 = 0.3 + k * 0.28, p = ease(r, t0, t0 + 0.6), src = blockIn(k);
+          if (p <= 0) continue;
+          place(m, k).forEach(([d, s]) => {
+            if (failed && d === 1) return;
+            const b = slot(d, s), [x, y] = mix([src.x + src.w / 2, src.y + src.h / 2], [b.x + b.w / 2, b.y + b.h / 2], p);
+            tag(ctx, name(k), x, y, k < 4 ? BLUE : PURPLE, { w: b.w, size: 9, h: b.h });
+          });
+        }
+        if (failed) C.event(ctx, disk(1).x + dwid / 2, dtop - 4, dtop, '', RED[1]);
+        const verdict = [['파일 B만 잃음', 'warn'], ['볼륨 전체를 잃음', 'bad'], ['짝에서 그대로 읽음', 'info']][m];
+        C.stamp(ctx, w / 2, h - 18, verdict[0], verdict[1], (r - FAIL - 0.8) / 0.4);
+        say(notes[m]);
+      },
+    });
+  });
+
+  // Two VM volumes capped at 3,000 IOPS joined by LVM; 5,000 writes per second land as linear or striped.
+  each('lvm', (root) => {
+    const T = 5.5, CAPV = 3000, LOAD = 5000;
+    const MODES = ['linear', 'striped'];
+    const notes = [
+      'linear: LV 앞쪽 절반이 vdb라, 끝자리에 이어 쓰는 로그가 전부 vdb로 간다. 상한 3,000에서 막히고 2,000이 대기한다.',
+      'striped: LV의 칸이 vdb와 vdc에 번갈아 놓여, 쓰기가 반씩 나뉜다. 두 볼륨이 2,500씩 받아 5,000을 다 처리한다.',
+    ];
+    hwa.scene(root, {
+      height: 300, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.5, hold: 2.5 },
+      frame: (ctx, w, h, time, say, ui) => {
+        const m = ui.mode, r = time - ui.runAt, small = w < 480;
+        const load = Math.round(LOAD * lin(r, 0.4, 2.6));
+        const pv = m ? [load / 2, load / 2] : [Math.min(CAPV, load), 0], wait = load - pv[0] - pv[1];
+        C.pill(ctx, 0, 0, `LV data/log (${MODES[m]})`);
+        C.text(ctx, `처리 ${num(pv[0] + pv[1])} IOPS`, w, 11, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' });
+        if (wait > 0) C.text(ctx, `대기 ${num(wait)}`, w, 27, { size: 10, weight: 700, color: ORANGE[1], align: 'right', base: 'middle' });
+        const aw = small ? 48 : 70, pw = small ? 96 : 150, gap = small ? 12 : 30;
+        const lx = aw + gap, lw = w - aw - pw - 2 * gap, px = w - pw;
+        const A = { x: 0, y: 112, w: aw, h: 50 };
+        unit(ctx, A, '앱', small ? '로그' : '로그 쓰기', { size: 11 });
+        // LV: 16 extents in two rows; colour says which PV holds each one.
+        const LVB = { x: lx, y: 48, w: lw, h: 178 };
+        C.group(ctx, LVB.x, LVB.y, LVB.w, LVB.h, small ? 'LV 2TB' : 'LV 2TB (칸 16개로 줄임)');
+        const cols = 4, cg = 4, cw = (lw - 20 - (cols - 1) * cg) / cols, ch = 22;
+        const cell = (k) => ({ x: lx + 10 + (k % cols) * (cw + cg), y: 74 + Math.floor(k / cols) * (ch + 15), w: cw, h: ch });
+        const owner = (k) => (m ? k % 2 : k < 8 ? 0 : 1);
+        const USED = 6;
+        for (let k = 0; k < 16; k++) {
+          const b = cell(k), o = owner(k), col = o ? PURPLE : BLUE;
+          C.box(ctx, b.x, b.y, b.w, b.h, { fill: k < USED ? col[0] : '#fff', stroke: col[2], r: 4 });
+          C.text(ctx, o ? 'vdc' : 'vdb', b.x + b.w / 2, b.y + b.h / 2, { size: 9, color: o ? PURPLE[1] : BLUE[1], align: 'center', base: 'middle' });
+        }
+        // Writes land at the end of the log: extents 4 and 5.
+        const tip = [cell(4), cell(5)];
+        lit2(ctx, { x: tip[0].x - 2, y: tip[0].y - 2, w: tip[1].x + tip[1].w - tip[0].x + 4, h: ch + 4 });
+        C.text(ctx, '지금 쓰는 자리', tip[0].x, tip[0].y + ch + 9, { size: 9, color: U.accent, base: 'middle' });
+        const ay = A.y + A.h / 2;
+        C.line(ctx, [[aw, ay], [lx, ay]], LINE, 1);
+        if (load) stream(ctx, [[aw, ay], [lx, ay]], time, { n: 3, speed: 1 });
+        // Two PVs, each with an IOPS gauge against its cap.
+        const P = [{ x: px, y: 48, w: pw, h: 76 }, { x: px, y: 150, w: pw, h: 76 }];
+        P.forEach((b, j) => {
+          const full = pv[j] >= CAPV;
+          C.box(ctx, b.x, b.y, b.w, b.h, { r: 7 });
+          C.text(ctx, j ? 'vdc 1TB' : 'vdb 1TB', b.x + 10, b.y + 15, { size: 11, weight: 600, color: j ? PURPLE[1] : BLUE[1], base: 'middle' });
+          C.text(ctx, `${num(pv[j])} / ${num(CAPV)}`, b.x + 10, b.y + 36, { size: 10, weight: full ? 700 : 400, color: full ? ORANGE[1] : U.muted, base: 'middle' });
+          gauge(ctx, b.x + 10, b.y + 50, b.w - 20, pv[j] / CAPV, full);
+          C.line(ctx, [[lx + lw, b.y + b.h / 2], [b.x, b.y + b.h / 2]], LINE, 1);
+          if (pv[j] > 0) stream(ctx, [[lx + lw, b.y + b.h / 2], [b.x, b.y + b.h / 2]], time, { n: 2, speed: 0.9, off: j * 0.5, color: j ? U.purple : U.blue });
+        });
+        if (wait > 0) for (let k = 0; k < Math.min(6, Math.round(wait / 330)); k++) dot(ctx, [px - 6 - (k % 2) * 6, P[0].y + P[0].h / 2 + 8 + Math.floor(k / 2) * 6], ORANGE[1], 2.6);
+        if (r >= T) C.stamp(ctx, w / 2, h - 18, m ? '두 볼륨에 나눠 5,000 처리' : 'vdb 상한 3,000에서 막힘', m ? 'info' : 'warn', (r - T) / 0.4);
+        say(notes[m]);
+      },
+    });
+  });
+
+  // Node A goes down: a hostPath pod lands on node B's empty directory; a local PV pod waits for node A.
+  each('hostpath', (root) => {
+    const T = 6.5, DOWN = 1.2, MOVE = 2.4, BACK = 4.2;
+    const MODES = ['hostPath', 'local PV'];
+    const notes = [
+      'hostPath: 노드 A가 꺼지자 파드가 노드 B로 옮겨 가고, B의 /mnt/data는 비어 있다.',
+      'local PV: 파드는 노드 A에만 놓일 수 있어 Pending으로 기다리고, A가 돌아오면 같은 데이터로 뜬다.',
+    ];
+    hwa.scene(root, {
+      height: 262, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.5, hold: 2.5 },
+      frame: (ctx, w, h, time, say, ui) => {
+        const m = ui.mode, r = time - ui.runAt, small = w < 480;
+        const aDown = r >= DOWN && !(m === 1 && r >= BACK);
+        C.pill(ctx, 0, 0, MODES[m]);
+        const sw = small ? 70 : 104, gap = small ? 10 : 24, nw = (w - sw - 2 * gap) / 2;
+        const S = { x: 0, y: 40, w: sw, h: 170 };
+        const N = [{ x: sw + gap, y: 40, w: nw, h: 170 }, { x: sw + 2 * gap + nw, y: 40, w: nw, h: 170 }];
+        C.group(ctx, S.x, S.y, S.w, S.h, '스케줄러');
+        C.text(ctx, '대기', S.x + S.w / 2, S.y + 50, { size: 9, align: 'center', base: 'middle' });
+        N.forEach((b, i) => {
+          const dead = i === 0 && aDown;
+          if (dead) hatchBox(ctx, b, 10); else C.group(ctx, b.x, b.y, b.w, b.h);
+          C.text(ctx, i ? '노드 B' : (dead ? '노드 A 꺼짐' : '노드 A'), b.x + 10, b.y + 16, { weight: 600, color: dead ? RED[1] : U.muted });
+          const D = { x: b.x + 10, y: b.y + 96, w: b.w - 20, h: 62 };
+          C.box(ctx, D.x, D.y, D.w, D.h, { r: 6 });
+          C.text(ctx, '/mnt/data', D.x + 8, D.y + 13, { size: 9, weight: 600, base: 'middle' });
+          if (i === 0) ['a.log', 'b.log'].forEach((s, j) => tag(ctx, s, D.x + D.w / 2, D.y + 32 + j * 18, WHITE, { size: 9, w: D.w - 20, h: 15 }));
+          else C.text(ctx, '비어 있음', D.x + D.w / 2, D.y + 38, { size: 9, align: 'center', base: 'middle' });
+        });
+        // Pod position: on A, waiting at the scheduler, then on B (hostPath) or back on A (local PV).
+        const onA = [N[0].x + nw / 2, N[0].y + 56], onB = [N[1].x + nw / 2, N[1].y + 56], wait = [S.x + S.w / 2, S.y + 74];
+        let p = onA, col = BLUE, sub = null;
+        if (m === 0) {
+          if (r >= MOVE) { p = mix(wait, onB, ease(r, MOVE, MOVE + 0.6)); if (r >= MOVE + 0.6) { col = RED; sub = '빈 디렉터리'; } }
+          else if (r >= DOWN) { p = mix(onA, wait, ease(r, DOWN, DOWN + 0.5)); col = ORANGE; }
+        } else if (r >= BACK) { p = mix(wait, onA, ease(r, BACK, BACK + 0.6)); if (r >= BACK + 0.6) sub = 'a.log, b.log'; }
+        else if (r >= DOWN) { p = mix(onA, wait, ease(r, DOWN, DOWN + 0.5)); col = ORANGE; if (r >= DOWN + 0.5) sub = 'Pending'; }
+        tag(ctx, '파드', p[0], p[1], col, { size: 10, w: small ? 54 : 70 });
+        if (sub) C.text(ctx, sub, p[0], p[1] + 18, { size: 9, weight: 700, color: col[1], align: 'center', base: 'middle' });
+        if (r >= T) C.stamp(ctx, w / 2, h - 20, m ? 'A가 돌아오면 같은 데이터' : 'B에서 빈 디렉터리로 뜸', m ? 'info' : 'bad', (r - T) / 0.4);
+        say(notes[m]);
+      },
+    });
+  });
+
+  // Numbered map: the three paths a PVC takes to become a path inside the pod.
+  each('csi', (root) => {
+    hwa.scene(root, {
+      height: 262, fixed: true,
+      frame: (ctx, w, h, time, say) => {
+        const small = w < 480, g = small ? 14 : 34, cw = (w - 2 * g) / 3, X = (c) => c * (cw + g);
+        const API = { x: X(0), y: 8, w: cw, h: 84 }, CT = { x: X(1), y: 8, w: cw, h: 84 }, CL = { x: X(2), y: 8, w: cw, h: 84 };
+        const KB = { x: X(0) + 8, y: 168, w: cw - 16, h: 56 }, CN = { x: X(1) + 8, y: 168, w: cw - 16, h: 56 }, PD = { x: X(2) + 8, y: 168, w: cw - 16, h: 56 };
+        C.box(ctx, API.x, API.y, API.w, API.h, { r: 8 });
+        C.text(ctx, 'API 서버', API.x + 8, API.y + 15, { size: 10, weight: 600, color: U.text, base: 'middle' });
+        tag(ctx, 'PVC', API.x + API.w / 2, API.y + 42, BLUE, { size: 9, w: API.w - 16 });
+        tag(ctx, 'PV', API.x + API.w / 2, API.y + 66, BLUE, { size: 9, w: API.w - 16 });
+        unit(ctx, CT, 'CSI 컨트롤러', '클러스터에 하나', { size: small ? 10 : 11, subSize: 9 });
+        C.box(ctx, CL.x, CL.y, CL.w, CL.h, { r: 8 });
+        C.text(ctx, '클라우드 API', CL.x + 8, CL.y + 15, { size: 10, weight: 600, color: U.text, base: 'middle' });
+        tag(ctx, 'EBS 100Gi', CL.x + CL.w / 2, CL.y + 52, WHITE, { size: 9, w: CL.w - 16 });
+        C.group(ctx, 0, 140, w, 98, '노드');
+        unit(ctx, KB, 'kubelet', null, { size: 10 });
+        unit(ctx, CN, 'CSI 노드', '/dev/nvme1n1', { size: 10, subSize: 9, subColor: BLUE[1] });
+        unit(ctx, PD, '파드', '/data', { size: 10, subSize: 9, subColor: BLUE[1] });
+        const right = (A, B) => [[A.x + A.w, A.y + A.h / 2], [B.x, B.y + B.h / 2]];
+        const p1a = right(API, CT), p1b = right(CT, CL);
+        const p2 = [[CL.x + CL.w / 2, CL.y + CL.h], [CL.x + CL.w / 2, 120], [CN.x + CN.w / 2, 120], [CN.x + CN.w / 2, CN.y]];
+        const p3a = right(KB, CN), p3b = right(CN, PD);
+        [p1a, p1b, p2, p3a, p3b].forEach((pts) => C.arrow(ctx, pts, 1, U.accent));
+        C.badge(ctx, p1b, 1, true, 'up');
+        C.badge(ctx, p2, 2, true, 'up', 0.55);
+        C.badge(ctx, p3b, 3, true, 'up');
+        say('1. 컨트롤러가 PVC를 보고 클라우드에 디스크를 만든다. 2. 디스크를 파드가 배정된 노드에 붙인다. 3. kubelet이 포맷하고 파드 경로에 마운트한다.');
+      },
+    });
+  });
+
+  // A zonal disk created before the pod has a node: Immediate vs WaitForFirstConsumer.
+  each('zone', (root) => {
+    const T = 5.5;
+    const MODES = ['Immediate', 'WaitForFirstConsumer'];
+    const notes = [
+      'Immediate: PVC가 생기자 디스크를 존 a에 만든다. 자리는 존 b에만 있어 파드가 Pending에 갇힌다.',
+      'WaitForFirstConsumer: 파드를 존 b 노드에 먼저 놓고, 그 존에 디스크를 만들어 붙인다.',
+    ];
+    hwa.scene(root, {
+      height: 262, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.5, hold: 2.5 },
+      frame: (ctx, w, h, time, say, ui) => {
+        const m = ui.mode, r = time - ui.runAt, small = w < 480;
+        C.pill(ctx, 0, 0, MODES[m]);
+        const sw = small ? 70 : 104, gap = small ? 10 : 24, zw = (w - sw - 2 * gap) / 2;
+        const S = { x: 0, y: 40, w: sw, h: 168 };
+        const Z = [0, 1].map((k) => ({ x: sw + gap + k * (zw + gap), y: 40, w: zw, h: 168 }));
+        const node = (k) => ({ x: Z[k].x + 10, y: Z[k].y + 28, w: zw - 20, h: 50 }), disk = (k) => ({ x: Z[k].x + 10, y: Z[k].y + 112, w: zw - 20, h: 34 });
+        C.group(ctx, S.x, S.y, S.w, S.h, '스케줄러');
+        Z.forEach((b, k) => {
+          C.group(ctx, b.x, b.y, b.w, b.h, `존 ${'ab'[k]}`);
+          unit(ctx, node(k), `노드 ${'ab'[k]}1`, k ? null : '자리 없음', { size: 10, subSize: 9, subColor: ORANGE[1] });
+          const d = disk(k);
+          C.box(ctx, d.x, d.y, d.w, d.h, { fill: 'transparent', stroke: '#e9ecef', dash: [2, 2], r: 6 });
+        });
+        const dz = m ? 1 : 0, dA = m ? ease(r, 2.0, 2.6) : ease(r, 0.8, 1.4);
+        if (dA > 0) { const d = disk(dz); tag(ctx, 'EBS 100Gi', d.x + d.w / 2, d.y + d.h / 2, m && r >= 3.2 ? BLUE : WHITE, { size: 9, w: d.w - 8, h: d.h - 8, a: dA }); }
+        const wait = [S.x + S.w / 2, S.y + 70], onB = [node(1).x + node(1).w / 2, node(1).y + node(1).h + 14];
+        if (m === 0) {
+          if (r >= 2.0) {
+            const k = lin(r, 2.0, 2.8), tip = mix(wait, onB, k);
+            C.arrow(ctx, [wait, tip], 1, RED[2], { dash: [3, 3] });
+            if (k >= 1) C.text(ctx, '×', onB[0] - 14, onB[1], { size: 14, weight: 700, color: RED[1], align: 'center', base: 'middle' });
+          }
+          tag(ctx, r >= 2.8 ? 'Pending' : '파드', wait[0], wait[1], r >= 2.8 ? RED : ORANGE, { size: 10, w: sw - 16 });
+          if (r >= 3.0) C.wrap(ctx, small ? 'node affinity conflict' : 'volume node affinity conflict', S.x + S.w / 2, S.y + 104, S.w - 10, { size: 9, weight: 600, color: RED[1] });
+        } else {
+          const p = mix(wait, onB, ease(r, 0.6, 1.4));
+          tag(ctx, '파드', p[0], p[1], BLUE, { size: 10, w: small ? 54 : 70 });
+          if (r >= 3.2) { const d = disk(1), n = node(1); C.arrow(ctx, [[d.x + d.w / 2, d.y], [n.x + n.w / 2, n.y + n.h + 24]], lin(r, 3.2, 3.6), U.accent); }
+        }
+        if (r >= T) C.stamp(ctx, w / 2, h - 20, m ? '존 b에 만들어 바로 붙임' : '디스크는 a, 자리는 b: Pending', m ? 'info' : 'bad', (r - T) / 0.4);
+        say(notes[m]);
+      },
+    });
+  });
+
+  // Longhorn: an engine fans writes to three replicas; a node dies; a new replica rebuilds over the network.
+  each('longhorn', (root) => {
+    const SEC = 5.5, HOLD = 1.8, S = hwa.loopScenes(SEC, HOLD, 3), DOWN = 1.4;
+    const notes = [
+      '쓰기: 노드 1의 엔진이 쓰기를 세 노드의 레플리카에 보내고, 셋 모두 답해야 완료로 돌려준다.',
+      '노드 2가 꺼지면 레플리카가 둘만 남아 볼륨이 Degraded가 된다. 쓰기는 남은 둘로 계속 간다.',
+      '복구: 남은 레플리카에서 노드 4로 데이터를 네트워크 복사해, 다시 레플리카 3개가 된다.',
+    ];
+    const PILL = ['쓰기 복제', '노드 장애', '레플리카 복구'];
+    hwa.scene(root, {
+      height: 280, still: S.at(2) + SEC, scenes: S, notes,
+      frame: (ctx, w, h, time, say) => {
+        const { i, t } = hwa.loop(time, SEC, HOLD, 3), small = w < 480;
+        const dead = i === 2 || (i === 1 && t >= DOWN), rb = i === 2 ? lin(t, 0.5, 4.2) : 0, healthy = !dead || rb >= 1;
+        const live = (healthy && !dead ? 3 : 2) + (rb >= 1 ? 1 : 0);
+        C.pill(ctx, 0, 0, PILL[i]);
+        C.text(ctx, `레플리카 ${Math.min(3, live)}/3`, w, 11, { size: 11, weight: 700, color: live < 3 ? ORANGE[1] : U.text, align: 'right', base: 'middle' });
+        const g = small ? 6 : 14, nw = (w - 3 * g) / 4, N = (k) => ({ x: k * (nw + g), y: 34, w: nw, h: 196 });
+        const POD = { x: 6, y: 58, w: nw - 12, h: 28 }, ENG = { x: 6, y: 104, w: nw - 12, h: 34 };
+        const REP = (k) => ({ x: N(k).x + 6, y: 166, w: nw - 12, h: 44 });
+        for (let k = 0; k < 4; k++) {
+          const b = N(k), off = k === 1 && dead;
+          if (off) hatchBox(ctx, b, 10); else C.group(ctx, b.x, b.y, b.w, b.h);
+          C.text(ctx, off ? '노드 2 꺼짐' : `노드 ${k + 1}`, b.x + 8, b.y + 14, { size: 10, weight: 600, color: off ? RED[1] : U.muted });
+          if (off) continue;
+          const R = REP(k);
+          if (k < 3) unit(ctx, R, `R${k + 1}`, small ? null : '/var/lib/longhorn', { size: 10, subSize: 8 });
+          else if (i === 2) {
+            C.box(ctx, R.x, R.y, R.w, R.h, { r: 7 });
+            if (rb < 1) lit2(ctx, R, ORANGE[1]);
+            C.text(ctx, 'R4', R.x + R.w / 2, R.y + 13, { size: 10, weight: 600, color: U.text, align: 'center', base: 'middle' });
+            gauge(ctx, R.x + 6, R.y + 26, R.w - 12, rb, false);
+          }
+        }
+        unit(ctx, POD, '파드', null, { size: 10 });
+        unit(ctx, ENG, '엔진', live < 3 ? 'Degraded' : null, { size: 10, subSize: 9, subColor: ORANGE[1] });
+        const ex = ENG.x + ENG.w / 2;
+        stream(ctx, [[POD.x + POD.w / 2, POD.y + POD.h], [ex, ENG.y]], time, { n: 1, speed: 0.9 });
+        for (let k = 0; k < 4; k++) {
+          if ((k === 1 && dead) || (k === 3 && rb < 1)) continue;
+          const R = REP(k), path = [[ex, ENG.y + ENG.h], [ex, 152], [R.x + R.w / 2, 152], [R.x + R.w / 2, R.y]];
+          C.line(ctx, path, LINE, 1);
+          stream(ctx, path, time, { n: 2, speed: 0.7 });
+        }
+        if (i === 2 && rb < 1) {
+          const a = REP(2), b = REP(3), path = [[a.x + a.w, a.y + a.h / 2], [b.x, b.y + b.h / 2]];
+          C.line(ctx, path, ORANGE[2], 1.5);
+          stream(ctx, path, time, { n: 2, speed: 1, color: ORANGE[1] });
+        }
+        const verdict = [['세 노드에 같은 쓰기', 'info'], ['레플리카 2개로 버팀', 'warn'], ['노드 4에 새 레플리카', 'info']][i];
+        C.stamp(ctx, w / 2, h - 18, verdict[0], verdict[1], (t - 4.2) / 0.4);
+        say(notes[i]);
+      },
+    });
+  });
+})();
