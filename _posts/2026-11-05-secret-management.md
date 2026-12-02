@@ -1,6 +1,6 @@
 ---
 title: 시크릿 관리
-description: git에 비밀번호를 올리면 안 되는 이유에서 시작해, 암호문과 참조, 평문이 다시 생기는 시점, etcd 암호화, Vault 리스, 파드 안 값 교체 순으로 DB 비밀번호 하나가 평문으로 남는 자리와 그 자리를 줄이는 장치를 따라간다.
+description: git에 비밀번호를 올리면 안 되는 이유에서 시작해, 암호문과 참조, etcd 암호화, 평문이 다시 생기는 시점, Vault 리스, 파드 안 값 교체 순으로 DB 비밀번호 하나가 평문으로 남는 자리와 그 자리를 줄이는 장치를 따라간다.
 date: 2026-11-05 12:00:00 +0900
 series: CI/CD와 IaC
 tags: [secret, kubernetes, argocd, gitops, vault, azure]
@@ -25,19 +25,23 @@ data:
 
 한 번 푸시한 값은 커밋을 지워도 히스토리와 모든 클론에 남는다. 그래서 값을 바꾸는 것 말고는 되돌릴 방법이 없다. git에는 평문 대신 암호문이나 "어느 저장소의 어느 값"이라는 참조만 둔다.
 
-## 암호문과 참조
+## 암호문 방식
 
 git에서 비밀번호를 아예 빼면 되지 않나 싶지만, GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터(쿠버네티스가 관리하는 서버 묶음)를 맞추는 운영 방식이고, 배포 도구 Argo CD가 git을 읽어 그 내용을 클러스터에 올린다. 비밀번호도 어떤 꼴로든 git에 있어야 한다.
 
-git의 암호문이나 참조를 받아 진짜 Secret으로 바꾸는 일은 클러스터 안 컨트롤러(객체를 지켜보다 정해진 일을 하는 프로그램)가 맡는다.
+git의 암호문을 받아 진짜 Secret으로 바꾸는 일은 클러스터 안 컨트롤러(객체를 지켜보다 정해진 일을 하는 프로그램)가 맡는다.
 
 ```flow
 git → Argo CD → 컨트롤러 → Secret → 파드
 ```
 
-**Sealed Secrets**는 암호문 쪽이다. 누구나 잠글 수 있지만 개인키로만 여는 공개키 암호를 쓴다. 컨트롤러가 처음 뜰 때 키 쌍을 만들고, 개발자는 공개키로 봉인한 SealedSecret만 git에 올린다. 개인키는 클러스터의 일반 Secret에 저장되고, 이 키를 잃으면 아무도 풀지 못한다.
+**Sealed Secrets**가 이 방식이다. 누구나 잠글 수 있지만 개인키로만 여는 공개키 암호를 쓴다. 컨트롤러가 처음 뜰 때 키 쌍을 만들고, 개발자는 공개키로 봉인한 SealedSecret만 git에 올린다. 개인키는 클러스터의 일반 Secret에 저장되고, 이 키를 잃으면 아무도 풀지 못한다.
 
-참조 쪽은 값을 git 밖 외부 저장소에 둔다. AWS Secrets Manager 같은 클라우드 서비스다. **External Secrets Operator(ESO)**는 git에 둔 ExternalSecret을 보고 외부 저장소에서 값을 읽어 Secret을 만든다. `refreshInterval`(기본 1시간)마다 다시 읽어서 저장소의 값이 바뀌면 Secret도 따라 바뀐다.
+## 참조 방식
+
+암호문 방식은 개인키 하나에 모든 값이 걸린다. 값 자체를 git 밖 외부 저장소에 두고, git에는 "어느 저장소의 어느 값"이라는 참조만 올리는 방법도 있다. 외부 저장소는 AWS Secrets Manager 같은 클라우드 서비스다.
+
+**External Secrets Operator(ESO)**는 git에 둔 ExternalSecret을 보고 외부 저장소에서 값을 읽어 Secret을 만드는 컨트롤러다. `refreshInterval`(기본 1시간)마다 다시 읽어서 저장소의 값이 바뀌면 Secret도 따라 바뀐다.
 
 ```yaml
 kind: ExternalSecret
@@ -55,44 +59,14 @@ spec:
   <figcaption>ExternalSecret이 Secret이 되기까지</figcaption>
 </figure>
 
-결과물이 일반 Secret이라 파드 쪽 설정은 고치지 않아도 된다. 대신 git에서 뺀 평문이 클러스터 안에서 다시 생긴다.
-
-## 평문 생성 시점
-
-DB는 평문 비밀번호만 받으므로, 암호문이든 참조든 어딘가에서 평문으로 돌아온다. 그 시점은 셋이다.
-
-- 렌더링 때: Argo CD가 git을 읽어 매니페스트(클러스터에 올릴 설정 파일)를 만드는 repo-server에서 argocd-vault-plugin(AVP)이 값을 채운다.
-- 컨트롤러가 받을 때: Sealed Secrets나 ESO가 Secret을 만든다.
-- 파드가 시작할 때: kubelet이 볼륨을 붙이며 Secrets Store CSI Driver로 값을 가져온다.
-
-kubelet은 노드(서버 한 대)마다 돌며 파드에 Secret을 파일이나 환경 변수로 넘기는 프로그램이다. CSI Driver는 kubelet이 저장소의 값을 볼륨으로 붙일 때 쓰는 플러그인이다.
-
-```flow
-git → Argo CD → 컨트롤러 → Secret → kubelet → 파드
-```
-
-아래 그림처럼 평문이 늦게 생길수록 평문을 쥐는 곳이 준다.
-
-<figure class="fig" data-figure="secret-management-timing">
-  <figcaption>방식마다 평문이 되는 단계</figcaption>
-</figure>
-
-AVP는 values.yaml의 값 자리에 적은 `<path:company/dev#redis-password>`를 찾아 저장소의 값으로 바꾼다. 아래 그림처럼 값은 repo-server 안에서 평문이 되고, 완성된 매니페스트는 Argo CD가 캐시로 쓰는 Redis에 평문으로 남는다.
-
-<figure class="fig" data-figure="secret-management-avp">
-  <figcaption>자리표시자가 repo-server 안에서 값으로 바뀌는 흐름</figcaption>
-</figure>
-
-캐시는 값 교체도 막는다. repo-server는 같은 커밋이면 결과를 캐시에서 24시간 꺼내 쓰므로, 캐시를 버리는 Hard Refresh 전까지는 옛 값이 적용된다. 그러면 비밀번호 교체가 상관없는 다음 배포에 섞여 들어가서, Argo CD 문서도 이 방식을 권하지 않는다.
-
-컨트롤러가 만든 Secret도 평문이 머무는 자리다. Secret은 클러스터의 저장소에 쓰인다.
+결과물이 일반 Secret이라 파드 쪽 설정은 고치지 않아도 된다. 대신 git에서 뺀 평문이 클러스터 안에서 다시 생긴다. 컨트롤러가 만든 Secret은 클러스터의 저장소에 쓰인다.
 
 ## Secret과 etcd
 
-클러스터의 모든 요청은 API 서버라는 창구로 들어가고, API 서버는 객체를 etcd에 쓴다. etcd는 클러스터의 모든 객체를 담는 키값 저장소이고, Secret은 `/registry/secrets/<네임스페이스>/<이름>` 키에 들어간다. kubelet 같은 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
+클러스터의 모든 요청은 API 서버라는 창구로 들어가고, API 서버는 객체를 etcd에 쓴다. etcd는 클러스터의 모든 객체를 담는 키값 저장소이고, Secret은 `/registry/secrets/<네임스페이스>/<이름>` 키에 들어간다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
 
 ```flow
-git → Argo CD → 컨트롤러 → API 서버(etcd) → kubelet → 파드
+git → Argo CD → 컨트롤러 → API 서버(etcd) → 파드
 ```
 
 API 서버는 기본 설정에서 Secret 값을 그대로 etcd에 쓴다. 아래 그림처럼 저장하고 다시 읽는 어느 단계에도 암호 키가 쓰이지 않는다.
@@ -109,7 +83,7 @@ API 서버는 기본 설정에서 Secret 값을 그대로 etcd에 쓴다. 아래
 
 앞의 둘은 RBAC(역할마다 API 권한을 나누는 체계)로 좁힌다. 마지막 경로는 API 밖이라 RBAC가 닿지 않고, API 서버가 etcd에 쓰기 직전에 암호화해서 막는다(저장 시 암호화, encryption at rest). Sealed Secrets의 개인키도 일반 Secret이라, 암호화가 없으면 모든 SealedSecret을 푸는 키가 etcd에 평문으로 있다.
 
-암호 키를 어디에 두느냐가 갈림길이다. `aescbc`, `aesgcm`, `secretbox`는 키가 컨트롤 플레인 호스트의 설정 파일에 있어서, 호스트를 털리면 키도 함께 털린다. `kms` v2는 키를 클러스터 밖 KMS(키를 보관하고 암호화를 대신 해 주는 서비스)에 둔다.
+암호 키를 어디에 두느냐가 갈림길이다. `aescbc`, `aesgcm`, `secretbox`는 키가 컨트롤 플레인(API 서버와 etcd처럼 클러스터를 관리하는 구성 요소가 도는 서버)의 설정 파일에 있어서, 호스트를 털리면 키도 함께 털린다. `kms` v2는 키를 클러스터 밖 KMS(키를 보관하고 암호화를 대신 해 주는 서비스)에 둔다.
 
 ```yaml
 kind: EncryptionConfiguration
@@ -128,7 +102,42 @@ KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 �
 
 암호화가 없으면 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. KMS v2에서는 `k8s:enc:kms:v2:` 접두어가 붙은 암호문으로 남고, KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
 
-암호화는 etcd에 쓰는 한 단계만 바꾼다. API로 읽으면 여전히 평문이 나오고, 켜기 전에 쓴 Secret은 다시 써야 암호화된다. 어딘가로 샌 평문을 쓸 수 있는 시간은 이것으로 줄지 않는다.
+암호화는 etcd에 쓰는 한 단계만 바꾼다. API로 읽으면 여전히 평문이 나오고, 켜기 전에 쓴 Secret은 다시 써야 암호화된다.
+
+## 평문 시점
+
+etcd를 암호화해도 DB는 평문 비밀번호만 받으므로, 값은 어딘가에서 평문으로 돌아와야 한다. 평문을 만들 수 있는 곳은 컨트롤러 말고 둘이 더 있다.
+
+- **repo-server**: Argo CD 안에서 git을 읽어 매니페스트(클러스터에 올릴 설정 파일)를 만든다.
+- **kubelet**: 노드(서버 한 대)마다 돌며 파드에 Secret을 파일이나 환경 변수로 넘긴다. API 서버를 watch(객체가 바뀌면 API 서버가 바로 알려 주는 구독 방식)해서 Secret을 받는다.
+
+kubelet은 Secrets Store CSI Driver라는 플러그인으로 저장소의 값을 볼륨(파드 안 디렉터리에 붙이는 저장 공간)으로 바로 붙이기도 한다.
+
+```flow
+git → Argo CD → 컨트롤러 → API 서버(etcd) → kubelet → 파드
+```
+
+평문이 생기는 시점은 셋이다.
+
+- 렌더링 때: 외부 저장소에서 값을 끌어오는 Argo CD 플러그인(argocd-vault-plugin, AVP)이 repo-server 안에서 값을 채운다.
+- 컨트롤러가 받을 때: Sealed Secrets나 ESO가 Secret을 만든다.
+- 파드가 시작할 때: kubelet이 볼륨을 붙이며 CSI Driver로 값을 가져온다.
+
+아래 그림처럼 평문이 늦게 생길수록 평문을 쥐는 곳이 준다.
+
+<figure class="fig" data-figure="secret-management-timing">
+  <figcaption>방식마다 평문이 되는 단계</figcaption>
+</figure>
+
+AVP는 values.yaml의 값 자리에 적은 `<path:company/dev#redis-password>`를 찾아 저장소의 값으로 바꾼다. 아래 그림처럼 값은 repo-server 안에서 평문이 되고, 완성된 매니페스트는 Argo CD가 캐시로 쓰는 Redis에 평문으로 남는다.
+
+<figure class="fig" data-figure="secret-management-avp">
+  <figcaption>자리표시자가 repo-server 안에서 값으로 바뀌는 흐름</figcaption>
+</figure>
+
+캐시는 값 교체도 막는다. repo-server는 같은 커밋이면 결과를 캐시에서 24시간 꺼내 쓰므로, 캐시를 버리는 Hard Refresh 전까지는 옛 값이 적용된다. 그러면 비밀번호 교체가 상관없는 다음 배포에 섞여 들어가서, Argo CD 문서도 이 방식을 권하지 않는다.
+
+평문이 어느 시점에 생기든, 한 번 샌 값은 다음 교체 때까지 쓸 수 있다.
 
 ## Vault 리스
 

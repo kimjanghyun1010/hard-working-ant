@@ -17,9 +17,15 @@ scripts: [figures/k8s-best-practices.js]
 요청 → Service → 준비된 파드
 ```
 
-**readiness probe**: 쿠버네티스가 `periodSeconds`마다 앱에 "요청을 받을 수 있는가"를 묻는 검사.
+**readiness probe**: 쿠버네티스가 주기적으로 앱에 "요청을 받을 수 있는가"를 묻는 검사.
 
-이 검사가 없는 컨테이너는 시작하자마자 Ready로 친다. 검사가 있으면 `failureThreshold`번 연속 실패할 때 파드의 Ready가 false가 되고, 그 파드가 속한 모든 Service에서 요청을 넘길 대상에서 빠진다. 다시 통과하면 돌아온다.
+이 검사가 없는 컨테이너는 시작하자마자 Ready로 친다. 아래 그림처럼 readiness probe를 두면 새 파드는 검사를 통과한 뒤에야 요청을 받는다.
+
+<figure class="fig" data-figure="k8s-best-practices-readiness">
+  <figcaption>새 파드 C가 요청을 받기 시작하는 시점</figcaption>
+</figure>
+
+`periodSeconds`는 묻는 간격이고, `failureThreshold`번 연속 실패하면 파드의 Ready가 false가 된다. 그러면 그 파드가 속한 모든 Service에서 요청을 넘길 대상에서 빠진다. 다시 통과하면 돌아온다.
 
 ```yaml
 readinessProbe:
@@ -27,12 +33,6 @@ readinessProbe:
   periodSeconds: 5
   failureThreshold: 3
 ```
-
-아래 그림처럼 readiness probe를 두면 새 파드는 검사를 통과한 뒤에야 요청을 받는다.
-
-<figure class="fig" data-figure="k8s-best-practices-readiness">
-  <figcaption>새 파드 C가 요청을 받기 시작하는 시점</figcaption>
-</figure>
 
 readiness는 컨테이너가 살아 있는 내내 돈다. 모든 파드가 같이 쓰는 DB를 검사에 넣으면, DB가 몇 초 흔들릴 때 모든 파드가 한꺼번에 빠져 오류 응답조차 줄 파드가 없어진다. 그래서 앱 자신의 준비만 본다.
 
