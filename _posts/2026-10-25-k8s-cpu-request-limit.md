@@ -19,7 +19,7 @@ scripts: [figures/cpu.js]
 
 스레드는 프로그램 안에서 CPU를 받아 실제로 일을 하는 실행 줄기다. 커널은 하드웨어를 나눠 주는 운영체제의 중심부다. 실행할 스레드가 CPU보다 많으면 커널이 누구를 얼마나 돌릴지 정한다.
 
-쿠버네티스가 컨테이너마다 거는 request와 limit은 이 결정에 끼어드는 두 값이다. 노드는 서버 한 대, 파드는 컨테이너를 묶은 실행 단위다([쿠버네티스 구조]({{ site.baseurl }}{% post_url 2026-10-28-k8s-architecture %})). 스레드가 CPU를 바로 받을지는 아래 부품이 정한다.
+쿠버네티스가 컨테이너마다 거는 request와 limit은 이 결정에 끼어드는 두 값이다. 노드는 서버 한 대, 파드는 컨테이너를 묶은 실행 단위다. 스레드가 CPU를 바로 받을지는 아래 부품이 정한다.
 
 - **앱 스레드**: 앱이 요청을 처리하는 스레드. 커널이 CPU에 올렸다 내렸다 한다.
 - **실행 대기 줄**: CPU를 받으려고 기다리는 스레드의 줄.
@@ -42,17 +42,9 @@ scripts: [figures/cpu.js]
 
 ## Node.js 이벤트 루프
 
-CPU는 계산보다 **기다리는 시간**이 길다. 레지스터에서 값을 꺼내는 데 0.2ns가 걸린다면 메모리는 약 100ns, 다른 서버는 0.1~0.5ms가 걸린다. 레지스터를 1초로 늘려 보면 메모리는 8분, 다른 서버는 일주일에서 한 달 거리다(널리 쓰이는 대략값, 같은 데이터센터 안 기준). 부품의 역할은 밭에서 일하는 일꾼으로 보면 잡기 쉽다.
+CPU에서 명령을 실행하는 단위는 코어다. CPU 하나에 코어가 여러 개 있고, 리눅스는 코어(하이퍼스레딩을 켜면 코어 하나에 둘)를 vCPU로 센다. vCPU 하나는 한 순간에 스레드 하나만 돌린다.
 
-| 부품 | 하는 일 | 비유 |
-|---|---|---|
-| 코어 | 명령을 실행하는 단위. CPU 하나에 여러 개 있다 | 일꾼 |
-| 실행 장치 | 더하기, 비교 같은 실제 계산을 한다 | 일꾼의 몸 |
-| 레지스터 | 지금 계산 중인 값을 담는 작은 칸 | 지금 손에 쥔 것 |
-| L1, L2, L3 캐시 | 자주 쓰는 메모리 내용을 코어 가까이에 복사해 둔다 | 가방과 밭 옆 선반 |
-| 메모리 | 실행 중인 프로그램과 데이터가 올라와 있는 곳 | 밭에 대 둔 수레 |
-
-그래서 CPU 4개 서버에서 스레드 200개가 잘 돈다. 스레드 대부분은 DB나 디스크 응답을 기다리며 CPU에서 내려가 있다. 아래 그림처럼 100ms 걸린 API 요청이 CPU를 쓴 시간은 처음과 끝의 십여 ms뿐이다. API 서버가 CPU 때문에 느려지는 것은 대개 이 십여 ms 동안 CPU를 바로 받지 못할 때다.
+그래도 vCPU 4개 서버에서 스레드 200개가 잘 돈다. 스레드 대부분은 DB나 디스크 응답을 기다리며 CPU에서 내려가 있다. 아래 그림처럼 100ms 걸린 API 요청이 CPU를 쓴 시간은 처음과 끝의 십여 ms뿐이다. API 서버가 CPU 때문에 느려지는 것은 대개 이 십여 ms 동안 CPU를 바로 받지 못할 때다.
 
 <figure class="fig" data-figure="cpu-os-threads">
   <figcaption>요청 하나가 CPU를 쓰는 시간과 DB를 기다리는 시간</figcaption>
@@ -69,11 +61,40 @@ CPU는 계산보다 **기다리는 시간**이 길다. 레지스터에서 값을
 - V8 헬퍼 스레드 기본 4개: GC와 JIT 컴파일. V8은 JS를 기계어로 바꿔 실행하는 엔진이다.
 - `worker_threads`: CPU를 오래 쓰는 JS를 따로 돌릴 때만
 
-<figure class="fig" data-figure="cpu-node-arch">
-  <figcaption>Node.js 프로세스의 스레드 구성</figcaption>
+이 스레드들 위로 일이 지나가는 길은 세 갈래다. 그림의 번호가 아래 목록의 번호다.
+
+<figure class="fig" data-figure="cpu-node-arch" data-path="net">
+  <figcaption>DB 쿼리 한 건: 네트워크는 메인 스레드가 epoll로 기다린다</figcaption>
 </figure>
 
-DB 쿼리 한 건이면 메인 스레드는 쿼리를 소켓에 쓰고 곧바로 대기하다가, 응답이 오면 커널이 깨워 콜백을 부른다. 대기하는 동안에는 CPU를 쓰지 않고 다른 요청의 콜백을 돈다.
+1. JS가 쿼리를 보내면 C++ 바인딩이 받는다.
+2. 바인딩이 `write(21)`로 소켓에 쿼리를 쓰고 기다리지 않고 바로 돌아온다.
+3. 이벤트 루프가 `epoll_wait`를 부르고 대기한다. 대기하는 동안 메인 스레드는 CPU를 쓰지 않는다.
+4. 응답이 오면 커널이 소켓(fd 21)을 준비됨으로 올린다.
+5. epoll이 대기 중인 메인 스레드를 깨운다.
+6. 이벤트 루프가 V8에서 콜백을 실행한다.
+
+<figure class="fig" data-figure="cpu-node-arch" data-path="file">
+  <figcaption>파일 읽기: 스레드 풀의 워커가 대신 기다린다</figcaption>
+</figure>
+
+1. JS가 `fs.readFile`을 부른다.
+2. 바인딩이 일을 libuv 스레드 풀에 넘긴다. 일반 파일은 epoll로 기다릴 수 없기 때문이다.
+3. 워커 하나가 블로킹 `read`로 파일을 읽는다. 읽기가 끝날 때까지 이 워커는 다른 일을 못 한다.
+4. 다 읽으면 워커가 epoll이 지켜보는 신호로 완료를 알린다.
+5. epoll이 메인 스레드를 깨운다.
+6. 이벤트 루프가 콜백을 실행한다.
+
+<figure class="fig" data-figure="cpu-node-arch" data-path="gc">
+  <figcaption>GC와 JIT: 메인 스레드 옆에서 따로 돈다</figcaption>
+</figure>
+
+1. 메인 스레드가 JS를 도는 동안 V8 헬퍼 스레드가 더 쓰지 않는 메모리를 찾는다(GC).
+2. 자주 도는 코드는 다른 헬퍼 스레드가 기계어로 바꾼다(JIT 컴파일).
+
+그래서 JS를 도는 스레드는 하나여도 프로세스는 같은 시각에 CPU를 1개보다 더 쓸 수 있다. limit을 걸 때 이 점이 문제가 된다.
+
+같은 DB 쿼리를 시간 순서로 놓으면 메인 스레드가 일하는 구간은 처음과 끝뿐이다. 대기하는 동안에는 CPU를 쓰지 않고 다른 요청의 콜백을 돈다.
 
 <figure class="fig" data-figure="cpu-request-flow">
   <figcaption>쿼리 한 건 동안 JS 스레드가 일하는 구간</figcaption>
@@ -217,4 +238,3 @@ limit을 뺐다면 이 값들을 request에 맞춰 직접 정한다.
 - [V8 — Concurrent marking](https://v8.dev/blog/concurrent-marking)
 - [Go — Container-aware GOMAXPROCS](https://go.dev/blog/container-aware-gomaxprocs)
 - [OpenJDK — JDK-8281181 Do not use CPU Shares to compute active processor count](https://bugs.openjdk.org/browse/JDK-8281181)
-- 비유 참고: [컴알못을 위한 노예비유법 (컴퓨터 스펙 보는 법)](https://xsangraalx.tistory.com/20)

@@ -164,6 +164,8 @@ a.tag:hover { background: var(--border); color: var(--text); }
 .cv-box::after { content: ""; position: absolute; top: 6px; right: 6px; box-sizing: border-box; width: 0; height: 0; border: solid transparent; border-width: 5px 0 5px 8px; border-left-color: var(--accent); opacity: .5; transition: opacity .15s; }
 .cv-box:hover::after { opacity: .9; }
 .cv-box.is-paused::after { width: 8px; height: 10px; border-color: var(--text-muted); border-width: 0 2.5px; opacity: .9; }
+.cv-box.cv-fixed { cursor: default; }
+.cv-box.cv-fixed::after { content: none; }
 .cv-box canvas { display: block; width: 100%; }
 @media (max-width: 720px) {
   .cv-box { padding: 16px 12px; }

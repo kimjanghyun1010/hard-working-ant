@@ -335,34 +335,19 @@
     ], { demo: { modes: ['limit 1000m', 'limit 없음'] } });
   }
 
-  // Node.js process: main thread, kernel, libuv pool and V8 helpers. Each scene traces one job through them.
+  // Node.js process: main thread, kernel, libuv pool and V8 helpers. data-path picks the numbered path drawn on it.
   document.querySelectorAll('[data-figure="cpu-node-arch"]').forEach((root) => {
-    const STEP = 0.9, HOLD = 1.6, PHASES = ['timers', 'poll', 'check'];
-    const scenes = [
-      { pill: 'DB 쿼리 한 건', tone: 'info', note: '네트워크는 메인 스레드가 epoll로 직접 기다린다. 기다리는 동안 메인 스레드는 대기 상태라 CPU를 안 쓴다.', steps: [
-        ['v8', 'bind', 'JS가 쿼리를 보낸다'], ['bind', 'sock', 'write(21)로 소켓에 쓰고 바로 돌아온다'],
-        ['loop', 'epoll', 'epoll_wait를 부르고 대기한다', 'sleep'], ['sock', 'epoll', '응답이 오면 fd 21이 준비됨이 된다', 'sleep'],
-        ['epoll', 'loop', 'epoll이 메인 스레드를 깨운다'], ['loop', 'v8', '콜백을 실행한다'],
-      ] },
-      { pill: '파일 읽기', tone: 'warn', note: '파일 읽기는 epoll로 기다릴 수 없어서 libuv 스레드 풀이 대신 블로킹 read를 한다. 끝나면 이벤트 루프에 알린다.', steps: [
-        ['v8', 'bind', 'JS가 fs.readFile을 부른다'], ['bind', 'pool', '스레드 풀에 일을 넘긴다'],
-        ['pool', 'sock', '워커가 블로킹 read를 한다'], ['pool', 'epoll', '끝나면 완료를 알린다'],
-        ['epoll', 'loop', 'epoll이 메인 스레드를 깨운다'], ['loop', 'v8', '콜백을 실행한다'],
-      ] },
-      { pill: 'GC와 JIT', tone: 'ok', note: '메인 스레드가 JS를 도는 동안 GC와 JIT 컴파일은 V8 헬퍼 스레드가 따로 돌린다. JS 실행은 하나여도 CPU는 그보다 더 쓴다.', steps: [
-        ['v8', 'gc', 'GC가 메인 스레드와 같이 돈다', 'keep'], ['v8', 'jit', '자주 도는 코드를 기계어로 바꾼다', 'keep'],
-      ] },
-    ];
-    const LEN = scenes.map((s) => s.steps.length * STEP + HOLD), TOTAL = LEN.reduce((a, b) => a + b, 0);
+    const PATHS = {
+      net: ['v8>bind', 'bind>sock', 'loop>epoll', 'sock>epoll', 'epoll>loop', 'loop>v8'],
+      file: ['v8>bind', 'bind>pool', 'pool>sock', 'pool>epoll', 'epoll>loop', 'loop>v8'],
+      gc: ['v8>gc', 'v8>jit'],
+    };
+    const PHASES = ['timers', 'poll', 'check'], SIDE = { 'v8>bind': 'down', 'bind>pool': 'left', 'v8>gc': 'left', 'loop>epoll': 'left' };
+    const steps = PATHS[root.dataset.path] || PATHS.net, phase = root.dataset.path === 'gc' ? '' : 'poll';
     hwa.scene(root, {
-      scenes: { n: scenes.length, at: (i) => LEN.slice(0, i).reduce((a, b) => a + b, 0), of: (t) => { let x = t % TOTAL, i = 0; while (x >= LEN[i] && i < LEN.length - 1) x -= LEN[i++]; return i; } },
-      height: 392,
-      still: LEN[0] - HOLD / 2,
+      height: 312,
+      fixed: true,
       frame: (ctx, w, h, time, say) => {
-        let t = time % TOTAL, si = 0;
-        while (t >= LEN[si]) t -= LEN[si++];
-        const sc = scenes[si], n = sc.steps.length, cur = Math.min(n - 1, Math.floor(t / STEP)), f = Math.min(1, hwa.smooth((t - cur * STEP) / (STEP * 0.7)));
-        const step = sc.steps[cur], sleeping = step[3] === 'sleep';
         const R = w - 18, g = 24, ix = 12, bw = (R - 2 * ix - 2 * g) / 3, col = (i) => ix + i * (bw + g), cx = (i) => col(i) + bw / 2;
         const poolX = col(1) - ix, ww = (R - poolX - 34) / 4, gw = (poolX - 28) / 2;
         const workers = [0, 1, 2, 3].map((i) => ({ x: poolX + 8 + i * (ww + 6), y: 238, w: ww, h: 40, t: `워커 ${i + 1}` }));
@@ -390,16 +375,11 @@
           'v8>gc': [[cx(0) - 8, 120], [cx(0) - 8, 224], [gcx, 224], [gcx, 238]],
           'v8>jit': [[cx(0) + 8, 120], [cx(0) + 8, 228], [jitx, 228], [jitx, 238]],
         };
-        const lit = new Set([step[0]]);
-        if (f > 0.95) lit.add(step[1]);
-        sc.steps.forEach((s, i) => { if (s[3] === 'keep' && i < cur) lit.add(s[1]); });
-        if (si === 2) lit.add('v8');
-        C.pill(ctx, 0, 0, sc.pill, sc.tone);
+        const lit = new Set(steps.flatMap((k) => k.split('>')));
         C.text(ctx, 'Node.js 프로세스 하나', w, 11, { size: 10, align: 'right', base: 'middle' });
         C.group(ctx, 0, 34, R, 100, '메인 스레드', 49);
-        if (sleeping) C.text(ctx, '대기, CPU 0', R - 10, 49, { size: 10, weight: 600, color: U.muted, align: 'right' });
-        ['v8', 'loop', 'bind'].forEach((k) => C.card(ctx, B[k], { lit: lit.has(k), dim: sleeping, fill: k === 'v8' ? JSFILL : '#fff', stroke: k === 'v8' ? JSLINE : U.grid }));
-        const phase = sleeping || (si < 2 && cur >= 2) ? 'poll' : PHASES[Math.floor(time * 1.5) % 3], L = B.loop;
+        ['v8', 'loop', 'bind'].forEach((k) => C.card(ctx, B[k], { lit: lit.has(k), fill: k === 'v8' ? JSFILL : '#fff', stroke: k === 'v8' ? JSLINE : U.grid }));
+        const L = B.loop;
         ctx.font = hwa.ui.font(10, 600);
         const chips = PHASES.map((p) => ctx.measureText(p).width + 12), cw = chips.reduce((a, b) => a + b, 0) + 8;
         if (cw < L.w - 12) {
@@ -412,7 +392,7 @@
             C.text(ctx, p, x + chips[i] / 2, L.y + 45, { size: 10, weight: 600, color: p === phase ? '#1971c2' : U.muted, align: 'center', base: 'middle' });
             x += chips[i] + 4;
           });
-        } else C.text(ctx, `${phase} 단계`, L.x + L.w / 2, L.y + 45, { size: 10, weight: 600, color: '#1971c2', align: 'center', base: 'middle' });
+        } else if (phase) C.text(ctx, `${phase} 단계`, L.x + L.w / 2, L.y + 45, { size: 10, weight: 600, color: '#1971c2', align: 'center', base: 'middle' });
         ctx.save();
         ctx.setLineDash([4, 4]);
         C.line(ctx, [[0, 146], [R, 146]], '#ced4da', 1);
@@ -423,16 +403,10 @@
         C.group(ctx, poolX, 228, R - poolX, 78, 'libuv 스레드 풀', 298);
         ['gc', 'jit'].forEach((k) => C.card(ctx, B[k], { lit: lit.has(k) }));
         workers.forEach((wk, i) => C.card(ctx, wk, { lit: i === 3 && lit.has('pool') }));
-        sc.steps.forEach((s, i) => {
-          if (i > cur) return;
-          const pts = P[`${s[0]}>${s[1]}`], on = i === cur;
-          C.arrow(ctx, pts, on ? f : 1, on ? U.accent : '#ced4da', { width: on ? 2 : 1.5 });
-          const key = `${s[0]}>${s[1]}`;
-          C.badge(ctx, pts, i + 1, on, { 'v8>bind': 'down', 'bind>pool': 'left', 'v8>gc': 'left' }[key], key === 'v8>bind' ? 0.25 : 0.5);
-        });
-        C.text(ctx, `${cur + 1}. ${step[2]}`, 0, 332, { size: 12, weight: 600, color: U.text, base: 'middle' });
-        C.wrap(ctx, sc.note, w / 2, 360, w - 20, { color: U.tones[sc.tone][1] });
-        say(`${sc.pill}: ${sc.note}`);
+        steps.forEach((k) => C.arrow(ctx, P[k], 1, U.accent, { width: 2 }));
+        const gap = col(1) + bw + g / 2, BADGE = { 'pool>epoll': [[gap, 222], [gap + 1, 222]] };
+        steps.forEach((k, i) => C.badge(ctx, BADGE[k] || P[k], i + 1, true, SIDE[k], k === 'v8>bind' ? 0.25 : 0.5));
+        say(`Node.js 프로세스 구성 위에 번호 붙은 경로 ${steps.length}개: ${steps.join(', ')}`);
       },
     });
   });

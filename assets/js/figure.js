@@ -55,10 +55,11 @@ hwa.loopScenes = (sec, hold, n) => ({ n, at: (i) => i * (sec + hold), of: (t) =>
 // scenes = { n, at(i) -> start time, of(t) -> index } adds numbered buttons that show and jump to each scene.
 // The figcaption moves inside the card as its one-line note; notes[i] replaces it per scene, numbered ①②③.
 // demo = { modes: [labels], sec, hold } plays each mode in turn like a scene; buttons show the mode names.
+// fixed = true draws one still picture: no playback, no click to pause.
 // ui = { mode, runAt } reaches frame: the mode on screen and when its run started.
 const NUM = '①②③④⑤⑥';
-hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo }) => {
-  root.insertAdjacentHTML('afterbegin', '<div class="cv-box" title="클릭하면 멈추거나 다시 재생한다"><canvas role="img"></canvas></div>');
+hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo, fixed }) => {
+  root.insertAdjacentHTML('afterbegin', `<div class="cv-box${fixed ? ' cv-fixed' : '" title="클릭하면 멈추거나 다시 재생한다'}"><canvas role="img"></canvas></div>`);
   const box = root.querySelector('.cv-box'), canvas = box.querySelector('canvas'), ctx = canvas.getContext('2d');
   let w = 0, t = hwa.reduced ? still : 0, label = '', ctl, shown = -1, noted = -1;
   const say = (text) => { if (text !== label) { label = text; canvas.setAttribute('aria-label', text); } };
@@ -101,7 +102,7 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo }) => {
     render();
   };
   new ResizeObserver(fit).observe(box);
-  ctl = hwa.player(box, (dt) => { t += dt * hwa.speed; render(); });
+  if (!fixed) ctl = hwa.player(box, (dt) => { t += dt * hwa.speed; render(); });
   fit();
 };
 
