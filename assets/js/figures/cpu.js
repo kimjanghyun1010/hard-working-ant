@@ -530,4 +530,38 @@
       },
     });
   });
+  // CPU model names split into columns: each part of the name above what it means.
+  document.querySelectorAll('[data-figure="cpu-model-name"]').forEach((root) => {
+    const ROWS = [
+      [['Intel Core', '브랜드', 'PC용'], ['i9', '등급', 'i3 < i5 < i7 < i9'], ['12', '세대', '12세대'], ['900', '모델 번호', '클수록 상위'], ['K', '접미사', '배수 잠금 해제']],
+      [['Intel Xeon', '브랜드', '서버용'], ['Gold', '등급', 'Silver < Gold < Platinum'], ['6', '등급 숫자', '5, 6은 Gold'], ['3', '세대', '3세대'], ['38', '모델 번호', '클수록 상위']],
+      [['AMD EPYC', '브랜드', '서버용'], ['9654', '모델 번호', '9004 시리즈(4세대), 코어 96개, 스레드 192개']],
+    ];
+    // shortcut: row height is fixed at load from the width (notes wrap to three lines on a phone).
+    const RH = root.clientWidth < 480 ? 128 : 104, MONO = '"JetBrains Mono", ui-monospace, monospace';
+    hwa.scene(root, {
+      height: ROWS.length * RH - 12,
+      fixed: true,
+      frame: (ctx, w) => {
+        ROWS.forEach((row, r) => {
+          const y = r * RH, nameSize = w < 480 ? 14 : 17;
+          ctx.font = `700 ${nameSize}px ${MONO}`;
+          const want = row.map(([t]) => Math.max(ctx.measureText(t).width + 20, w < 480 ? 58 : 84)), sum = want.reduce((a, b) => a + b, 0);
+          const cols = want.map((x) => (x / sum) * w);
+          let x = 0;
+          row.forEach(([t, label, note], i) => {
+            const cw = cols[i], cx = x + cw / 2;
+            C.box(ctx, x + 2, y, cw - 4, 34, { fill: i ? U.accentSoft : U.plot, stroke: i ? U.accentLine : U.grid, r: 6 });
+            ctx.font = `700 ${nameSize}px ${MONO}`;
+            ctx.fillStyle = i ? '#1864ab' : U.text; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(t, cx, y + 17.5);
+            if (i) { ctx.save(); ctx.setLineDash([3, 3]); C.line(ctx, [[x, y + 2], [x, y + RH - 26]], '#ced4da', 1); ctx.restore(); }
+            C.text(ctx, label, cx, y + 52, { size: 11, weight: 700, color: U.strong, align: 'center' });
+            C.wrap(ctx, note, cx, y + 70, cw - 10, { size: 10, weight: 400, color: U.muted });
+            x += cw;
+          });
+        });
+      },
+    });
+  });
 })();
