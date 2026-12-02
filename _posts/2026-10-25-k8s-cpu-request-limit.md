@@ -1,6 +1,6 @@
 ---
 title: CPU 이해하기
-description: CPU 종류와 모델명, 코어와 하이퍼스레딩에서 시작해 스레드가 CPU를 시간으로 나눠 쓰는 방식, 쿠버네티스 request와 limit, Node.js 이벤트 루프까지 차례로 따라간다.
+description: CPU 종류와 모델명, 코어와 하이퍼스레딩에서 시작해 스레드가 CPU를 시간으로 나눠 쓰는 방식, 쿠버네티스 request와 limit, Node.js 이벤트 루프와 ELU까지 차례로 따라간다.
 date: 2026-10-25 12:00:00 +0900
 series: Back to the Basic
 tags: [cpu, kubernetes, cgroup, linux, nodejs]
@@ -9,10 +9,20 @@ scripts: [figures/cpu.js]
 
 ## CPU 종류와 모델명
 
-CPU는 프로그램의 명령을 하나씩 실행하는 칩이다. 서버와 PC에 쓰는 CPU는 크게 두 갈래다.
+CPU는 프로그램의 명령을 하나씩 실행하는 칩이다. 서버와 PC에 쓰는 CPU는 크게 x86과 ARM 두 갈래다. 종류마다 대표 모델은 이렇다.
 
-- x86: 인텔(PC용 Core, 서버용 Xeon)과 AMD(PC용 Ryzen, 서버용 EPYC). 대부분의 서버와 클라우드 인스턴스가 이쪽이다.
-- ARM: 클라우드에서는 AWS Graviton, PC에서는 Apple M 시리즈가 대표적이다.
+- **x86**
+  - 인텔
+    - PC: `Intel Core i9-12900K`
+    - 서버: `Intel Xeon Gold 6338`
+  - AMD
+    - PC: `AMD Ryzen 5 5600X`
+    - 서버: `AMD EPYC 9654`
+- **ARM**
+  - Apple
+    - PC: `Apple M4`
+  - AWS
+    - 클라우드 서버: `AWS Graviton4`
 
 모델명에는 등급과 세대가 들어 있다. 숫자가 클수록 대개 상위 모델이다.
 
@@ -279,8 +289,59 @@ process.nextTick(나머지) 같은 차례 안에서 바로 이어진다 → 틈�
   <figcaption>limit 1000m에서 JS 메인과 GC가 쿼터를 나눠 쓰는 100ms</figcaption>
 </figure>
 
+## 이벤트 루프 사용률(ELU)
+
+Node.js 서버의 CPU 사용률이 8%인데 응답이 느려질 수 있다. 서버의 CPU 사용률 그래프는 쓴 CPU 시간을 vCPU 전체로 나눈 값이다. JS는 메인 스레드 하나에서만 도니까, 메인 스레드가 꽉 차도 vCPU 12개 서버에서는 8%로 보인다.
+
+메인 스레드가 얼마나 찼는지는 **ELU**(Event Loop Utilization, 이벤트 루프 사용률)로 잰다. 이벤트 루프의 시간은 둘로 나뉜다.
+
+- 쉬는 시간: `epoll_wait`에서 다음 일을 기다리는 시간
+- 일하는 시간: 콜백을 돌고 JS를 실행하는 시간
+
+```text
+ELU = 일하는 시간 ÷ (일하는 시간 + 쉬는 시간)
+```
+
+0이면 루프가 놀고 있고, 1이면 쉴 틈 없이 돈다. CPU 사용률과 비슷하지만 CPU 시간이 아니라 실제로 흐른 시간(벽시계 시간)으로 재고, 메인 스레드의 이벤트 루프만 센다. 앞에서 본 GC 헬퍼 스레드와 libuv 스레드 풀은 ELU에 들어가지 않는다.
+
+Node.js는 `perf_hooks` 모듈로 ELU를 내준다. 누적값이라 두 시점의 차이로 구간 값을 낸다.
+
+```js
+const { performance } = require('node:perf_hooks');
+let prev = performance.eventLoopUtilization();
+setInterval(() => {
+  const now = performance.eventLoopUtilization();
+  console.log(performance.eventLoopUtilization(now, prev).utilization); // 지난 1초의 ELU
+  prev = now;
+}, 1000);
+```
+
+아래는 10ms마다 요청이 하나 들어와 메인 스레드에서 몇 ms 계산하고 20ms 기다리는 서버를 5초씩 돌려 잰 값이다(WSL2, Node.js 18, vCPU 12개).
+
+```text
+요청당 계산   ELU    CPU(코어 1개 기준)   CPU(vCPU 12개 기준)
+1ms          0.11   12%                 1.0%
+5ms          0.51   54%                 4.5%
+9ms          0.90   96%                 8.0%
+```
+
+ELU 0.9는 10ms 중 9ms 동안 루프가 다른 콜백을 돌고 있다는 뜻이다. 새 요청은 그 틈에서만 시작할 수 있어서, 1에 가까워질수록 대기가 쌓이고 응답 시간이 급격히 는다. 같은 순간 서버 전체 CPU 사용률은 8%다.
+
+쿠버네티스에서도 같은 일이 생긴다. HPA(Horizontal Pod Autoscaler, 파드 수를 자동으로 늘리고 줄이는 기능)의 CPU 사용률은 request 대비 값이다. request 2000m인 Node.js 파드는 메인 스레드가 꽉 차도 사용률이 약 50%라, 목표를 70%로 둔 HPA는 파드를 늘리지 않는다.
+
+그래서 Node.js 서버는 ELU를 Prometheus 같은 수집기로 내보내고, HPA의 사용자 지정 지표(custom metric)로 파드 수를 정하기도 한다. 이때 몇 가지를 같이 본다.
+
+- ELU는 1분 같은 구간 평균으로 본다. 순간값은 출렁여서 파드 수가 자주 바뀐다.
+- 응답 시간을 함께 본다. 백그라운드 작업 때문에 ELU가 높아도 응답이 괜찮으면 늘릴 이유가 없다.
+- DB가 느려서 응답이 늦으면 ELU는 낮다. 이때 파드를 늘리면 DB에 부하만 더한다.
+- 짧게 튀는 멈춤은 평균인 ELU에 묻힌다. 타이머가 얼마나 늦게 도는지 재는 이벤트 루프 지연(`monitorEventLoopDelay`)을 함께 본다.
+
 ## 참고
 
+- [Node.js — perf_hooks: performance.eventLoopUtilization()](https://nodejs.org/api/perf_hooks.html#performanceeventlooputilizationutilization1-utilization2)
+- [NodeSource — Event Loop Utilization with Node.js](https://www.nodesource.com/blog/event-loop-utilization-nodejs)
+- [Kubernetes — Horizontal Pod Autoscaling](https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/)
+- [Node.js Event-Loop Aware Autoscaling: Scale on ELU, Not Just CPU](https://medium.com/@kaushalsinh73/node-js-event-loop-aware-autoscaling-scale-on-elu-not-just-cpu-c909320ae29d)
 - [Intel — Processor Numbers](https://www.intel.com/content/www/us/en/processors/processor-numbers.html)
 - [Intel — Gaming Processor Names](https://www.intel.com/content/www/us/en/gaming/resources/gaming-processor-names.html)
 - [AMD — EPYC 9654](https://www.amd.com/en/products/processors/server/epyc/4th-generation-9004-and-8004-series/amd-epyc-9654.html)
