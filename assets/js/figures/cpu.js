@@ -2,13 +2,10 @@
   const U = hwa.ui, C = hwa.cv;
   const JSFILL = '#e7f5ff', JSLINE = '#74c0fc';
 
-  // request on a 1 vCPU node: one server alone, then two servers at the same rate, swept up to 1000m each.
-  // Line: share of the CPU each server wanted but did not get. Both servers: request 500m, limit 1000m.
+  // request on a 1 vCPU node: server A alone, then A and B at the same rate, swept up to 1000m each.
+  // Line: share of the CPU A wanted but did not get. Both servers: request 500m, limit 1000m.
   {
-    const TAU = Math.PI * 2;
     const W = 10, PER = 100, DT = 0.5, ARR = 4, SHOW = 1, CAP = 6000;
-    // Light fill on the clock and the map, strong colour for the line and the numbers.
-    const TONE = { A: ['#74c0fc', U.blue], B: ['#ffa8a8', U.red] };
 
     const arrivals = (n, seed) => {
       const a = [];
@@ -47,292 +44,336 @@
       return { n, snaps: S.snaps, s: out };
     };
 
-    const clock = (ctx, cx, cy, R, snaps, m) => {
-      const p0 = Math.floor(m / PER) * PER, i0 = p0 / DT, steps = Math.floor((m - p0) / DT);
-      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill();
-      for (let k = 0; k < steps;) {
-        const run = (snaps[i0 + k] || {}).run;
-        let e = k + 1;
-        while (e < steps && (snaps[i0 + e] || {}).run === run) e++;
-        if (run) {
-          ctx.beginPath(); ctx.moveTo(cx, cy);
-          ctx.arc(cx, cy, R, -Math.PI / 2 + (k * DT / PER) * TAU, -Math.PI / 2 + (e * DT / PER) * TAU);
-          ctx.closePath(); ctx.fillStyle = TONE[run][0]; ctx.fill();
-        }
-        k = e;
-      }
-      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.strokeStyle = '#ced4da'; ctx.stroke();
-      const an = -Math.PI / 2 + ((m - p0) / PER) * TAU;
-      C.line(ctx, [[cx, cy], [cx + Math.cos(an) * R, cy + Math.sin(an) * R]], U.text, 1.8);
+    // Not-got CPU against requests per second, alone and sharing one vCPU, on one chart.
+    document.querySelectorAll('[data-figure="cpu-share"]').forEach((root) => {
+      const RATES = [0, 2, 4, 5, 6, 7, 8, 9, 10];
+      const LINES = [
+        { label: '혼자', color: U.blue, pts: RATES.map((n) => [n * 10, n ? step(n, { A: n }).s.A.share * 100 : 0]) },
+        { label: '둘이 나눌 때', color: U.red, dash: true, pts: RATES.map((n) => [n * 10, n ? step(n, { A: n, B: n }).s.A.share * 100 : 0]) },
+      ];
+      const SEC = 5, HOLD = 2.5;
+      hwa.scene(root, {
+        height: 230, still: SEC + 1,
+        frame: (ctx, w, h, time, say) => {
+          const run = time % (SEC + HOLD), x = Math.min(1, run / SEC) * 100;
+          const px = 34, py = 20, pw = w - px - 8, ph = h - py - 40;
+          const Y = C.panel(ctx, px, py, pw, ph, { title: '못 쓴 CPU', max: 100, ticks: [[0, '0%'], [50, '50%'], [100, '100%']] });
+          const X = (v) => px + (v / 100) * pw;
+          C.dashed(ctx, X(50), py, X(50), py + ph, '#ced4da');
+          C.text(ctx, 'request 500m', X(50) + 4, py + 12, { size: 9 });
+          LINES.forEach((L) => {
+            const vis = L.pts.filter(([r]) => r <= x), nxt = L.pts.find(([r]) => r > x);
+            const last = vis[vis.length - 1], tip = nxt ? [x, last[1] + ((nxt[1] - last[1]) * (x - last[0])) / (nxt[0] - last[0])] : last;
+            ctx.save(); if (L.dash) ctx.setLineDash([6, 5]);
+            C.line(ctx, [...vis, tip].map(([r, v]) => [X(r), Y(v)]), L.color, 2);
+            ctx.restore();
+            C.dot(ctx, X(tip[0]), Y(tip[1]), L.color);
+            if (x >= 100) C.text(ctx, L.label, X(100) - 8, Y(tip[1]) - 10, { size: 10, weight: 700, color: L.color, align: 'right' });
+          });
+          [0, 50, 100].forEach((v) => C.text(ctx, `${v}`, X(v), py + ph + 14, { size: 10, align: 'center' }));
+          C.text(ctx, '서버마다 초당 요청', px + pw, py + ph + 30, { size: 10, align: 'right' });
+          say('vCPU 1개 노드에서 혼자면 초당 100까지 원하는 CPU를 다 받고, 둘이 나누면 초당 50부터 모자라 초당 100에서 절반을 못 쓴다.');
+        },
+      });
+    });
+  }
+
+  // Group: figures drawn for one situation each (a bar with zooms, a dot grid, a queue, gauges, paired rows).
+  {
+    const TAU = Math.PI * 2;
+    const block = (ctx, x, y, w, h, color, label) => {
+      if (w <= 0) return;
+      ctx.beginPath(); ctx.roundRect(x, y, w, h, Math.min(4, w / 2)); ctx.fillStyle = color; ctx.fill();
+      if (label) { ctx.font = U.font(10, 700); if (ctx.measureText(label).width + 8 < w) C.text(ctx, label, x + w / 2, y + h / 2 + 0.5, { size: 10, weight: 700, color: '#fff', align: 'center', base: 'middle' }); }
     };
-    const user = (ctx, x, y, w, h) => {
-      C.box(ctx, x, y, w, h, { fill: '#fff', r: 8 });
-      const cx = x + w / 2, cy = y + h / 2;
-      ctx.fillStyle = '#adb5bd';
-      ctx.beginPath(); ctx.arc(cx, cy - 7, 5.5, 0, TAU); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(cx, cy + 8, 9, 6, 0, Math.PI, 0); ctx.fill();
+    const hatchRect = (ctx, x, y, w, h, color) => {
+      if (w <= 0) return;
+      ctx.fillStyle = C.hatch(ctx, color); ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     };
-    const stat = (ctx, x, y, label, value, color, sub) => {
-      C.text(ctx, label, x, y, { size: 10, align: 'center' });
-      C.text(ctx, value, x, y + 24, { size: 22, weight: 700, color, align: 'center' });
-      if (sub) C.text(ctx, sub, x, y + 40, { size: 10, weight: 600, color, align: 'center' });
+    const bracket = (ctx, x0, x1, y, label, color) => {
+      if (x1 - x0 < 2) return;
+      C.line(ctx, [[x0, y - 4], [x0, y], [x1, y], [x1, y - 4]], color, 1.2);
+      if (label) C.text(ctx, label, (x0 + x1) / 2, y + 13, { size: 10, weight: 700, color, align: 'center' });
     };
-    // Request dots flowing along a path: n dots per lap, so a higher rate shows as a denser stream.
-    const flow = (ctx, pts, n, time, color, off = 0) => {
-      const seg = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])), L = seg.reduce((a, b) => a + b, 0);
-      ctx.fillStyle = color;
-      for (let i = 0; i < n; i++) {
-        let d = (((time * 40) / L + (i + off) / n) % 1) * L, k = 0;
-        while (k < seg.length - 1 && d > seg[k]) d -= seg[k++];
-        const [a, b] = [pts[k], pts[k + 1]], f = Math.min(1, d / seg[k]);
-        ctx.beginPath(); ctx.arc(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, 2.2, 0, TAU); ctx.fill();
-      }
+    // Vertical gauge: how much quota is left this period. Empty turns its outline red.
+    const tank = (ctx, x, y, w, h, frac, title, value) => {
+      const empty = frac <= 0.001;
+      C.text(ctx, title, x + w / 2, y - 8, { size: 10, weight: 700, color: U.strong, align: 'center' });
+      C.box(ctx, x, y, w, h, { fill: '#fff', stroke: empty ? U.red : U.grid, r: 6 });
+      const fh = (h - 6) * Math.max(0, Math.min(1, frac));
+      ctx.beginPath(); ctx.roundRect(x + 3, y + h - 3 - fh, w - 6, fh, 4); ctx.fillStyle = U.blue; ctx.fill();
+      C.text(ctx, value, x + w / 2, y + h + 15, { size: 11, weight: 700, color: empty ? U.red : U.text, align: 'center' });
     };
-    const server = (ctx, x, y, w, h, id) => {
-      C.box(ctx, x, y, w, h, { fill: '#fff', r: 8 });
-      C.box(ctx, x, y, 5, h, { fill: TONE[id][0], stroke: TONE[id][0], r: 2 });
-      C.text(ctx, `서버 ${id}`, x + w / 2 + 2, y + h / 2 + 0.5, { size: 11, weight: 600, color: U.text, align: 'center', base: 'middle' });
+    // Half-circle gauge with the value in the middle.
+    const gauge = (ctx, cx, cy, r, frac, value, label, color) => {
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = U.cell; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, TAU); ctx.stroke();
+      ctx.strokeStyle = color; ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, Math.PI + Math.PI * Math.max(0.001, Math.min(1, frac))); ctx.stroke();
+      ctx.lineCap = 'butt';
+      C.text(ctx, value, cx, cy - 6, { size: 18, weight: 700, color, align: 'center' });
+      C.text(ctx, label, cx, cy + 16, { size: 10, weight: 600, color: U.text, align: 'center' });
     };
 
-    // Sweep: each load plays one 100ms period on the clock while the lines and the numbers ease toward that load.
-    const sweep = (name, { ids, map, stamp, notes }) => document.querySelectorAll(`[data-figure="${name}"]`).forEach((root) => {
-      const STEPS = [2, 4, 5, 6, 7, 8, 9, 10];
-      const PTS = STEPS.map((n) => step(n, Object.fromEntries(ids.map((id) => [id, n])))), LAP = 0.9, HOLD = 2.5, RUN = PTS.length * LAP;
-      const ZERO = { n: 0, s: Object.fromEntries(ids.map((id) => [id, { share: 0, ratio: 1 }])) };
+    // One request on a 100ms bar: two short CPU parts at the ends, magnified below; the long middle is waiting.
+    document.querySelectorAll('[data-figure="cpu-os-threads"]').forEach((root) => {
+      const SEC = 4, HOLD = 3, PARTS = [[0, 6, 'cpu', '읽기', '요청 읽기 6ms'], [6, 92, 'wait', 'DB 응답 대기 86ms'], [92, 100, 'cpu', '응답', '응답 만들기 8ms']];
       hwa.scene(root, {
-        height: 330, still: RUN + 0.5, notes,
+        height: 186, still: SEC + HOLD - 0.1,
         frame: (ctx, w, h, time, say) => {
-          const u = time % (RUN + HOLD), j = Math.min(PTS.length - 1, Math.floor(u / LAP)), lap = u >= RUN ? 1 : (u - j * LAP) / LAP;
-          const P = PTS[j], prev = j ? PTS[j - 1] : ZERO, g = hwa.smooth(lap), m = SHOW * PER + Math.min(lap * PER, PER - DT);
-          const val = (id, key) => prev.s[id][key] + (P.s[id][key] - prev.s[id][key]) * g;
-          clock(ctx, map(ctx, P.n * 10, time), 32, 20, P.snaps, m);
-          const wide = w >= 460, sy = wide ? 12 : 76;
-          const xs = wide ? [w - 120, w - 40] : [w * 0.3, w * 0.72];
-          if (ids.length === 1) {
-            const sh = val('A', 'share') * 100, r = val('A', 'ratio');
-            stat(ctx, xs[0], sy, '못 쓴 CPU', `${Math.round(sh)}%`, sh >= 1 ? U.blue : U.text);
-            stat(ctx, xs[1], sy, '처리 시간', `×${r.toFixed(1)}`, r > 1.15 ? U.blue : U.text);
-          } else ids.forEach((id, k) => {
-            const sh = val(id, 'share') * 100, r = val(id, 'ratio');
-            stat(ctx, xs[k], sy, `${id} 못 쓴 CPU`, `${Math.round(sh)}%`, sh >= 1 ? TONE[id][1] : U.text, `처리 시간 ×${r.toFixed(1)}`);
+          const run = time % (SEC + HOLD), t = Math.min(1, run / SEC) * 100, z = Math.max(0, (run - SEC) / 0.5);
+          const x0 = 0, x1 = w, X = (v) => x0 + (v / 100) * (x1 - x0), by = 26, bh = 30;
+          C.pill(ctx, 0, 0, '요청 하나, 100ms');
+          C.text(ctx, '스레드', w, 11, { size: 10, align: 'right', base: 'middle' });
+          PARTS.forEach(([a, b, kind, label]) => {
+            const e = Math.min(b, t);
+            if (e <= a) return;
+            if (kind === 'cpu') block(ctx, X(a), by, X(e) - X(a), bh, U.blue, label);
+            else { C.box(ctx, X(a), by, X(e) - X(a), bh, { fill: U.cell, stroke: U.cell, r: 4 }); if (e >= b) C.text(ctx, label, (X(a) + X(b)) / 2, by + bh / 2 + 0.5, { size: 11, weight: 600, color: U.muted, align: 'center', base: 'middle' }); }
           });
-          const px = 34, py = wide ? 86 : 136, pw = w - px - 8, ph = h - py - 34, maxX = 100;
-          const Y = C.panel(ctx, px, py, pw, ph, { title: '', max: 100, ticks: [[0, '0%'], [50, '50%'], [100, '100%']] });
-          const X = (rps) => px + (rps / maxX) * pw;
-          C.dashed(ctx, X(50), py, X(50), py + ph, '#ced4da');
-          C.text(ctx, 'request 500m', X(50) - 4, py + 12, { size: 9, align: 'right' });
-          C.text(ctx, 'limit 1000m', X(100) - 4, py + 12, { size: 9, align: 'right' });
-          // B is dashed on top of A, so both stay visible where the two lines meet.
-          ids.forEach((id, k) => {
-            const pts = PTS.slice(0, j).map((p) => [X(p.n * 10), Y(p.s[id].share * 100)]), tip = [X((prev.n + (P.n - prev.n) * g) * 10), Y(val(id, 'share') * 100)];
-            ctx.save();
-            if (k) ctx.setLineDash([6, 5]);
-            C.line(ctx, [[X(0), Y(0)], ...pts, tip], TONE[id][1], 2);
+          [0, 50, 100].forEach((v) => C.text(ctx, `${v}ms`, Math.min(w - 14, Math.max(14, X(v))), by + bh + 14, { size: 9, align: 'center' }));
+          if (z > 0) {
+            ctx.save(); ctx.globalAlpha = Math.min(1, z);
+            const zw = Math.min(170, w * 0.42), zy = by + bh + 40, zh = 46;
+            [[PARTS[0], 0], [PARTS[2], w - zw]].forEach(([[a, b, , , note], zx]) => {
+              ctx.fillStyle = 'rgba(34,139,230,.08)';
+              ctx.beginPath(); ctx.moveTo(X(a), by + bh); ctx.lineTo(X(b), by + bh); ctx.lineTo(zx + zw, zy); ctx.lineTo(zx, zy); ctx.closePath(); ctx.fill();
+              C.box(ctx, zx, zy, zw, zh, { fill: U.accentSoft, stroke: U.accentLine, r: 6 });
+              C.text(ctx, note, zx + zw / 2, zy + 18, { size: 11, weight: 700, color: '#1864ab', align: 'center' });
+              C.text(ctx, 'CPU 위에서 계산', zx + zw / 2, zy + 35, { size: 10, align: 'center' });
+            });
+            C.stamp(ctx, w / 2, w < 480 ? zy + zh + 22 : zy + zh / 2, 'CPU 14ms', 'info');
             ctx.restore();
-            C.dot(ctx, ...tip, TONE[id][1]);
-          });
-          if (stamp && u >= RUN) C.stamp(ctx, px + pw / 2, py + ph * 0.35, stamp[0], stamp[1], (u - RUN) / 0.4);
-          [0, 50, 100].forEach((v) => C.text(ctx, `${v}`, X(v), py + ph + 14, { size: 10, align: 'center' }));
-          C.text(ctx, '서버마다 초당 요청', px + pw, py + ph + 28, { size: 10, align: 'right' });
-          say(`초당 요청 ${P.n * 10}: ` + ids.map((id) => `서버 ${id}는 원한 CPU의 ${Math.round(P.s[id].share * 100)}%를 못 쓰고 요청 처리 시간이 평소의 ${P.s[id].ratio.toFixed(1)}배`).join(', '));
+          }
+          say('100ms 걸린 요청에서 스레드가 CPU를 쓴 시간은 처음 6ms와 마지막 8ms뿐이고, 가운데 86ms는 DB 응답을 기다린다.');
         },
       });
     });
 
-    // Normal: user, server A alone on the 1 vCPU node.
-    sweep('cpu-share-alone', {
-      ids: ['A'], stamp: ['초당 100까지 0%', 'ok'], notes: ['혼자면 vCPU를 다 써서, 초당 100까지 원하는 CPU를 모두 받는다.'],
-      map: (ctx, rps, time) => {
-        user(ctx, 0, 6, 46, 46);
-        C.arrow(ctx, [[48, 29], [104, 29]], 1, '#ced4da');
-        flow(ctx, [[50, 29], [100, 29]], rps / 10, time, TONE.A[1]);
-        C.text(ctx, `초당 ${rps}`, 76, 18, { size: 10, weight: 600, color: U.text, align: 'center' });
-        server(ctx, 106, 6, 64, 46, 'A');
-        C.arrow(ctx, [[172, 29], [188, 29]], 1, '#ced4da');
-        C.box(ctx, 190, 0, 112, 58, { fill: '#fff', r: 10 });
-        C.text(ctx, 'vCPU 1개', 198, 14, { size: 9 });
-        return 276;
-      },
+    // Threads that exist against logical CPUs: 717 dots, 12 CPU slots, and only one or two on a CPU at any moment.
+    document.querySelectorAll('[data-figure="cpu-threads-grid"]').forEach((root) => {
+      const N = 717, CPUS = 12, GAP = 9;
+      // shortcut: grid columns are fixed at load from the width; a resize keeps the first grid.
+      const cols = Math.max(20, Math.floor((root.clientWidth - 40) / GAP)), rows = Math.ceil(N / cols), top = 92;
+      const picks = Array.from({ length: 40 }, (_, i) => Math.floor(((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1 * N));
+      hwa.scene(root, {
+        height: top + rows * GAP + 34, still: 2.2,
+        frame: (ctx, w, h, time, say) => {
+          C.pill(ctx, 0, 0, '논리 CPU 12개');
+          const sw = Math.min(46, (w - 11 * 4) / CPUS), sx = (i) => i * (sw + 4), sy = 22;
+          const cyc = 1.6, i = Math.floor(time / cyc), f = (time % cyc) / cyc;
+          const live = [picks[i % picks.length]], slot = i % CPUS;
+          if (i % 3 === 0) live.push(picks[(i + 7) % picks.length]);
+          for (let c = 0; c < CPUS; c++) C.box(ctx, sx(c), sy, sw, 26, { fill: '#fff', r: 4 });
+          const gx = (k) => (k % cols) * GAP + 4, gy = (k) => top + Math.floor(k / cols) * GAP + 4;
+          C.text(ctx, `스레드 ${N}개`, 0, top - 12, { size: 11, weight: 700, color: U.strong });
+          C.text(ctx, '대부분 네트워크, 디스크, 타이머를 기다린다', w, top - 12, { size: 10, align: 'right' });
+          for (let k = 0; k < N; k++) {
+            ctx.beginPath(); ctx.arc(gx(k), gy(k), 2.4, 0, TAU);
+            ctx.fillStyle = live.includes(k) ? U.blue : '#ced4da'; ctx.fill();
+          }
+          // A live thread rises to a CPU slot, runs, and drops back to the grid.
+          live.forEach((k, j) => {
+            const s = (slot + j * 5) % CPUS, up = hwa.smooth(Math.min(1, f / 0.25)), down = hwa.smooth(Math.max(0, (f - 0.7) / 0.25)), m = up - down;
+            const x = gx(k) + (sx(s) + sw / 2 - gx(k)) * m, y = gy(k) + (sy + 13 - gy(k)) * m;
+            if (m > 0.98) { ctx.beginPath(); ctx.roundRect(sx(s) + 2, sy + 2, sw - 4, 22, 3); ctx.fillStyle = U.accentSoft; ctx.fill(); }
+            ctx.beginPath(); ctx.arc(x, y, 4, 0, TAU); ctx.fillStyle = U.blue; ctx.fill();
+          });
+          C.text(ctx, `CPU 위: ${live.length}개`, w, 11, { size: 11, weight: 700, color: U.blue, align: 'right', base: 'middle' });
+          say(`스레드 ${N}개 가운데 지금 CPU에 오른 것은 ${live.length}개다. 논리 CPU는 12개다.`);
+        },
+      });
     });
-    // Contention: the same rate to servers A and B on the same vCPU; each gets only its turns.
-    sweep('cpu-share-contend', {
-      ids: ['A', 'B'], stamp: ['둘 다 50% 못 씀', 'bad'], notes: ['둘이면 초당 50(request 500m)부터 둘 다 원하는 CPU를 못 받는다.'],
-      map: (ctx, rps, time) => {
-        user(ctx, 0, 6, 46, 46);
-        C.arrow(ctx, [[48, 29], [70, 29], [70, 15], [104, 15]], 1, '#ced4da');
-        C.arrow(ctx, [[70, 29], [70, 43], [104, 43]], 1, '#ced4da');
-        flow(ctx, [[50, 29], [70, 29], [70, 15], [100, 15]], rps / 10, time, TONE.A[1]);
-        flow(ctx, [[50, 29], [70, 29], [70, 43], [100, 43]], rps / 10, time, TONE.B[1], 0.5);
-        C.text(ctx, `서버마다 초당 ${rps}`, 0, 68, { size: 10, weight: 600, color: U.text });
-        server(ctx, 106, 3, 64, 24, 'A');
-        server(ctx, 106, 31, 64, 24, 'B');
-        C.arrow(ctx, [[172, 15], [180, 15], [180, 29], [188, 29]], 1, '#ced4da');
-        C.line(ctx, [[172, 43], [180, 43], [180, 29]], '#ced4da', 1);
-        C.box(ctx, 190, 0, 112, 58, { fill: '#fff', r: 10 });
-        C.text(ctx, 'vCPU 1개', 198, 14, { size: 9 });
-        return 276;
-      },
+
+    // Run queue on one vCPU: slices end, threads leave to wait for I/O and come back to the tail of the queue.
+    document.querySelectorAll('[data-figure="cpu-runqueue"]').forEach((root) => {
+      const STATES = [
+        { run: 1, q: [2, 3, 4], io: [5], note: '스레드 1이 vCPU에서 돈다. 나머지는 줄에서 차례를 기다린다.' },
+        { run: 2, q: [3, 4, 1], io: [5], ev: 'slice', note: '1이 받은 시간을 다 써서 줄 끝으로 가고, 2가 오른다. 교체에 수 µs가 든다.' },
+        { run: 3, q: [4, 1], io: [5, 2], ev: 'io', note: '2가 DB 응답을 기다리러 CPU에서 내려가고, 3이 오른다.' },
+        { run: 3, q: [4, 1, 5], io: [2], ev: 'wake', note: '5가 기다리던 응답이 와서 줄 끝에 선다.' },
+        { run: 4, q: [1, 5, 3], io: [2], ev: 'slice', note: '3이 받은 시간을 다 써서 줄 끝으로 가고, 4가 오른다.' },
+        { run: 4, q: [1, 5, 3, 2], io: [], ev: 'wake', note: '2의 응답도 와서 줄 끝에 선다.' },
+      ];
+      const STEP = 2.2, MOVE = 0.6;
+      hwa.scene(root, {
+        height: 196, still: STEP * 0.9, scenes: hwa.stepScenes(STATES.length, STEP, 0), notes: STATES.map((s) => s.note),
+        frame: (ctx, w, h, time, say) => {
+          const i = Math.floor(time / STEP) % STATES.length, f = (time % STEP) / STEP, cur = STATES[i], prev = STATES[(i + STATES.length - 1) % STATES.length];
+          const cw = Math.min(52, (w - 150) / 5), vx = w - 96, vy = 30, qy = 70, iy = 150;
+          const pos = (st, id) => {
+            if (st.run === id) return [vx + 48, qy];
+            const qi = st.q.indexOf(id);
+            if (qi >= 0) return [vx - 30 - (qi + 0.5) * (cw + 6), qy];
+            const ii = st.io.indexOf(id);
+            return [vx - 30 - (ii + 0.5) * (cw + 6), iy];
+          };
+          C.text(ctx, '실행 대기 줄', vx - 30, qy - 26, { size: 10, weight: 700, color: U.text, align: 'right' });
+          C.arrow(ctx, [[vx - 26, qy], [vx - 4, qy]], 1, '#ced4da');
+          C.box(ctx, vx, vy, 96, 80, { fill: U.plot, r: 8 });
+          C.text(ctx, 'vCPU', vx + 48, vy + 14, { size: 10, weight: 700, color: U.text, align: 'center' });
+          C.group(ctx, 0, iy - 26, vx - 20, 52, '대기: 네트워크, 디스크 응답', iy - 30);
+          // Slice timer: a ring around the running thread fills while it runs.
+          const runK = cur.run, ring = Math.min(1, f / 0.9);
+          ctx.lineWidth = 3; ctx.strokeStyle = U.cell; ctx.beginPath(); ctx.arc(vx + 48, qy, 24, 0, TAU); ctx.stroke();
+          ctx.strokeStyle = U.accentLine; ctx.beginPath(); ctx.arc(vx + 48, qy, 24, -Math.PI / 2, -Math.PI / 2 + TAU * ring); ctx.stroke();
+          if (cur.ev === 'slice' && f < 0.25) { ctx.strokeStyle = U.red; ctx.lineWidth = 2; ctx.strokeRect(vx + 0.5, vy + 0.5, 95, 79); C.text(ctx, '교체', vx + 48, vy + 76, { size: 10, weight: 700, color: U.red, align: 'center' }); }
+          const m = hwa.smooth(Math.min(1, (f * STEP) / MOVE));
+          [1, 2, 3, 4, 5].forEach((id) => {
+            const [ax, ay] = pos(prev, id), [bx, by] = pos(cur, id), x = ax + (bx - ax) * m, y = ay + (by - ay) * m, on = id === runK && m > 0.9;
+            ctx.beginPath(); ctx.roundRect(x - cw / 2, y - 13, cw, 26, 6); ctx.fillStyle = on ? U.blue : '#fff'; ctx.fill();
+            ctx.strokeStyle = on ? U.blue : U.grid; ctx.lineWidth = 1; ctx.stroke();
+            C.text(ctx, `${id}`, x, y + 0.5, { size: 12, weight: 700, color: on ? '#fff' : U.text, align: 'center', base: 'middle' });
+          });
+          say(cur.note);
+        },
+      });
     });
-  }
 
-  // Group: CFS period and quota.
-  {
+    // A time strip with a playhead: lanes of [start, end, kind, label] over span ms.
+    const strip = (ctx, x0, x1, y, lanes, span, t, { lh = 26, gap = 6, labelW = 0 } = {}) => {
+      const X = (v) => x0 + labelW + (v / span) * (x1 - x0 - labelW);
+      lanes.forEach(([name, segs], j) => {
+        const ly = y + j * (lh + gap);
+        if (name) C.text(ctx, name, x0, ly + lh / 2, { size: 10, weight: 600, color: U.text, base: 'middle' });
+        C.box(ctx, X(0), ly, X(span) - X(0), lh, { fill: U.plot, stroke: U.plot, r: 4 });
+        segs.forEach(([a, b, kind, label]) => {
+          const e = Math.min(b, t);
+          if (e <= a) return;
+          if (kind === 'thr') hatchRect(ctx, X(a), ly, X(e) - X(a), lh, U.red);
+          else if (kind === 'wait') { ctx.fillStyle = '#ffe8cc'; ctx.fillRect(X(a), ly + lh / 2 - 3, X(e) - X(a), 6); }
+          else block(ctx, X(a) + 1, ly, X(e) - X(a) - 2, lh, { cpu: U.blue, cpu2: U.purple, heavy: U.orange }[kind], e >= b ? label : '');
+        });
+      });
+      return X;
+    };
 
-    // limit 500m on a time axis: each cfs_period_us starts with a cfs_quota_us block, and the rest of the period is throttled.
-    // Data: docs.kernel.org/scheduler/sched-bwc.html
+    // limit 500m: a 50ms quota tank drains while the container runs and refills at each 100ms period.
     document.querySelectorAll('[data-figure="cpu-cfs"]').forEach((root) => {
       const PER = 100, Q = 50, SEC = 7, HOLD = 2;
-      // Double-headed arrow along y from x0 to x1.
-      const dbl = (ctx, x0, x1, y, color) => {
-        if (x1 - x0 < 4) return;
-        C.line(ctx, [[x0, y], [x1, y]], color, 1.4);
-        [[x0, 1], [x1, -1]].forEach(([x, d]) => {
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 7 * d, y - 4); ctx.lineTo(x + 7 * d, y + 4); ctx.closePath();
-          ctx.fillStyle = color; ctx.fill();
-        });
-      };
       hwa.scene(root, {
-        height: 240, still: SEC,
+        height: 170, still: SEC,
         frame: (ctx, w, h, time, say) => {
-          const N = w < 500 ? 2 : 3, SPAN = N * PER, { k } = hwa.loop(time, SEC, HOLD, 1), t = k * SPAN;
-          C.pill(ctx, 0, 0, 'limit 500m', 'warn');
-          const x0 = 10, x1 = w - 34, top = 40, base = 172, X = (ms) => x0 + (ms / SPAN) * (x1 - x0);
-          C.line(ctx, [[x0, top - 6], [x0, base], [x1 + 14, base]], U.text, 1.4);
-          C.text(ctx, '시간', w, base - 8, { size: 10, align: 'right' });
-          for (let p = 0; p < N; p++) {
-            const s = p * PER;
-            if (t <= s) break;
-            // Quota block grows while the task runs; then the throttled gap grows to the end of the period.
-            const bx = X(s) + 4, bw = X(Math.min(t, s + Q)) - bx;
-            ctx.beginPath(); ctx.roundRect(bx, top, Math.max(0, bw), base - top - 8, 10); ctx.fillStyle = U.blue; ctx.fill();
-            if (t >= s + Q) {
-              C.text(ctx, 'cfs_quota_us', (bx + X(s + Q)) / 2, (top + base) / 2 - 8, { size: 10, weight: 700, color: '#fff', align: 'center', base: 'middle' });
-              C.text(ctx, `${Q}ms`, (bx + X(s + Q)) / 2, (top + base) / 2 + 9, { size: 12, weight: 700, color: '#fff', align: 'center', base: 'middle' });
-              dbl(ctx, X(s + Q) + 6, X(Math.min(t, s + PER)) - 6, (top + base) / 2, U.red);
-              if (t >= s + PER - 10) C.text(ctx, '쓰로틀', X(s + Q + (PER - Q) / 2), (top + base) / 2 + 16, { size: 10, weight: 600, color: U.red, align: 'center' });
-            }
-            // Period arrow under the axis grows with time; the tick and its label land when the period ends.
-            dbl(ctx, X(s) + 2, X(Math.min(t, s + PER)) - 2, base + 32, U.text);
-            if (t >= s + PER) {
-              C.line(ctx, [[X(s + PER), base - 4], [X(s + PER), base + 4]], U.muted, 1);
-              C.text(ctx, `${s + PER}ms`, X(s + PER), base + 16, { size: 10, align: 'center' });
-              C.text(ctx, 'cfs_period_us', X(s + PER / 2), base + 50, { size: 10, weight: 600, color: U.text, align: 'center' });
-            }
-          }
-          C.dashed(ctx, X(t), top - 6, X(t), base, U.now);
-          say(`limit 500m: 100ms 주기(cfs_period_us)마다 처음 50ms(cfs_quota_us)만 CPU를 쓰고 나머지 50ms는 쓰로틀된다. 지금 ${Math.round(t)}ms.`);
+          const N = w < 500 ? 2 : 3, SPAN = N * PER, t = Math.min(1, (time % (SEC + HOLD)) / SEC) * SPAN, inP = t % PER;
+          const left = t >= SPAN ? 0 : Math.max(0, Q - inP);
+          C.pill(ctx, 0, 0, 'limit 500m: 100ms마다 쿼터 50ms');
+          tank(ctx, 0, 44, 56, 96, left / Q, '남은 쿼터', `${Math.round(left)}ms`);
+          const segs = [];
+          for (let p = 0; p < N; p++) segs.push([p * PER, p * PER + Q, 'cpu', '실행'], [p * PER + Q, (p + 1) * PER, 'thr', '']);
+          const X = strip(ctx, 80, w, 62, [['', segs]], SPAN, t, { lh: 44 });
+          for (let p = 1; p <= N; p++) { C.line(ctx, [[X(p * PER), 54], [X(p * PER), 114]], U.muted, 1); C.text(ctx, `${p * PER}ms`, X(p * PER), 128, { size: 9, align: p === N ? 'right' : 'center' }); }
+          for (let p = 0; p < N; p++) if (t >= p * PER + Q + 8) C.text(ctx, '쓰로틀', X(p * PER + Q + (PER - Q) / 2), 50, { size: 10, weight: 700, color: U.red, align: 'center' });
+          C.dashed(ctx, X(t), 54, X(t), 114, U.now);
+          C.text(ctx, '주기가 바뀌면 쿼터가 다시 찬다', w, 152, { size: 10, align: 'right' });
+          say(`limit 500m: 100ms마다 쿼터 50ms를 쓰고, 바닥나면 주기가 끝날 때까지 멈춘다. 지금 ${Math.round(t)}ms, 남은 쿼터 ${Math.round(left)}ms.`);
         },
       });
     });
 
-  }
-
-  // Group: timeline figures. Lanes on a time axis, blocks for CPU work, labelled arrows for waits.
-  {
-    const FILL = { cpu: U.blue, cpu2: U.purple, db: '#868e96', heavy: U.orange, sw: U.red, s1: U.blue, s2: U.purple, s3: '#12b886', s4: U.orange };
-    const ARC = { wait: '#adb5bd', idle: '#ced4da', thr: U.red, late: U.red };
-    const tw = (ctx, s, size, weight = 400) => { ctx.font = U.font(size, weight); return ctx.measureText(s).width; };
-    const dbl = (ctx, x0, x1, y, color) => {
-      if (x1 - x0 < 6) return;
-      C.line(ctx, [[x0, y], [x1, y]], color, 1.4);
-      [[x0, 1], [x1, -1]].forEach(([x, d]) => {
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 6 * d, y - 4); ctx.lineTo(x + 6 * d, y + 4); ctx.closePath();
-        ctx.fillStyle = color; ctx.fill();
-      });
-    };
-    const LH = 50;
-
-    // demo plays the scenes as compared modes, each once with its result held.
-    const tl = (name, scenes, { SEC = 7, HOLD = 1.8, demo } = {}) => document.querySelectorAll(`[data-figure="${name}"]`).forEach((root) => {
-      const maxL = Math.max(...scenes.map((s) => s.lanes.length)), n = scenes.length;
-      const hasBelow = scenes.some((s) => s.below), height = 44 + maxL * LH + 26 + (hasBelow ? 40 : 4);
-      const D = demo && { ...demo, sec: SEC + 0.5, hold: 2.5 }, still = D ? (n - 1) * (D.sec + D.hold) + D.sec : (n - 1) * (SEC + HOLD) + SEC;
+    // Same burst under limit 1000m and with no limit, side by side in time: the limit adds a 50ms stop.
+    document.querySelectorAll('[data-figure="cpu-burst"]').forEach((root) => {
+      const SPAN = 300, SEC = 7, HOLD = 2.5;
+      const ROWS = [
+        { name: 'limit 1000m', end: 230, lanes: [['작업 1', [[0, 20, 'cpu', ''], [100, 150, 'cpu', '50ms'], [150, 200, 'thr', ''], [200, 230, 'cpu', '']]], ['작업 2', [[100, 150, 'cpu2', '50ms'], [150, 200, 'thr', ''], [200, 230, 'cpu2', '']]]] },
+        { name: 'limit 없음', end: 180, lanes: [['작업 1', [[0, 20, 'cpu', ''], [100, 180, 'cpu', '80ms']]], ['작업 2', [[100, 180, 'cpu2', '80ms']]]] },
+      ];
       hwa.scene(root, {
-        height, still,
-        scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
-        notes: scenes.map((x) => x.say), demo: D,
-        frame: (ctx, w, h, time, say, ui) => {
-          const auto = hwa.loop(time, SEC, HOLD, n), i = demo ? ui.mode : auto.i, s = scenes[i];
-          const run = demo ? time - ui.runAt : (time % ((SEC + HOLD) * n)) - auto.i * (SEC + HOLD), k = Math.max(0, Math.min(1, run / SEC)), t = k * s.span;
-          C.pill(ctx, 0, 0, s.pill, s.tone);
-          if (s.legend) {
-            let lx = w;
-            s.legend.slice().reverse().forEach(([kind, label]) => {
-              lx -= tw(ctx, label, 10) + 4;
-              C.text(ctx, label, lx, 11.5, { size: 10, base: 'middle' });
-              lx -= 14;
-              ctx.fillStyle = FILL[kind] || ARC[kind];
-              ctx.beginPath(); ctx.roundRect(lx, 6, 10, 10, 2); ctx.fill();
-              lx -= 10;
-            });
-          }
-          const lw = Math.min(72, w * 0.2), x0 = lw, x1 = w - 8, top = 40, base = top + s.lanes.length * LH + 4;
-          const X = (v) => x0 + (Math.max(0, Math.min(v, s.span)) / s.span) * (x1 - x0), ly = (j) => top + j * LH;
-          s.lanes.forEach((name, j) => C.text(ctx, name, 0, ly(j) + LH / 2, { size: 10, weight: 600, color: U.text, base: 'middle' }));
-          C.line(ctx, [[x0, top - 4], [x0, base], [x1, base]], U.text, 1.2);
-          C.text(ctx, '시간', x1, base - 6, { size: 9, align: 'right' });
-          (s.ticks || []).forEach(([v, label]) => {
-            if (t < v) return;
-            C.line(ctx, [[X(v), base - 3], [X(v), base + 3]], U.muted, 1);
-            C.text(ctx, label, X(v), base + 14, { size: 9, align: v >= s.span ? 'right' : 'center' });
-          });
-          (s.arcs || []).forEach(([j, a, b, kind, label]) => {
-            if (t <= a) return;
-            const y = ly(j) + LH / 2, xe = X(Math.min(t, b));
-            // Throttled time is a hatched red block, labelled by a small chip once it is complete.
-            if (kind === 'thr') {
-              const by = ly(j) + 8, bx = X(a) + 1, bw = xe - bx - 1;
-              if (bw > 0) { ctx.fillStyle = '#fff5f5'; ctx.fillRect(bx, by, bw, LH - 16); ctx.fillStyle = C.hatch(ctx, '#fa5252'); ctx.fillRect(bx, by, bw, LH - 16); }
-              if (t >= b && label && tw(ctx, label, 10, 700) + 16 < X(b) - X(a)) { ctx.font = U.font(10, 700); C.tag(ctx, (X(a) + X(b)) / 2 - (ctx.measureText(label).width + 16) / 2, y - 10, label, 'bad'); }
-              return;
+        height: 264, still: SEC,
+        frame: (ctx, w, h, time, say) => {
+          const t = Math.min(1, (time % (SEC + HOLD)) / SEC) * SPAN, lw = 52;
+          let X;
+          ROWS.forEach((r, i) => {
+            const y = i * 112;
+            C.text(ctx, r.name, 0, y + 10, { size: 11, weight: 700, color: U.strong });
+            X = strip(ctx, 0, w, y + 22, r.lanes, SPAN, t, { lh: 22, labelW: lw });
+            if (t >= r.end) {
+              C.line(ctx, [[X(r.end), y + 18], [X(r.end), y + 72]], i ? U.green : U.red, 2);
+              C.text(ctx, `${r.end - 100}ms에 끝`, X(r.end) + 4, y + 86, { size: 10, weight: 700, color: i ? '#2f9e44' : U.red });
             }
-            dbl(ctx, X(a) + 2, xe - 2, y, ARC[kind]);
-            if (t >= b && label && tw(ctx, label, 9, 600) < X(b) - X(a)) C.text(ctx, label, (X(a) + X(b)) / 2, y + 13, { size: 9, weight: 600, color: ARC[kind], align: 'center' });
           });
-          (s.segs || []).forEach(([j, a, b, kind, label]) => {
-            if (t <= a) return;
-            const y = ly(j) + 8, bx = X(a) + 1, bw = X(Math.min(t, b)) - bx - 1;
-            if (bw <= 0) return;
-            ctx.beginPath(); ctx.roundRect(bx, y, bw, LH - 16, Math.min(3, bw / 2)); ctx.fillStyle = FILL[kind]; ctx.fill();
-            if (t >= b && label && tw(ctx, label, 10, 700) + 8 < bw) C.text(ctx, label, bx + bw / 2, y + (LH - 16) / 2 + 0.5, { size: 10, weight: 700, color: '#fff', align: 'center', base: 'middle' });
-          });
-          (s.below || []).forEach(([a, b, label]) => {
-            if (t <= a) return;
-            dbl(ctx, X(a) + 2, X(Math.min(t, b)) - 2, base + 26, U.text);
-            if (t >= b && tw(ctx, label, 9, 600) < X(b) - X(a)) C.text(ctx, label, (X(a) + X(b)) / 2, base + 40, { size: 9, weight: 600, color: U.text, align: 'center' });
-          });
-          if (s.event && t >= s.event[0]) C.event(ctx, X(s.event[0]), top + 4, base, s.event[1], U.red, X(s.event[0]) - x0 < 40 ? 'left' : 'center');
-          if (k > 0 && k < 1) C.dashed(ctx, X(t), top - 4, X(t), base, U.now);
-          if (s.stamp && run >= SEC) C.stamp(ctx, (x0 + x1) / 2, top + (base - top) / 2, s.stamp[0], s.stamp[1], (run - SEC) / 0.4);
-          say(`${s.pill}. ${s.say || ''}`);
+          [100, 200].forEach((v) => C.dashed(ctx, X(v), 18, X(v), 196, '#ced4da'));
+          if (t >= 100) C.text(ctx, '요청 몰림', X(100), 232, { size: 10, weight: 700, color: U.text, align: 'center' });
+          if (t >= SPAN) bracket(ctx, X(180), X(230), 214, '50ms 차이', U.red);
+          C.dashed(ctx, X(t), 18, X(t), 196, U.now);
+          say('같은 일이 limit 1000m에서는 쿼터를 다 쓰고 50ms 멈춰 130ms에, limit이 없으면 80ms에 끝난다.');
         },
       });
     });
 
-    // Figure 4. One request: a little CPU at each end, a long wait for the DB in between.
-    tl('cpu-os-threads', [
-      { pill: '요청 하나', tone: 'info', span: 100, lanes: ['스레드', 'DB'], ticks: [[50, '50ms'], [100, '100ms']], segs: [[0, 0, 6, 'cpu', '읽기'], [1, 10, 80, 'db', '쿼리 실행'], [0, 88, 96, 'cpu', '응답']], arcs: [[0, 6, 88, 'wait', 'DB 응답 대기']], event: [10, '쿼리 보냄'], stamp: ['CPU 14ms, 대기 82ms', 'info'], say: '스레드는 처음과 끝에만 CPU를 쓰고 나머지는 DB를 기다린다.' },
-    ], { SEC: 6 });
+    // One heavy callback on the main thread, whole and in 5ms pieces: how long request B waits in each.
+    document.querySelectorAll('[data-figure="cpu-eventloop"]').forEach((root) => {
+      const SPAN = 60, SEC = 6, HOLD = 2.5;
+      const chunks = Array.from({ length: 8 }, (_, j) => { const a = j ? 8 + (j - 1) * 5.6 : 0; return [a, a + 5, 'heavy', '']; });
+      const ROWS = [
+        { name: '통째로 계산', segs: [[0, 40, 'heavy', 'A 무거운 계산'], [40, 43, 'cpu2', 'B']], b: [3, 40], tone: U.red, label: 'B 37ms 대기' },
+        { name: '5ms씩 쪼개서', segs: [...chunks, [5, 8, 'cpu2', 'B']], b: [3, 5], tone: '#2f9e44', label: 'B 2ms 대기' },
+      ];
+      hwa.scene(root, {
+        height: 214, still: SEC,
+        frame: (ctx, w, h, time, say) => {
+          const t = Math.min(1, (time % (SEC + HOLD)) / SEC) * SPAN;
+          let X;
+          ROWS.forEach((r, i) => {
+            const y = i * 96;
+            C.text(ctx, r.name, 0, y + 10, { size: 11, weight: 700, color: U.strong });
+            X = strip(ctx, 0, w, y + 22, [['메인 스레드', r.segs]], SPAN, t, { lh: 28, labelW: 64 });
+            if (t >= r.b[0]) {
+              C.event(ctx, X(r.b[0]), y + 22, y + 50, i ? '' : 'B 도착', U.purple, 'left');
+              bracket(ctx, X(r.b[0]), X(Math.min(t, r.b[1])), y + 60, t >= r.b[1] ? r.label : '', r.tone);
+            }
+          });
+          C.dashed(ctx, X(t), 18, X(t), 196, U.now);
+          say('통째로 계산하면 3ms에 온 B가 37ms를 기다리고, 5ms씩 쪼개면 2ms만 기다린다. A가 끝나는 시각은 거의 같다.');
+        },
+      });
+    });
 
-    // Figure 17. Node.js under limit 1000m: the JS thread and the V8 helper spend one quota together.
-    tl('cpu-node-limit', [
-      { pill: '평소', tone: 'ok', span: 100, lanes: ['JS 메인', 'V8 헬퍼'], ticks: [[50, '50ms'], [100, '100ms']], below: [[0, 100, 'cfs_period_us 100ms']], segs: [[0, 0, 30, 'cpu', 'JS'], [0, 45, 70, 'cpu', 'JS'], [1, 30, 42, 'cpu2', 'GC']], stamp: ['67ms, 쿼터 안', 'ok'], say: 'JS와 GC를 합쳐 67ms라 쿼터 100ms 안에서 끝난다.' },
-      { pill: '부하, 50ms 만에 쿼터 소진', tone: 'bad', span: 100, lanes: ['JS 메인', 'V8 헬퍼'], ticks: [[50, '50ms'], [100, '100ms']], below: [[0, 100, 'cfs_period_us 100ms']], segs: [[0, 0, 50, 'cpu', 'JS'], [1, 0, 50, 'cpu2', 'GC']], arcs: [[0, 50, 100, 'thr', '쓰로틀'], [1, 50, 100, 'thr', '쓰로틀']], event: [50, '쿼터 소진'], stamp: ['50ms 멈춤', 'bad'], say: '둘이 같이 돌아 50ms 만에 100ms어치를 쓰고 나머지 50ms를 멈춘다.' },
-    ]);
+    // Node.js under limit 1000m: the JS thread and a GC helper drain one 100ms quota together, empty at 50ms.
+    document.querySelectorAll('[data-figure="cpu-node-limit"]').forEach((root) => {
+      const SPAN = 100, Q = 100, SEC = 6, HOLD = 2.5;
+      hwa.scene(root, {
+        height: 176, still: SEC,
+        frame: (ctx, w, h, time, say) => {
+          const t = Math.min(1, (time % (SEC + HOLD)) / SEC) * SPAN, left = Math.max(0, Q - 2 * Math.min(t, 50));
+          C.pill(ctx, 0, 0, 'limit 1000m: 100ms마다 쿼터 100ms');
+          tank(ctx, 0, 44, 56, 96, left / Q, '남은 쿼터', `${Math.round(left)}ms`);
+          const X = strip(ctx, 80, w, 50, [['JS 메인', [[0, 50, 'cpu', 'JS'], [50, 100, 'thr', '']]], ['V8 헬퍼', [[0, 50, 'cpu2', 'GC'], [50, 100, 'thr', '']]]], SPAN, t, { lh: 30, gap: 10, labelW: 56 });
+          if (t >= 50) { C.event(ctx, X(50), 46, 120, '쿼터 바닥', U.red); }
+          C.text(ctx, '50ms', X(50), 136, { size: 9, align: 'center' });
+          C.text(ctx, '100ms', X(100), 136, { size: 9, align: 'right' });
+          C.dashed(ctx, X(t), 46, X(t), 120, U.now);
+          if (t >= SPAN) C.text(ctx, '두 스레드가 한 쿼터를 같이 써서 50ms 만에 바닥난다', w, 162, { size: 10, weight: 600, color: U.red, align: 'right' });
+          say('limit 1000m에서 JS 메인 스레드와 GC 헬퍼 스레드가 같이 돌아 50ms 만에 쿼터 100ms를 다 쓰고, 남은 50ms를 멈춘다.');
+        },
+      });
+    });
 
-    // One heavy callback holds the main thread; chunking it lets B in between the pieces.
-    const chunks = Array.from({ length: 8 }, (_, j) => [0, j ? 8 + (j - 1) * 5.6 : 0, (j ? 8 + (j - 1) * 5.6 : 0) + 5, 'heavy', '']);
-    tl('cpu-eventloop', [
-      { pill: '통째로 계산', tone: 'bad', span: 60, lanes: ['메인 스레드', '요청 B'], ticks: [[20, '20ms'], [40, '40ms'], [60, '60ms']], segs: [[0, 0, 40, 'heavy', 'A 무거운 계산'], [0, 40, 43, 'cpu2', 'B'], [0, 43, 47, 'cpu', 'C']], arcs: [[1, 3, 40, 'late', 'B 밀린 시간']], event: [3, 'B 도착'], stamp: ['B 37ms 밀림', 'bad'], say: 'A가 40ms 동안 메인 스레드를 잡아, 3ms에 온 B가 37ms를 기다린다.' },
-      { pill: '쪼개서 계산', tone: 'ok', span: 60, lanes: ['메인 스레드', '요청 B'], ticks: [[20, '20ms'], [40, '40ms'], [60, '60ms']], segs: [...chunks, [0, 5, 8, 'cpu2', 'B']], arcs: [[1, 3, 5, 'wait', '']], event: [3, 'B 도착'], stamp: ['B 2ms 대기', 'ok'], say: 'A를 5ms씩 나눠 사이마다 메인 스레드를 놓아 주면, B는 2ms만 기다린다. A가 끝나는 시각은 거의 같다.' },
-    ], { demo: { modes: ['통째로 계산', '쪼개서 계산'] } });
-
-    // A burst under limit 1000m stops at the quota and finishes in the next period; without a limit it just runs.
-    const per = [[0, 100, '주기'], [100, 200, '주기'], [200, 300, '주기']], bt = [[100, '100ms'], [200, '200ms'], [300, '300ms']];
-    tl('cpu-burst', [
-      { pill: 'limit 1000m', tone: 'bad', span: 300, lanes: ['작업 1', '작업 2'], ticks: bt, below: per, segs: [[0, 0, 20, 'cpu', ''], [0, 100, 150, 'cpu', '50ms'], [1, 100, 150, 'cpu2', '50ms'], [0, 200, 230, 'cpu', ''], [1, 200, 230, 'cpu2', '']], arcs: [[0, 150, 200, 'thr', '쓰로틀'], [1, 150, 200, 'thr', '쓰로틀']], event: [100, '요청 몰림'], stamp: ['130ms 만에 끝남', 'bad'], say: '몰린 일을 두 작업이 나눠 50ms 만에 쿼터를 다 쓰고, 50ms 멈췄다가 다음 주기에 마저 끝낸다.' },
-      { pill: 'limit 없음', tone: 'ok', span: 300, lanes: ['작업 1', '작업 2'], ticks: bt, below: per, segs: [[0, 0, 20, 'cpu', ''], [0, 100, 180, 'cpu', '80ms'], [1, 100, 180, 'cpu2', '80ms']], event: [100, '요청 몰림'], stamp: ['80ms 만에 끝남', 'ok'], say: '쿼터가 없으면 두 작업이 80ms 동안 쉬지 않고 돌아 같은 일을 80ms에 끝낸다.' },
-    ], { demo: { modes: ['limit 1000m', 'limit 없음'] } });
+    // ELU against CPU utilisation at three loads: the loop fills up while the server-wide CPU stays low.
+    document.querySelectorAll('[data-figure="cpu-elu"]').forEach((root) => {
+      const LOADS = [
+        { busy: 1, elu: 0.11, cpu: 1.0, note: '요청마다 1ms 계산: ELU 0.11, 서버 CPU 1.0%' },
+        { busy: 5, elu: 0.51, cpu: 4.5, note: '요청마다 5ms 계산: ELU 0.51, 서버 CPU 4.5%' },
+        { busy: 9, elu: 0.90, cpu: 8.0, note: '요청마다 9ms 계산: ELU 0.90, 서버 CPU 8.0%' },
+      ];
+      const SEC = 3, HOLD = 1.2;
+      hwa.scene(root, {
+        height: 200, still: 2 * (SEC + HOLD) + SEC, scenes: hwa.loopScenes(SEC, HOLD, LOADS.length), notes: LOADS.map((l) => l.note),
+        frame: (ctx, w, h, time, say) => {
+          const { i, k } = hwa.loop(time, SEC, HOLD, LOADS.length), L = LOADS[i], P = LOADS[(i + LOADS.length - 1) % LOADS.length], g = hwa.smooth(Math.min(1, k * 2));
+          const elu = P.elu + (L.elu - P.elu) * g, cpu = P.cpu + (L.cpu - P.cpu) * g;
+          C.pill(ctx, 0, 0, '이벤트 루프 100ms');
+          const segs = [];
+          for (let s = 0; s < 100; s += 10) segs.push([s, s + L.busy, 'cpu', '']);
+          strip(ctx, 0, w, 22, [['', segs]], 100, k * 100 + (k >= 1 ? 0 : 0), { lh: 26 });
+          C.text(ctx, '파랑: 콜백을 도는 시간, 빈칸: epoll_wait에서 쉬는 시간', 0, 64, { size: 10 });
+          const r = Math.min(62, w / 6);
+          gauge(ctx, w * 0.27, 160, r, elu, elu.toFixed(2), 'ELU', elu > 0.8 ? U.red : U.blue);
+          gauge(ctx, w * 0.73, 160, r, cpu / 100, `${cpu.toFixed(1)}%`, 'CPU 사용률 (vCPU 12개)', U.muted);
+          say(L.note);
+        },
+      });
+    });
   }
 
   // Node.js process: main thread, kernel, libuv pool and V8 helpers. data-path picks the numbered path drawn on it.
@@ -513,7 +554,7 @@
       if (h.sw) { const [a, b] = clip(h.sw); if (b > a) { ctx.fillStyle = U.red; ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); } }
       gaps(union(h)).forEach((r) => { const [a, b] = clip(r); if (b > a) { ctx.fillStyle = C.hatch(ctx, '#ced4da'); ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); } });
       if (t > 0 && t < SPAN) C.dashed(ctx, X(t), sy + 46, X(t), L.core + 10, U.now);
-      if (h.sw && t >= h.sw[0]) C.text(ctx, '전환', X(h.sw[0]) + 2, L.core + 22, { size: 9, weight: 600, color: U.red });
+      if (h.sw && t >= h.sw[0]) C.text(ctx, '스레드 교체', X(h.sw[0]) + 2, L.core + 22, { size: 9, weight: 600, color: U.red });
       C.stamp(ctx, ox + hw / 2, L.core + 44, `코어가 계산한 시간 ${h.busy}`, h.sw ? 'warn' : 'ok', k);
     };
     // shortcut: side-by-side or stacked is fixed at load; resizing across 560px keeps the first layout.

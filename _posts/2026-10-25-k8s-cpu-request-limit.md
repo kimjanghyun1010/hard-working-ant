@@ -40,30 +40,28 @@ CPU 칩 안에서 명령을 실행하는 단위는 **코어**다. 하이퍼스�
 
 ```text
 $ lscpu
-Architecture:          x86_64
 CPU(s):                12
-Model name:            AMD Ryzen 5 5600X 6-Core Processor
 Thread(s) per core:    2
 Core(s) per socket:    6
 Socket(s):             1
 ```
 
-- **Socket(s)**: 메인보드에 꽂힌 CPU 칩 수. 서버는 2개인 경우가 흔하다.
-- **Core(s) per socket**: 칩 하나에 든 물리 코어 수.
-- **Thread(s) per core**: 코어 하나가 동시에 맡는 스레드 수. 2면 하이퍼스레딩이 켜져 있다.
-- **CPU(s)**: 소켓 × 코어 × 스레드 = 1 × 6 × 2 = 12. 운영체제가 CPU 하나로 보는 단위의 수다. 논리 CPU, 논리 스레드, vCPU가 모두 이 수를 가리킨다.
+- **Socket(s)**: CPU 칩 수
+- **Core(s) per socket**: 칩 하나의 코어 수
+- **Thread(s) per core**: 코어 하나의 스레드 수
+- **CPU(s)**: 1 × 6 × 2 = 12. 논리 CPU, vCPU라고도 부른다.
 
-성능 코어와 효율 코어를 섞은 칩은 곱셈이 맞지 않는다. i9-12900K는 하이퍼스레딩이 되는 성능 코어 8개와 안 되는 효율 코어 8개로, 코어 16개에 CPU(s)가 24다.
-
-6코어 CPU인데 CPU(s)가 12인 것은 코어 하나가 스레드 두 개를 맡기 때문이다. **하이퍼스레딩**(hyper-threading, AMD는 SMT라 부른다)은 코어 하나가 스레드 두 개의 상태를 함께 들고 있다가, 한쪽이 메모리에서 값을 기다리며 멈춘 틈에 다른 쪽 명령을 실행하는 기술이다. 아래 그림의 왼쪽은 하이퍼스레딩이 없는 코어, 오른쪽은 있는 코어다.
+**하이퍼스레딩**(SMT라고도 한다)은 코어 하나가 스레드 두 개를 맡아, 한쪽이 메모리를 기다리는 틈에 다른 쪽 명령을 실행하는 기술이다. 그림의 스레드 A와 B는 프로그램이 만든 스레드이고, 코어는 하나다.
 
 <figure class="fig" data-figure="cpu-ht">
   <figcaption>막대는 계산, 점선은 메모리 대기, 주황 띠는 차례 대기, 빗금은 코어가 노는 시간이다. 비율은 설명용이다.</figcaption>
 </figure>
 
-왼쪽 코어는 A가 메모리를 기다리는 동안 놀고, B로 바꾸려면 운영체제의 중심부인 커널이 스레드를 갈아 끼워야 한다. 오른쪽 코어는 그 틈을 B가 채운다.
+왼쪽 코어는 스레드를 한 번에 하나만 들고 있다. B도 떠 있지만 차례 대기(주황 띠)에 있고, A가 메모리를 기다리는 동안 코어는 논다. 메모리 대기는 한 번에 100ns 안팎이라, 수 µs가 걸리는 스레드 교체로는 그 틈을 메울 수 없다. 그래서 운영체제의 중심부인 커널은 A에게 준 시간이 끝나야 B로 바꾼다(빨간 칸).
 
-그래도 논리 CPU 2개가 코어 2개는 아니다. 두 스레드가 모두 계산만 하면 같은 코어를 나눠 써서, 얼마나 나아지는지는 프로그램에 따라 다르다. 클라우드의 vCPU도 같다. AWS에서 x86 인스턴스의 vCPU 하나는 코어의 하이퍼스레드 하나이고, Graviton 인스턴스의 vCPU 하나는 물리 코어 하나다.
+오른쪽 코어는 A와 B의 상태를 둘 다 들고 있어서, 커널을 거치지 않고 코어가 직접 그 틈에 B의 명령을 넣는다. 운영체제는 이 코어를 논리 CPU 2개로 보고 A와 B를 하나씩 올려 둔다.
+
+그래도 논리 CPU 2개가 코어 2개는 아니다. 두 스레드가 모두 계산만 하면 같은 코어를 나눠 써서, 얼마나 나아지는지는 프로그램에 따라 다르다. 클라우드의 vCPU도 같다. 하이퍼스레딩을 켠 서버의 vCPU 하나는 코어의 절반이고, 하이퍼스레딩이 없는 서버의 vCPU 하나는 코어 하나다.
 
 ## 논리 스레드와 실행 중인 스레드
 
@@ -75,6 +73,10 @@ $ cat /proc/loadavg
 ```
 
 스레드 717개가 떠 있지만, 그 순간 CPU에 올라 있거나 차례를 기다린 스레드는 1개다. 나머지 716개는 네트워크 응답, 디스크, 타이머를 기다리며 CPU에서 내려가 있다.
+
+<figure class="fig" data-figure="cpu-threads-grid">
+  <figcaption>점 하나가 스레드 하나다. 717개 가운데 CPU에 오르는 것은 한두 개뿐이다.</figcaption>
+</figure>
 
 서버의 스레드도 대부분의 시간을 이렇게 기다린다. API 서버에 요청 하나가 들어와 응답이 나가기까지 100ms가 걸려도, 아래 그림처럼 CPU가 일한 시간은 요청을 읽고 응답을 만드는 처음과 끝의 십여 ms뿐이다. 나머지는 DB 응답을 기다린 시간이다.
 
@@ -93,6 +95,10 @@ $ cat /proc/loadavg
 ```flow
 요청 → 스레드 → 실행 대기 줄 → 스케줄러 → vCPU
 ```
+
+<figure class="fig" data-figure="cpu-runqueue">
+  <figcaption>vCPU 하나에서 스레드가 차례로 오르내리는 모습</figcaption>
+</figure>
 
 줄에서 누구를 다음에 돌릴지는 커널의 스케줄러가 정한다. 스케줄러는 스레드마다 가상 실행 시간을 쌓아 덜 쌓인 쪽에 먼저 차례를 준다. 가상 실행 시간은 실제로 쓴 시간을 weight(가중치)로 나눈 값이라, weight가 두 배인 스레드는 차례를 두 배 자주 받는다. 한 번에 주는 시간은 8코어 이상이면 약 3ms다(커널 `sched_base_slice` 기본값에서 계산).
 
@@ -114,14 +120,10 @@ cgroup v2: cpu.weight = 59    (런타임에 따라 20)
 
 CPU가 남으면 weight는 아무 제한이 없고, 노드가 꽉 찼을 때만 그 비율대로 나눠 받는다. 파드를 둘 노드를 고르는 kube-scheduler는 파드들의 request 합이 노드의 할당 가능 CPU(allocatable)를 넘지 않게 배치한다. 그래서 경합이 나도 각 파드는 적어도 request만큼 받는다.
 
-아래 두 그림은 vCPU 1개 노드에 request 500m, limit 1000m인 서버를 두고 초당 요청을 올린 시뮬레이션이다. 요청 하나가 CPU 10ms를 쓰면 초당 100에서 vCPU가 꽉 찬다.
+아래 그림은 vCPU 1개 노드에 request 500m, limit 1000m인 서버를 두고 초당 요청을 올린 시뮬레이션이다. 요청 하나가 CPU 10ms를 쓰면 초당 100에서 vCPU가 꽉 찬다.
 
-<figure class="fig" data-figure="cpu-share-alone">
-  <figcaption>서버 하나일 때 초당 요청과 못 쓴 CPU</figcaption>
-</figure>
-
-<figure class="fig" data-figure="cpu-share-contend">
-  <figcaption>서버 둘이 vCPU 하나를 나눌 때 초당 요청과 못 쓴 CPU</figcaption>
+<figure class="fig" data-figure="cpu-share">
+  <figcaption>초당 요청에 따라 서버 A가 원했지만 못 쓴 CPU. 실선은 혼자일 때, 점선은 서버 B와 vCPU를 나눌 때다.</figcaption>
 </figure>
 
 혼자면 초당 100까지 원하는 CPU를 다 받는다. 둘이면 request 500m을 넘는 초당 50부터 모자라고, 초당 100에서는 각자 50건만 처리해 남는 요청이 대기 줄에 쌓인다. 둘 다 limit 1000m에는 닿지 않았으므로, 늘어나는 것은 CPU를 기다린 시간뿐이다.
@@ -314,6 +316,10 @@ setInterval(() => {
 ```
 
 ELU 0.9는 10ms 중 9ms 동안 루프가 다른 콜백을 돌고 있다는 뜻이다. 새 요청은 그 틈에서만 시작할 수 있어서, 1에 가까워질수록 대기가 쌓이고 응답 시간이 급격히 는다. 같은 순간 서버 전체 CPU 사용률은 8%다.
+
+<figure class="fig" data-figure="cpu-elu">
+  <figcaption>요청당 계산이 늘 때 ELU와 서버 CPU 사용률</figcaption>
+</figure>
 
 쿠버네티스에서도 같은 일이 생긴다. HPA(Horizontal Pod Autoscaler, 파드 수를 자동으로 늘리고 줄이는 기능)의 CPU 사용률은 request 대비 값이다. request 2000m인 Node.js 파드는 메인 스레드가 꽉 차도 사용률이 약 50%라, 목표를 70%로 둔 HPA는 파드를 늘리지 않는다.
 
