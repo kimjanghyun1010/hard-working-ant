@@ -54,7 +54,7 @@
       frame: (ctx, w, h, time, say) => {
         const s = hwa.steps(time, 3, STEP, HOLD), on = (j) => s.done || s.active === j, seen = (j) => s.done || s.active >= j;
         const tw0 = Math.min(100, Math.round(w * 0.26)), gx = tw0 + 26, gw = w - gx, nw = (gw - 32) / 3;
-        C.pill(ctx, 0, 0, s.done ? '세 층, 세 도구' : T[s.active].t, 'info');
+        C.pill(ctx, 0, 0, s.done ? '세 도구가 맡는 범위' : T[s.active].t, 'info');
         C.group(ctx, gx, 30, gw, 222, '클라우드 프로젝트', 47);
         ['VPC', '서브넷', '방화벽'].forEach((n, j) => C.card(ctx, { x: gx + 10 + j * (nw + 6), y: 56, w: nw, h: 32, t: n, size: 11 }, { lit: on(1) && seen(1) }));
         C.box(ctx, gx + 10, 100, gw - 20, 142, { fill: '#fff', stroke: on(1) ? U.accent : U.grid });

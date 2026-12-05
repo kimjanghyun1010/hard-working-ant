@@ -27,7 +27,7 @@ data:
 
 ## 암호문 방식
 
-git에서 비밀번호를 아예 빼면 되지 않나 싶지만, GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터(쿠버네티스가 관리하는 서버 묶음)를 맞추는 운영 방식이고, 배포 도구 Argo CD가 git을 읽어 그 내용을 클러스터에 올린다. 비밀번호도 어떤 꼴로든 git에 있어야 한다.
+git에서 비밀번호를 아예 빼면 되지 않나 싶지만 GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터(쿠버네티스가 관리하는 서버 묶음)를 맞추는 운영 방식이다. 배포 도구 Argo CD가 git을 읽어 그 내용을 클러스터에 올린다. 비밀번호도 어떤 꼴로든 git에 있어야 한다.
 
 git의 암호문을 받아 진짜 Secret으로 바꾸는 일은 클러스터 안 컨트롤러(객체를 지켜보다 정해진 일을 하는 프로그램)가 맡는다.
 
@@ -35,7 +35,7 @@ git의 암호문을 받아 진짜 Secret으로 바꾸는 일은 클러스터 안
 git → Argo CD → 컨트롤러 → Secret → 파드
 ```
 
-**Sealed Secrets**가 이 방식이다. 누구나 잠글 수 있지만 개인키로만 여는 공개키 암호를 쓴다. 컨트롤러가 처음 뜰 때 키 쌍을 만들고, 개발자는 공개키로 봉인한 SealedSecret만 git에 올린다. 개인키는 클러스터의 일반 Secret에 저장되고, 이 키를 잃으면 아무도 풀지 못한다.
+**Sealed Secrets**가 이 방식이다. 누구나 잠글 수 있지만 개인키로만 여는 공개키 암호를 쓴다. 컨트롤러가 처음 뜰 때 키 쌍을 만들고 개발자는 공개키로 봉인한 SealedSecret만 git에 올린다. 개인키는 클러스터의 일반 Secret에 저장된다. 이 키를 잃으면 아무도 풀지 못한다.
 
 ## 참조 방식
 
@@ -63,7 +63,7 @@ spec:
 
 ## Secret과 etcd
 
-클러스터의 모든 요청은 API 서버라는 창구로 들어가고, API 서버는 객체를 etcd에 쓴다. etcd는 클러스터의 모든 객체를 담는 키값 저장소이고, Secret은 `/registry/secrets/<네임스페이스>/<이름>` 키에 들어간다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
+클러스터의 모든 요청은 API 서버라는 창구로 들어가고, API 서버는 객체를 etcd에 쓴다. etcd는 클러스터의 모든 객체를 담는 키값 저장소다. Secret은 `/registry/secrets/<네임스페이스>/<이름>` 키에 들어간다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
 
 ```flow
 git → Argo CD → 컨트롤러 → API 서버(etcd) → 파드
@@ -81,9 +81,9 @@ API 서버는 기본 설정에서 Secret 값을 그대로 etcd에 쓴다. 아래
 - 네임스페이스에 파드를 만들 수 있는 사용자: 그 Secret을 붙인 파드를 띄워 읽는다.
 - etcd나 etcd 백업에 접근하는 사람: 파일만으로 읽는다.
 
-앞의 둘은 RBAC(역할마다 API 권한을 나누는 체계)로 좁힌다. 마지막 경로는 API 밖이라 RBAC가 닿지 않고, API 서버가 etcd에 쓰기 직전에 암호화해서 막는다(저장 시 암호화, encryption at rest). Sealed Secrets의 개인키도 일반 Secret이라, 암호화가 없으면 모든 SealedSecret을 푸는 키가 etcd에 평문으로 있다.
+앞의 둘은 RBAC(역할마다 API 권한을 나누는 체계)로 좁힌다. 마지막 경로는 API 밖이라 RBAC가 닿지 않고 API 서버가 etcd에 쓰기 직전에 암호화해서 막는다(저장 시 암호화, encryption at rest). Sealed Secrets의 개인키도 일반 Secret이라, 암호화가 없으면 모든 SealedSecret을 푸는 키가 etcd에 평문으로 있다.
 
-암호 키를 어디에 두느냐가 갈림길이다. `aescbc`, `aesgcm`, `secretbox`는 키가 컨트롤 플레인(API 서버와 etcd처럼 클러스터를 관리하는 구성 요소가 도는 서버)의 설정 파일에 있어서, 호스트를 털리면 키도 함께 털린다. `kms` v2는 키를 클러스터 밖 KMS(키를 보관하고 암호화를 대신 해 주는 서비스)에 둔다.
+암호화 방식은 암호 키를 두는 위치로 나뉜다. `aescbc`, `aesgcm`, `secretbox`는 키가 컨트롤 플레인(API 서버와 etcd처럼 클러스터를 관리하는 구성 요소가 도는 서버)의 설정 파일에 있어서 호스트를 털리면 키도 함께 털린다. `kms` v2는 키를 클러스터 밖 KMS(키를 보관하고 암호화를 대신 해 주는 서비스)에 둔다.
 
 ```yaml
 kind: EncryptionConfiguration
@@ -100,9 +100,9 @@ KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 �
   <figcaption>암호화 없음과 KMS v2에서 etcd 백업에 남는 값</figcaption>
 </figure>
 
-암호화가 없으면 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. KMS v2에서는 `k8s:enc:kms:v2:` 접두어가 붙은 암호문으로 남고, KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
+암호화가 없으면 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. KMS v2에서는 `k8s:enc:kms:v2:` 접두어가 붙은 암호문으로 남는다. KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
 
-암호화는 etcd에 쓰는 한 단계만 바꾼다. API로 읽으면 여전히 평문이 나오고, 켜기 전에 쓴 Secret은 다시 써야 암호화된다.
+암호화는 etcd에 쓰는 한 단계만 바꾼다. API로 읽으면 여전히 평문이 나온다. 켜기 전에 쓴 Secret은 다시 써야 암호화된다.
 
 ## 평문 시점
 
@@ -135,17 +135,17 @@ AVP는 values.yaml의 값 자리에 적은 `<path:company/dev#redis-password>`�
   <figcaption>자리표시자가 repo-server 안에서 값으로 바뀌는 흐름</figcaption>
 </figure>
 
-캐시는 값 교체도 막는다. repo-server는 같은 커밋이면 결과를 캐시에서 24시간 꺼내 쓰므로, 캐시를 버리는 Hard Refresh 전까지는 옛 값이 적용된다. 그러면 비밀번호 교체가 상관없는 다음 배포에 섞여 들어가서, Argo CD 문서도 이 방식을 권하지 않는다.
+캐시는 값 교체도 막는다. repo-server는 같은 커밋이면 결과를 캐시에서 24시간 꺼내 쓰므로, 캐시를 버리는 Hard Refresh 전까지는 옛 값이 적용된다. 그러면 비밀번호 교체가 상관없는 다음 배포에 섞여 들어가서 Argo CD 문서도 이 방식을 권하지 않는다.
 
 평문이 어느 시점에 생기든, 한 번 샌 값은 다음 교체 때까지 쓸 수 있다.
 
 ## Vault 리스
 
-AWS Secrets Manager와 Azure Key Vault는 넣어 둔 값을 꺼내 주는 저장소다. 여러 서비스가 같은 DB 계정을 나눠 쓰고, 값이 새면 다음 교체 때까지 쓸 수 있다. HashiCorp Vault는 요청마다 수명이 붙은 계정을 새로 만들어 이 시간을 줄인다.
+AWS Secrets Manager와 Azure Key Vault는 넣어 둔 값을 꺼내 주는 저장소다. 여러 서비스가 같은 DB 계정을 나눠 쓰고 값이 새면 다음 교체 때까지 쓸 수 있다. HashiCorp Vault는 요청마다 수명이 붙은 계정을 새로 만들어 이 시간을 줄인다.
 
 Vault가 내주는 동적 시크릿과 로그인 토큰에는 리스(lease)가 붙는다. 리스는 유효 시간(TTL)과 갱신 가능 여부를 담고, 서버 설정의 기본 TTL과 최대 TTL은 둘 다 768시간(32일)이다.
 
-database 시크릿 엔진은 비밀번호를 저장해 두지 않는다. 요청이 올 때마다 역할에 적은 SQL로 DB 계정을 새로 만들어 돌려주고, 리스가 끝나면 그 계정을 지운다.
+database 시크릿 엔진은 비밀번호를 저장해 두지 않는다. 요청이 올 때마다 역할에 적은 SQL로 DB 계정을 새로 만들어 돌려주고 리스가 끝나면 그 계정을 지운다.
 
 {% raw %}
 ```bash
@@ -161,7 +161,7 @@ vault read database/creds/app     # 읽을 때마다 새 계정과 lease_id
   <figcaption>TTL 1시간 동적 계정의 리스 만료와 연장</figcaption>
 </figure>
 
-그래서 동적 시크릿은 갱신을 대신 해 주는 Vault Agent 사이드카(같은 파드에서 함께 도는 보조 컨테이너)와 함께 쓴다. Agent는 값을 `/vault/secrets` 아래 메모리 볼륨에 파일로 쓰고, 리스를 다음 기준으로 관리한다.
+그래서 동적 시크릿은 갱신을 대신 해 주는 Vault Agent 사이드카(같은 파드에서 함께 도는 보조 컨테이너)와 함께 쓴다. Agent는 값을 `/vault/secrets` 아래 메모리 볼륨에 파일로 쓰고 리스를 다음 기준으로 관리한다.
 
 - 갱신할 수 있는 리스: TTL의 2/3가 지나면 연장한다.
 - 갱신할 수 없는 리스: TTL의 90%에서 새 값을 받아 파일을 다시 쓴다.

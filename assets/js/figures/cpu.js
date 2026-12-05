@@ -2,82 +2,6 @@
   const U = hwa.ui, C = hwa.cv;
   const JSFILL = '#e7f5ff', JSLINE = '#74c0fc';
 
-  // request on a 1 vCPU node: server A alone, then A and B at the same rate, swept up to 1000m each.
-  // Line: share of the CPU A wanted but did not get. Both servers: request 500m, limit 1000m.
-  {
-    const W = 10, PER = 100, DT = 0.5, ARR = 4, SHOW = 1, CAP = 6000;
-
-    const arrivals = (n, seed) => {
-      const a = [];
-      for (let p = 0; p < ARR; p++) for (let i = 0; i < n; i++) a.push(p * PER + ((i + 0.5 + 0.3 * Math.sin((i + 1) * 12.9898 + p * 78.233 + seed * 3.7)) * PER) / n);
-      return a.sort((x, y) => x - y);
-    };
-    // Servers with equal requests share 1 vCPU in 3ms turns (CFS splits its 6ms latency target between two). On 1 vCPU no server can pass limit 1000m, so nothing throttles.
-    const simShare = (rates) => {
-      const pods = Object.entries(rates).map(([id, r], k) => ({ id, rate: r, arr: arrivals(r, k), ai: 0, q: [], all: [] })), snaps = [];
-      let cur = null, left = 0;
-      for (let s = 0; s < CAP / DT; s++) {
-        const m = s * DT;
-        pods.forEach((p) => { while (p.ai < p.arr.length && p.arr[p.ai] <= m) { const r = { arrive: p.arr[p.ai++], rem: W, start: -1, end: -1 }; p.q.push(r); p.all.push(r); } });
-        const ready = pods.filter((p) => p.q.length);
-        if (!cur || !cur.q.length || (left <= 0 && ready.length > 1)) {
-          const nxt = ready.filter((p) => p !== cur)[0] || (cur && cur.q.length ? cur : null);
-          if (nxt !== cur || left <= 0) left = 3;
-          cur = nxt;
-        }
-        snaps.push({ run: cur ? cur.id : null });
-        if (cur) { const r = cur.q[0]; if (r.start < 0) r.start = m; r.rem -= DT; left -= DT; if (r.rem <= 1e-6) { r.end = m + DT; cur.q.shift(); } }
-        if (pods.every((p) => p.ai >= p.arr.length && !p.q.length)) break;
-      }
-      return { snaps, pods };
-    };
-    // One step of the sweep over two periods from the one on the clock: each server's CPU time against what its requests
-    // wanted, and how much longer each request took from its first turn on the vCPU to done than its 10ms of CPU.
-    const step = (n, rates) => {
-      const S = simShare(rates), p0 = SHOW * PER, win = S.snaps.slice(p0 / DT, (p0 + 2 * PER) / DT), out = {};
-      S.pods.forEach((p) => {
-        const used = win.filter((s) => s.run === p.id).length * DT, mine = p.all.filter((r) => r.arrive >= p0 && r.arrive < p0 + 2 * PER);
-        const share = Math.max(0, 1 - used / (2 * p.rate * W));
-        // shortcut: under 3% is arrival jitter across the period edge, shown as 0; lengthen the window to measure it.
-        out[p.id] = { share: share < 0.03 ? 0 : share, ratio: mine.reduce((a, r) => a + r.end - r.start, 0) / mine.length / W };
-      });
-      return { n, snaps: S.snaps, s: out };
-    };
-
-    // Not-got CPU against requests per second, alone and sharing one vCPU, on one chart.
-    document.querySelectorAll('[data-figure="cpu-share"]').forEach((root) => {
-      const RATES = [0, 2, 4, 5, 6, 7, 8, 9, 10];
-      const LINES = [
-        { label: '혼자', color: U.blue, pts: RATES.map((n) => [n * 10, n ? step(n, { A: n }).s.A.share * 100 : 0]) },
-        { label: '둘이 나눌 때', color: U.red, dash: true, pts: RATES.map((n) => [n * 10, n ? step(n, { A: n, B: n }).s.A.share * 100 : 0]) },
-      ];
-      const SEC = 5, HOLD = 2.5;
-      hwa.scene(root, {
-        height: 230, still: SEC + 1,
-        frame: (ctx, w, h, time, say) => {
-          const run = time % (SEC + HOLD), x = Math.min(1, run / SEC) * 100;
-          const px = 34, py = 20, pw = w - px - 8, ph = h - py - 40;
-          const Y = C.panel(ctx, px, py, pw, ph, { title: '못 쓴 CPU', max: 100, ticks: [[0, '0%'], [50, '50%'], [100, '100%']] });
-          const X = (v) => px + (v / 100) * pw;
-          C.dashed(ctx, X(50), py, X(50), py + ph, '#ced4da');
-          C.text(ctx, 'request 500m', X(50) + 4, py + 12, { size: 9 });
-          LINES.forEach((L) => {
-            const vis = L.pts.filter(([r]) => r <= x), nxt = L.pts.find(([r]) => r > x);
-            const last = vis[vis.length - 1], tip = nxt ? [x, last[1] + ((nxt[1] - last[1]) * (x - last[0])) / (nxt[0] - last[0])] : last;
-            ctx.save(); if (L.dash) ctx.setLineDash([6, 5]);
-            C.line(ctx, [...vis, tip].map(([r, v]) => [X(r), Y(v)]), L.color, 2);
-            ctx.restore();
-            C.dot(ctx, X(tip[0]), Y(tip[1]), L.color);
-            if (x >= 100) C.text(ctx, L.label, X(100) - 8, Y(tip[1]) - 10, { size: 10, weight: 700, color: L.color, align: 'right' });
-          });
-          [0, 50, 100].forEach((v) => C.text(ctx, `${v}`, X(v), py + ph + 14, { size: 10, align: 'center' }));
-          C.text(ctx, '서버마다 초당 요청', px + pw, py + ph + 30, { size: 10, align: 'right' });
-          say('vCPU 1개 노드에서 혼자면 초당 100까지 원하는 CPU를 다 받고, 둘이 나누면 초당 50부터 모자라 초당 100에서 절반을 못 쓴다.');
-        },
-      });
-    });
-  }
-
   // Group: figures drawn for one situation each (a bar with zooms, a dot grid, a queue, gauges, paired rows).
   {
     const TAU = Math.PI * 2;
@@ -209,7 +133,7 @@
             const ii = st.io.indexOf(id);
             return [vx - 30 - (ii + 0.5) * (cw + 6), iy];
           };
-          C.text(ctx, '실행 대기 줄', vx - 30, qy - 26, { size: 10, weight: 700, color: U.text, align: 'right' });
+          C.text(ctx, '실행 대기열', vx - 30, qy - 26, { size: 10, weight: 700, color: U.text, align: 'right' });
           C.arrow(ctx, [[vx - 26, qy], [vx - 4, qy]], 1, '#ced4da');
           C.box(ctx, vx, vy, 96, 80, { fill: U.plot, r: 8 });
           C.text(ctx, 'vCPU', vx + 48, vy + 14, { size: 10, weight: 700, color: U.text, align: 'center' });
@@ -248,6 +172,46 @@
       });
       return X;
     };
+
+    // request on one vCPU: A and B request 500m each, B wants 800m. Every 100ms A asks for 100m more and B gets the rest.
+    document.querySelectorAll('[data-figure="cpu-share"]').forEach((root) => {
+      const AS = [200, 300, 400, 500], BW = 800, SEC = 9, HOLD = 2.5, SPAN = AS.length * 100, segs = [];
+      AS.forEach((v, p) => {
+        for (let j = 0; j < 10; j++) segs.push([p * 100 + j * 10, p * 100 + j * 10 + 10, Math.floor((j + 1) * v / 1000) > Math.floor(j * v / 1000) ? 'cpu' : 'cpu2', '']);
+      });
+      const notes = AS.map((v) => {
+        const b = Math.min(BW, 1000 - v);
+        if (b === BW) return `A가 ${v}m만 써서 B가 남는 CPU를 빌려 ${BW}m을 다 쓴다.`;
+        return v === 500 ? `A가 request만큼 ${v}m을 쓰자 B는 자기 request ${b}m까지 밀려나 ${BW - b}m을 기다린다.` : `A가 ${v}m으로 늘자 B는 ${b}m만 받고 ${BW - b}m은 기다린다.`;
+      });
+      hwa.scene(root, {
+        height: 196, still: SEC,
+        frame: (ctx, w, h, time, say) => {
+          const t = Math.min(1, (time % (SEC + HOLD)) / SEC) * SPAN, p = Math.min(AS.length - 1, Math.floor(t / 100)), from = AS[Math.max(0, p - 1)];
+          const a = from + (AS[p] - from) * hwa.smooth(Math.min(1, (t - p * 100) / 30)), b = Math.min(BW, 1000 - a), miss = BW - b;
+          C.pill(ctx, 0, 0, 'vCPU 1개, A와 B 모두 request 500m');
+          const X = strip(ctx, 0, w, 46, [['vCPU', segs]], SPAN, t, { lh: 32, labelW: 40 });
+          AS.forEach((v, q) => {
+            if (q) C.dashed(ctx, X(q * 100), 42, X(q * 100), 82, '#ced4da');
+            if (t >= q * 100) C.text(ctx, `A ${v}m`, X(q * 100 + 50), 40, { size: 10, weight: 700, color: q === p ? U.blue : U.muted, align: 'center' });
+          });
+          C.dashed(ctx, X(t), 42, X(t), 82, U.now);
+          const M = (m) => 40 + (m / 1000) * (w - 40);
+          [['A', a, 108, U.blue], ['B', b, 150, U.purple]].forEach(([name, v, y, color]) => {
+            C.text(ctx, name, 0, y + 11, { size: 10, weight: 600, color: U.text, base: 'middle' });
+            C.box(ctx, M(0), y, M(1000) - M(0), 22, { fill: U.plot, stroke: U.plot, r: 4 });
+            block(ctx, M(0) + 1, y, M(v) - M(0) - 2, 22, color, `${Math.round(v)}m`);
+          });
+          C.box(ctx, M(0) - 3, 147, M(BW) - M(0) + 6, 28, { fill: 'rgba(0,0,0,0)', stroke: U.purple, dash: [4, 3], r: 6 });
+          C.text(ctx, `원하는 양 ${BW}m`, M(BW), 143, { size: 10, weight: 700, color: U.purple, align: 'right' });
+          hatchRect(ctx, M(b) + 1, 150, M(BW) - M(b) - 1, 22, U.red);
+          if (miss > 1) C.text(ctx, `대기 ${Math.round(miss)}m`, M((b + BW) / 2), 190, { size: 10, weight: 700, color: U.red, align: 'center' });
+          C.dashed(ctx, M(500), 104, M(500), 176, U.strong);
+          C.text(ctx, 'request 500m', M(500), 100, { size: 10, weight: 700, color: U.strong, align: 'center' });
+          say(notes[p]);
+        },
+      });
+    });
 
     // limit 500m: a 50ms quota tank drains while the container runs and refills at each 100ms period.
     document.querySelectorAll('[data-figure="cpu-cfs"]').forEach((root) => {
@@ -375,6 +339,49 @@
       });
     });
   }
+
+  // request/limit from the Pod spec down to the kernel: a fixed numbered map over control plane, node user space, kernel and hardware.
+  document.querySelectorAll('[data-figure="cpu-cgroup-path"]').forEach((root) => {
+    hwa.scene(root, {
+      height: 362,
+      fixed: true,
+      frame: (ctx, w, h, time, say) => {
+        const cw = Math.min(210, (w - 40) / 2), lx = 0, rx = w - cw, cl = lx + cw * 0.72, cr = rx + cw / 2;
+        const band = (y, label) => {
+          if (y) { ctx.save(); ctx.setLineDash([4, 4]); C.line(ctx, [[0, y], [w, y]], '#ced4da', 1); ctx.restore(); }
+          C.text(ctx, label, 0, y + 14, { size: 10, weight: 600 });
+        };
+        band(0, '컨트롤 플레인');
+        band(100, '노드: 사용자 공간');
+        band(196, '노드: 커널');
+        band(292, '하드웨어');
+        const B = {
+          api: { x: lx, y: 26, w: cw, h: 56, t: 'API 서버', s: 'request 500m, limit 1000m' },
+          kubelet: { x: lx, y: 124, w: cw, h: 52, t: 'kubelet', s: '노드 관리 프로그램' },
+          rt: { x: rx, y: 124, w: cw, h: 52, t: '런타임', s: 'containerd, runc' },
+          sched: { x: lx, y: 220, w: cw, h: 52, t: 'CPU 스케줄러', s: '스레드 차례 배분' },
+          cg: { x: rx, y: 220, w: cw, h: 52, t: 'cgroup 파일', s: 'cpu.weight, cpu.max' },
+        };
+        C.card(ctx, B.api);
+        C.card(ctx, B.kubelet);
+        C.card(ctx, B.rt);
+        C.card(ctx, B.sched, { fill: U.cell });
+        C.card(ctx, B.cg, { fill: U.cell });
+        const n = w < 500 ? 4 : 8, gap = 6, vw = (w - gap * (n - 1)) / n;
+        for (let i = 0; i < n; i++) C.card(ctx, { x: i * (vw + gap), y: 316, w: vw, h: 40, t: `vCPU ${i}`, size: 11 }, { lit: cl >= i * (vw + gap) && cl <= i * (vw + gap) + vw });
+        const P = [
+          [[cl, 82], [cl, 124]],
+          [[lx + cw, 150], [rx, 150]],
+          [[cr, 176], [cr, 220]],
+          [[rx, 246], [lx + cw, 246]],
+          [[cl, 272], [cl, 316]],
+        ];
+        P.forEach((p) => C.arrow(ctx, p, 1, U.accent, { width: 2 }));
+        P.forEach((p, i) => C.badge(ctx, p, i + 1, true));
+        say('request와 limit이 커널까지 가는 길: 1 API 서버에서 kubelet, 2 kubelet에서 런타임, 3 런타임이 cgroup 파일에 씀, 4 스케줄러가 cgroup 값을 읽음, 5 스레드를 vCPU에 올림');
+      },
+    });
+  });
 
   // Node.js process: main thread, kernel, libuv pool and V8 helpers. data-path picks the numbered path drawn on it.
   document.querySelectorAll('[data-figure="cpu-node-arch"]').forEach((root) => {
@@ -567,7 +574,7 @@
         const hw = side ? (w - 32) / 2 : w;
         HALVES.forEach((hf, i) => half(ctx, hf, side ? i * (hw + 32) : 0, side ? 0 : i * 235, hw, t, k));
         if (side) C.line(ctx, [[hw + 16, 0], [hw + 16, 220]], U.grid, 1);
-        say('하이퍼스레딩이 없으면 스레드 A가 메모리를 기다리는 동안 코어가 논다. 하이퍼스레딩이면 그 틈에 스레드 B가 계산한다.');
+        say('하이퍼스레딩이 없으면 스레드 A가 메모리를 기다리는 동안 코어가 논다. 하이퍼스레딩이면 A가 기다리는 중에 스레드 B가 계산한다.');
       },
     });
   });

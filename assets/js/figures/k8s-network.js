@@ -98,8 +98,8 @@
     const COLS = [['KUBE-SERVICES', 'SERVICES', ['10.96.0.10:53', '10.96.0.20:80', '…']], ['KUBE-SVC-API', 'SVC-API', ['1/3 확률', '1/2 확률', '나머지']], ['KUBE-SEP', 'SEP', ['10.244.1.5', '10.244.2.7', '10.244.2.8']]];
     const notes = [
       'kube-proxy가 EndpointSlice를 보고 nat 테이블에 Service마다, 엔드포인트마다 규칙을 깐다.',
-      '새 연결의 첫 패킷이 KUBE-SERVICES에서 자기 Service 줄을 찾고, 확률 갈래를 지나 DNAT된다.',
-      '다음 연결은 다른 갈래로 갈 수 있다. 같은 연결의 뒤 패킷은 conntrack이 기억한 파드로 간다.',
+      '새 연결의 첫 패킷이 KUBE-SERVICES에서 자기 Service 줄을 찾고, 확률 규칙을 지나 DNAT된다.',
+      '다음 연결은 다른 파드로 갈 수 있다. 같은 연결의 뒤 패킷은 conntrack이 기억한 파드로 간다.',
     ];
     hwa.scene(root, {
       height: 296, still: S.at(1) + LENS[1] + 1, scenes: S, notes,

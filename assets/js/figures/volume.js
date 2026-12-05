@@ -74,7 +74,7 @@
         const gut = small ? 44 : 60, top = 34, rh = 32, rg = 6;
         const ry = (i) => top + i * (rh + rg) + band(i) * 10, mid = (i) => ry(i) + rh / 2;
         const lane = gut + (small ? 92 : 250);
-        C.pill(ctx, 0, 0, '쓰기 하나가 지나는 층');
+        C.pill(ctx, 0, 0, '쓰기 하나가 지나는 저장 계층');
         BANDS.forEach(([name, a, b]) => {
           const y0 = ry(a) - 5, y1 = ry(b) + rh + 5;
           C.box(ctx, 0, y0, w, y1 - y0, { fill: U.plot, r: 9 });
