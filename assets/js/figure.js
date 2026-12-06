@@ -55,13 +55,13 @@ hwa.loopScenes = (sec, hold, n) => ({ n, at: (i) => i * (sec + hold), of: (t) =>
 // scenes = { n, at(i) -> start time, of(t) -> index } adds numbered buttons that show and jump to each scene.
 // The figcaption moves inside the card as its one-line note; notes[i] replaces it per scene, numbered ①②③.
 // demo = { modes: [labels], sec, hold } plays each mode in turn like a scene; buttons show the mode names.
-// fixed = true draws one still picture: no playback, no click to pause.
+// fixed = true draws one still picture: no playback, no click to pause. height may be a function of the width.
 // ui = { mode, runAt } reaches frame: the mode on screen and when its run started.
 const NUM = '①②③④⑤⑥';
 hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo, fixed }) => {
   root.insertAdjacentHTML('afterbegin', `<div class="cv-box${fixed ? ' cv-fixed' : '" title="클릭하면 멈추거나 다시 재생한다'}"><canvas role="img"></canvas></div>`);
   const box = root.querySelector('.cv-box'), canvas = box.querySelector('canvas'), ctx = canvas.getContext('2d');
-  let w = 0, t = hwa.reduced ? still : 0, label = '', ctl, shown = -1, noted = -1;
+  let w = 0, H = 0, t = hwa.reduced ? still : 0, label = '', ctl, shown = -1, noted = -1;
   const say = (text) => { if (text !== label) { label = text; canvas.setAttribute('aria-label', text); } };
   const ui = { mode: 0, runAt: null };
   const len = demo ? (demo.sec ?? 8) + (demo.hold ?? 2) : 0;
@@ -95,11 +95,11 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo, fixed }) => 
     box.append(nav);
   }
   const render = () => {
-    ctx.clearRect(0, 0, w, height);
+    ctx.clearRect(0, 0, w, H);
     // A split scene plays once, holds its last frame for 1.6s, then repeats; short step scenes stay readable.
     const tt = only !== null ? start + Math.min(t % (span + 1.6), span - 0.01) : t;
     if (demo) { ui.mode = scenes.of(tt); ui.runAt = tt - (tt % len); }
-    frame(ctx, w, height, tt, say, ui);
+    frame(ctx, w, H, tt, say, ui);
     const cur = nav ? scenes.of(tt) : -1;
     if (nav && cur !== shown) { shown = cur; nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', i === cur)); }
     if (only !== null) {
@@ -113,9 +113,10 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo, fixed }) => 
   const fit = () => {
     const dpr = window.devicePixelRatio || 1;
     w = canvas.clientWidth;
+    H = typeof height === 'function' ? height(w) : height;
     canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(height * dpr);
-    canvas.style.height = `${height}px`;
+    canvas.height = Math.round(H * dpr);
+    canvas.style.height = `${H}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     render();
   };
