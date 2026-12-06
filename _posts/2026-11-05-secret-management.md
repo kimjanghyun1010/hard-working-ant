@@ -8,38 +8,15 @@ scripts: [figures/secret-management.js]
 hero_figure: secret-management-overview
 ---
 
-## 전체 구조
-
-DB 비밀번호를 git에서 빼도 기본 구성이면 클러스터 안 etcd에 평문으로 남아 백업 파일만 열면 읽힌다. 비밀번호가 git에서 파드 안 앱까지 가는 동안 여러 구성 요소를 거치며 평문으로 돌아오기 때문이다. 아래 그림이 External Secrets Operator로 구성한 전체 경로다.
-
-<figure class="fig" data-figure="secret-management-overview">
-  <figcaption>참조(보라)가 평문(주황)이 되어 앱까지 가는 여섯 단계</figcaption>
-</figure>
-
-1. git에 올린 ExternalSecret(참조)을 Argo CD가 읽는다.
-2. Argo CD가 ExternalSecret을 클러스터에 적용하고 ESO가 받는다.
-3. ESO가 외부 저장소에 값을 묻고 평문 값을 받는다.
-4. ESO가 Secret을 만들고 API 서버가 etcd에 쓴다.
-5. kubelet이 API 서버에서 Secret을 받아 파드 볼륨에 파일로 쓴다.
-6. 앱이 볼륨 파일이나 환경 변수로 값을 읽는다.
-
-등장하는 구성 요소는 이렇다.
-
-- **Secret**: 비밀번호 같은 값을 담아 파드에 넘기는 쿠버네티스 객체.
-- **파드**: 컨테이너를 묶은 실행 단위. 앱이 여기서 돈다.
-- **Argo CD**: git을 읽어 그 내용을 클러스터(쿠버네티스가 관리하는 서버 묶음)에 올리는 배포 도구.
-- **ESO**: External Secrets Operator. 외부 저장소에서 값을 읽어 Secret을 만드는 컨트롤러.
-- **외부 저장소**: AWS Secrets Manager 같은 클라우드 시크릿 저장소.
-- **API 서버와 etcd**: 클러스터의 모든 요청을 받는 창구와 클러스터의 모든 객체를 담는 키값 저장소.
-- **kubelet**: 노드(서버 한 대)마다 돌며 파드에 Secret을 넘기는 프로그램.
-
 ## ① git → Argo CD
+
+DB 비밀번호를 git에서 빼도 기본 구성이면 클러스터 안 etcd에 평문으로 남아 백업 파일만 열면 읽힌다. 클러스터는 쿠버네티스가 관리하는 서버 묶음이고 etcd는 클러스터의 모든 객체를 담는 키값 저장소다. External Secrets Operator로 구성해도 비밀번호는 git에서 파드 안 앱까지 가는 동안 여러 구성 요소를 거치며 평문으로 돌아온다. 파드는 컨테이너를 묶은 실행 단위로 앱이 여기서 돈다.
 
 <figure class="fig" data-figure="secret-management-step-1">
   <figcaption>① git에는 값 대신 참조만 두고 Argo CD가 읽는다</figcaption>
 </figure>
 
-Secret을 적은 YAML 파일을 그대로 git에 올리면 저장소를 읽는 누구나 비밀번호를 읽는다. `data`의 값은 알아보기 어려운 문자열이지만 암호가 아니다. base64는 바이너리 값도 YAML에 담으려는 표기법이라 키 없이 되돌린다.
+Secret은 비밀번호 같은 값을 담아 파드에 넘기는 쿠버네티스 객체다. Secret을 적은 YAML 파일을 그대로 git에 올리면 저장소를 읽는 누구나 비밀번호를 읽는다. `data`의 값은 알아보기 어려운 문자열이지만 암호가 아니다. base64는 바이너리 값도 YAML에 담으려는 표기법이라 키 없이 되돌린다.
 
 ```yaml
 kind: Secret
@@ -49,7 +26,7 @@ data:
 
 한 번 푸시한 값은 커밋을 지워도 히스토리와 모든 클론에 남는다. 그래서 값을 바꾸는 것 말고는 되돌릴 방법이 없다.
 
-보통 git에서 비밀번호를 아예 빼면 된다고 생각하지만 GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터를 맞추는 운영 방식이다. Argo CD가 git을 읽어 그 내용을 클러스터에 올리므로 비밀번호도 어떤 꼴로든 git에 있어야 한다. 그래서 git에는 평문 대신 암호문이나 "어느 저장소의 어느 값"이라는 참조만 둔다.
+보통 git에서 비밀번호를 아예 빼면 된다고 생각하지만 GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터를 맞추는 운영 방식이다. Argo CD는 git을 읽어 그 내용을 클러스터에 올리는 배포 도구라 비밀번호도 어떤 꼴로든 git에 있어야 한다. 그래서 git에는 평문 대신 암호문이나 "어느 저장소의 어느 값"이라는 참조만 둔다.
 
 ## ② Argo CD → ESO
 
@@ -70,11 +47,11 @@ spec:
 ```
 
 - `refreshInterval`: 저장소를 다시 읽는 주기. 기본 1시간이다.
-- `secretStoreRef`: 읽을 외부 저장소.
+- `secretStoreRef`: 읽을 외부 저장소. AWS Secrets Manager 같은 클라우드 시크릿 저장소다.
 - `remoteRef`: 저장소 안의 경로 `company/dev`와 그 안의 항목 `redis-password`.
 - `secretKey`: 만들 Secret 안에서 값이 들어갈 키 이름.
 
-ESO는 이 객체를 지켜보다 정해진 일을 하는 컨트롤러다. 이 단계까지 Argo CD가 다루는 것은 참조뿐이다.
+ESO(External Secrets Operator)는 이 객체를 지켜보다 외부 저장소에서 값을 읽어 Secret을 만드는 컨트롤러다. 이 단계까지 Argo CD가 다루는 것은 참조뿐이다.
 
 ## ③ ESO → 외부 저장소
 
@@ -102,7 +79,7 @@ ESO가 만든 Secret은 API 서버로 들어간다. 클러스터의 모든 요�
   <figcaption>⑤ kubelet이 watch로 받은 Secret을 파드 볼륨 파일로 쓴다</figcaption>
 </figure>
 
-kubelet은 파드에 Secret을 파일이나 환경 변수로 넘긴다. API 서버를 watch해서 Secret을 받는다. watch는 객체가 바뀌면 API 서버가 바로 알려 주는 구독 방식이다.
+kubelet은 노드(서버 한 대)마다 돌며 파드에 Secret을 파일이나 환경 변수로 넘기는 프로그램이다. API 서버를 watch해서 Secret을 받는다. watch는 객체가 바뀌면 API 서버가 바로 알려 주는 구독 방식이다.
 
 Secret을 볼륨으로 붙였다면 kubelet이 watch로 변경을 받아 파일을 고친다. 볼륨은 파드 안 디렉터리에 붙이는 저장 공간이다. 파드 볼륨에 반영되기까지는 동기화 주기(`syncFrequency`, 기본 1분)에 캐시 전파 지연을 더한 만큼 걸린다.
 

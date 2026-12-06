@@ -53,44 +53,64 @@
     C.text(ctx, line, lx, ly + 0.5, { size, weight: 700, color, base: 'middle' });
   });
 
-  // Sequence diagram. items: ['act', col, y0, y1, colour], ['tag', col, y, text], ['msg', from, to, y, text, colour, dashed],
-  // ['note', col, y, text, colour, align], ['time', y, text]; col may sit between columns (1.5).
-  const seq = (root, { cols, height, items, L = 0 }) => hwa.scene(root, {
-    height, fixed: true,
-    frame: (ctx, w) => {
-      const small = w < 480, n = cols.length, cw = (w - L) / n, X = (c) => L + cw * (c + 0.5), hh = 40;
-      const of = (k) => items.filter((it) => it[0] === k).map((it) => it.slice(1));
-      cols.forEach((col, c) => {
-        const [t, s] = [].concat(col), bw = Math.min(cw - 8, 170);
-        C.line(ctx, [[X(c), hh], [X(c), height - 4]], '#cbd5e1', 1);
-        card(ctx, { x: X(c) - bw / 2, y: 0, w: bw, h: hh, t, s, size: small ? 11.5 : 12.5 });
-      });
-      of('act').forEach(([c, y0, y1, col = T.orange]) => {
-        ctx.beginPath(); ctx.roundRect(X(c) - 6, y0, 12, y1 - y0, 3); ctx.fillStyle = col[0]; ctx.fill();
-        ctx.strokeStyle = col[2]; ctx.lineWidth = 1; ctx.stroke();
-      });
-      of('time').forEach(([y, s]) => C.text(ctx, s, 0, y, { size: 11, weight: 600, color: U.text, base: 'middle' }));
-      of('msg').forEach(([a, b, y, s, col = BLUE, dash]) => {
-        const x0 = X(a) + (b > a ? 7 : -7), x1 = X(b) + (b > a ? -7 : 7), size = small ? 11 : 12, lw = tw(ctx, s, size, 700), mx = (x0 + x1) / 2;
-        C.arrow(ctx, [[x0, y], [x1, y]], 1, col, { width: 1.8, dash: dash ? [4, 3] : null });
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(mx - lw / 2 - 2, y - 6 - size, lw + 4, size + 2);
-        C.text(ctx, s, mx, y - 6, { size, weight: 700, color: col, align: 'center' });
-      });
-      of('tag').forEach(([c, y, s, col = T.orange]) => tag(ctx, s, X(c), y, col));
-      of('note').forEach(([c, y, s, col, align = 'center']) => note(ctx, s, X(c) + ({ left: 12, right: -12 }[align] || 0), y, col, align, small ? 12 : 13));
-    },
-  });
+  const alpha = (ctx, a, fn) => { if (a <= 0) return; ctx.save(); ctx.globalAlpha = Math.min(1, a); fn(); ctx.restore(); };
 
-  // Time series: panels share one x axis, state rows sit under them, events cut across both.
+  // Sequence diagram played top to bottom: a dashed time cursor sweeps down and each item appears as it is reached.
+  // items: ['act', col, y0, y1, colour], ['tag', col, y, text, colour], ['msg', from, to, y, text, colour, dashed],
+  // ['time', y, text], ['gap', y0, y1, text] (bracket in the left margin); col may sit between columns (1.5).
+  const SWEEP = 40, HOLD = 2.6;
+  const yOf = (it) => (it[0] === 'msg' ? it[3] : it[0] === 'time' || it[0] === 'gap' ? it[1] : it[2]);
+  const seq = (root, { cols, height, items, L = 0 }) => {
+    const y0 = Math.min(...items.map(yOf)) - 14, y1 = Math.max(...items.map((it) => (it[0] === 'act' ? it[3] : it[0] === 'gap' ? it[2] : yOf(it)))) + 24;
+    const dur = (y1 - y0) / SWEEP;
+    hwa.scene(root, {
+      height, still: dur,
+      frame: (ctx, w, h, time) => {
+        const at = y0 + Math.min(time % (dur + HOLD), dur) * SWEEP, on = (y) => hwa.smooth((at - y) / 22);
+        const small = w < 480, n = cols.length, cw = (w - L) / n, X = (c) => L + cw * (c + 0.5), hh = 40;
+        const of = (k) => items.filter((it) => it[0] === k).map((it) => it.slice(1));
+        cols.forEach((col, c) => {
+          const [t, s] = [].concat(col), bw = Math.min(cw - 8, 170);
+          C.line(ctx, [[X(c), hh], [X(c), height - 4]], '#cbd5e1', 1);
+          card(ctx, { x: X(c) - bw / 2, y: 0, w: bw, h: hh, t, s, size: small ? 11.5 : 12.5 });
+        });
+        if (at < y1 - 1) C.dashed(ctx, 0, at, w, at, '#dee2e6');
+        of('act').forEach(([c, a, b, col = T.orange]) => {
+          const e = Math.min(b, at);
+          if (e <= a) return;
+          ctx.beginPath(); ctx.roundRect(X(c) - 6, a, 12, e - a, 3); ctx.fillStyle = col[0]; ctx.fill();
+          ctx.strokeStyle = col[2]; ctx.lineWidth = 1; ctx.stroke();
+        });
+        of('gap').forEach(([a, b, s]) => alpha(ctx, on(b), () => {
+          C.line(ctx, [[10, a], [4, a], [4, b], [10, b]], ORANGE, 1.6);
+          C.text(ctx, s, 8, (a + b) / 2, { size: 11, weight: 700, color: ORANGE, base: 'middle' });
+        }));
+        of('time').forEach(([y, s]) => alpha(ctx, on(y), () => C.text(ctx, s, 0, y, { size: 11, weight: 600, color: U.text, base: 'middle' })));
+        of('msg').forEach(([a, b, y, s, col = BLUE, dash]) => {
+          const x0 = X(a) + (b > a ? 7 : -7), x1 = X(b) + (b > a ? -7 : 7), size = small ? 11 : 12, lw = tw(ctx, s, size, 700), mx = (x0 + x1) / 2, k = on(y);
+          C.arrow(ctx, [[x0, y], [x1, y]], k, col, { width: 1.8, dash: dash ? [4, 3] : null });
+          alpha(ctx, k, () => {
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(mx - lw / 2 - 2, y - 6 - size, lw + 4, size + 2);
+            C.text(ctx, s, mx, y - 6, { size, weight: 700, color: col, align: 'center' });
+          });
+        });
+        of('tag').forEach(([c, y, s, col = T.orange]) => alpha(ctx, on(y), () => tag(ctx, s, X(c), y, col)));
+      },
+    });
+  };
+
+  // Time series drawn left to right: panels share one x axis, state rows sit under them, events cut across both.
   // panels { title, h, max, ticks, refs, lines }, rows { name, segs [a, b, text, style] }, notes [x, panel, v, text, colour, align].
   const SEG = { plain: T.white, wait: T.orange, off: T.gray, bad: ['#fff5f5', RED, '#fca5a5'] };
+  const TS_SEC = 6;
   const ts = (root, { xmin = 0, xmax, panels, rows = [], events = [], bands = [], notes = [], xticks = [] }) => {
     const TOP = events.length ? 40 : 8, GAP = 10, RH = 26;
     const height = TOP + panels.reduce((a, p) => a + p.h + GAP, 0) + rows.length * (RH + 4) + 22;
     hwa.scene(root, {
-      height, fixed: true,
-      frame: (ctx, w) => {
+      height, still: TS_SEC,
+      frame: (ctx, w, h, time) => {
+        const now = xmin + (xmax - xmin) * Math.min(time % (TS_SEC + HOLD), TS_SEC) / TS_SEC;
         const small = w < 480, x0 = small ? 60 : 72, x1 = w - 8, X = (v) => x0 + ((v - xmin) / (xmax - xmin)) * (x1 - x0);
         let y = TOP;
         const P = panels.map((p) => { const o = { ...p, y, Y: ((y0) => (v) => y0 + p.h - 6 - (v / p.max) * (p.h - 12))(y) }; y += p.h + GAP; return o; });
@@ -104,39 +124,40 @@
             C.text(ctx, s, x0 - 6, yy, { size: 11, color: U.text, align: 'right', base: 'middle' });
           });
         });
+        R.forEach((r) => C.text(ctx, r.name, x0 - 6, r.y + RH / 2, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' }));
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, X(now), h); ctx.clip();
         bands.forEach(([a, b]) => { ctx.fillStyle = 'rgba(250,82,82,0.14)'; ctx.fillRect(X(a), TOP, X(b) - X(a), bottom - TOP); });
+        P.forEach((p) => (p.lines || []).forEach(({ pts, color = U.blue, end }) => {
+          const q = pts.map(([a, v]) => [X(a), p.Y(v)]), [ex, ey] = q[q.length - 1];
+          C.line(ctx, q, color, 2.4);
+          if (end) [[-4, -4, 4, 4], [4, -4, -4, 4]].forEach(([a, b, c, d]) => C.line(ctx, [[ex + a, ey + b], [ex + c, ey + d]], RED, 2.4));
+        }));
+        R.forEach((r) => r.segs.forEach(([a, b, s, st = 'plain']) => {
+          const col = SEG[st], bx = X(Math.max(a, xmin)), bw = X(Math.min(b, xmax)) - bx;
+          ctx.beginPath(); ctx.roundRect(bx + 0.5, r.y + 0.5, bw - 1, RH - 1, 4); ctx.fillStyle = col[0]; ctx.fill();
+          if (st === 'bad') { ctx.fillStyle = C.hatch(ctx, '#fca5a5'); ctx.fill(); }
+          ctx.strokeStyle = col[2]; ctx.lineWidth = 1; ctx.stroke();
+          const lw = tw(ctx, s || '', 11, 700);
+          if (!s || lw + 10 > bw || Math.min(b, xmax) > now) return;
+          ctx.fillStyle = col[0]; ctx.fillRect(bx + bw / 2 - lw / 2 - 3, r.y + 5, lw + 6, RH - 10);
+          C.text(ctx, s, bx + bw / 2, r.y + RH / 2 + 0.5, { size: 11, weight: 700, color: col[1], align: 'center', base: 'middle' });
+        }));
+        ctx.restore();
         P.forEach((p) => {
           note(ctx, p.title, x0 + 8, p.y + 14, U.strong, 'left', 11.5);
           (p.refs || []).forEach(([v, s, col, at]) => {
             C.dashed(ctx, x0, p.Y(v), x1, p.Y(v), col);
             C.text(ctx, s, at === undefined ? x1 - 6 : X(at), p.Y(v) - 7, { size: 11, weight: 700, color: col, align: at === undefined ? 'right' : 'center' });
           });
-          (p.lines || []).forEach(({ pts, color = U.blue, end }) => {
-            const q = pts.map(([a, v]) => [X(a), p.Y(v)]), [ex, ey] = q[q.length - 1];
-            C.line(ctx, q, color, 2.4);
-            if (end) [[-4, -4, 4, 4], [4, -4, -4, 4]].forEach(([a, b, c, d]) => C.line(ctx, [[ex + a, ey + b], [ex + c, ey + d]], RED, 2.4));
-          });
         });
-        R.forEach((r) => {
-          C.text(ctx, r.name, x0 - 6, r.y + RH / 2, { size: 11, weight: 700, color: U.text, align: 'right', base: 'middle' });
-          r.segs.forEach(([a, b, s, st = 'plain']) => {
-            const col = SEG[st], bx = X(Math.max(a, xmin)), bw = X(Math.min(b, xmax)) - bx;
-            ctx.beginPath(); ctx.roundRect(bx + 0.5, r.y + 0.5, bw - 1, RH - 1, 4); ctx.fillStyle = col[0]; ctx.fill();
-            if (st === 'bad') { ctx.fillStyle = C.hatch(ctx, '#fca5a5'); ctx.fill(); }
-            ctx.strokeStyle = col[2]; ctx.lineWidth = 1; ctx.stroke();
-            const lw = tw(ctx, s || '', 11, 700);
-            if (!s || lw + 10 > bw) return;
-            ctx.fillStyle = col[0]; ctx.fillRect(bx + bw / 2 - lw / 2 - 3, r.y + 5, lw + 6, RH - 10);
-            C.text(ctx, s, bx + bw / 2, r.y + RH / 2 + 0.5, { size: 11, weight: 700, color: col[1], align: 'center', base: 'middle' });
-          });
-        });
-        events.forEach(([a, s, col, row = 0]) => {
+        events.filter(([a]) => now >= a).forEach(([a, s, col, row = 0]) => {
           const lw = tw(ctx, s, 11, 700), ly = row ? 29 : 11;
           C.dashed(ctx, X(a), ly + 7, X(a), bottom, col);
           C.text(ctx, s, clamp(X(a) - lw / 2, 0, w - lw), ly, { size: 11, weight: 700, color: col, base: 'middle' });
         });
+        if (now < xmax) C.dashed(ctx, X(now), TOP, X(now), bottom, U.muted);
         xticks.forEach(([v, s, align = 'center']) => C.text(ctx, s, X(v), bottom + 14, { size: 11, color: U.text, align, base: 'middle' }));
-        notes.forEach(([a, pi, v, s, col, align = 'center', size]) => note(ctx, s, X(a), P[pi].Y(v), col, align, size || (small ? 12 : 13)));
+        notes.filter(([a]) => now >= a).forEach(([a, pi, v, s, col, align = 'center', size]) => note(ctx, s, X(a), P[pi].Y(v), col, align, size || (small ? 12 : 13)));
       },
     });
   };
@@ -154,77 +175,70 @@
         { name: 'v2 기동', segs: K.map((k) => [at(k), at(k) + D, '기동', 'wait']) },
         { name: 'v1 종료', segs: K.map((k) => [at(k) + (i ? D : 0), at(k) + (i ? D : 0) + 0.5, '', 'off']) },
       ],
-      notes: [i ? [3.5, 0, 2, '배포 내내 4개', GREEN] : [3.5, 0, 1.7, 'v2가 기동하는 동안 3개로 버틴다', RED]],
+      notes: i ? [] : [[1.0, 0, 2.3, '3개', RED]],
     });
   });
 
   // Startup: liveness defaults (period 10s, failureThreshold 3) against a 60s start. Backoff 10s then 20s per pod-lifecycle docs.
   const APP = ['kubelet', ['앱 컨테이너', 'JVM, 기동 60초']];
   each('startup', (root, i) => seq(root, i ? {
-    cols: APP, L: 44, height: 292,
+    cols: APP, L: 44, height: 286,
     items: [
-      ['act', 1, 66, 196], ['tag', 1, 84, '기동 중'],
+      ['act', 1, 66, 210], ['tag', 1, 84, '기동 중'],
       ['time', 66, '0초'], ['msg', 0, 1, 66, '컨테이너 시작'],
       ['time', 116, '10초'], ['msg', 0, 1, 116, 'startup 실패 1/30', ORANGE],
       ['time', 150, '50초'], ['msg', 0, 1, 150, 'startup 실패 5/30', ORANGE],
-      ['note', 0.3, 170, '30번까지는 재시작하지 않는다', ORANGE],
       ['time', 210, '60초'], ['msg', 0, 1, 210, 'startup 성공'],
-      ['time', 248, '70초'], ['msg', 0, 1, 248, 'liveness 성공'],
-      ['note', 0.5, 274, '60초 기동을 끝까지 기다린다', GREEN],
+      ['tag', 1, 232, '기동 완료', T.blue],
+      ['time', 264, '70초'], ['msg', 0, 1, 264, 'liveness 성공'],
     ],
   } : {
-    cols: APP, L: 44, height: 418,
+    cols: APP, L: 44, height: 400,
     items: [
       ['act', 1, 66, 206], ['tag', 1, 84, '기동 중'], ['act', 1, 284, 352], ['tag', 1, 302, '기동 중'],
       ['time', 66, '0초'], ['msg', 0, 1, 66, '컨테이너 시작'],
       ['time', 116, '10초'], ['msg', 0, 1, 116, 'liveness 실패 1/3', RED],
       ['time', 146, '20초'], ['msg', 0, 1, 146, 'liveness 실패 2/3', RED],
       ['time', 176, '30초'], ['msg', 0, 1, 176, 'liveness 실패 3/3', RED],
-      ['msg', 0, 1, 206, '컨테이너 재시작', RED],
-      ['note', 0.5, 228, '기동 30초째에 끊긴다', RED],
-      ['time', 284, '40초'], ['msg', 0, 1, 284, '10초 대기 뒤 다시 시작'],
+      ['msg', 0, 1, 206, '컨테이너 재시작', RED], ['tag', 1, 228, '기동 30/60초', T.red],
+      ['time', 284, '40초'], ['msg', 0, 1, 284, 'backoff 10초 뒤 시작'],
       ['time', 322, '70초'], ['msg', 0, 1, 322, 'liveness 실패 3/3', RED],
-      ['msg', 0, 1, 352, '컨테이너 재시작', RED],
-      ['note', 0.5, 376, '60초 기동을 한 번도 끝내지 못한다', RED],
-      ['note', 0.5, 400, '재시작 대기는 10초, 20초로 늘어난다', U.strong],
+      ['msg', 0, 1, 352, '컨테이너 재시작', RED], ['tag', 1, 376, 'CrashLoopBackOff', T.red],
     ],
   }));
 
   // Readiness: new pod C joins the endpoints at Running (no probe) or once its probe passes.
   const SVC = ['클라이언트', 'Service', ['파드 A, B', '기존 파드'], ['파드 C', '새 파드']];
   each('readiness', (root, i) => seq(root, i ? {
-    cols: SVC, height: 414,
+    cols: SVC, height: 366,
     items: [
-      ['act', 3, 60, 266], ['tag', 3, 78, '기동 중'],
+      ['act', 3, 60, 248], ['tag', 3, 78, '기동 중'], ['act', 3, 248, 348, T.blue],
       ['msg', 3, 1, 108, 'readiness 실패, 제외', ORANGE, true],
       ['msg', 0, 1, 148, 'GET /orders'], ['msg', 1, 2, 178, 'GET /orders'], ['msg', 2, 0, 208, '200 OK', BLUE, true],
-      ['note', 1.5, 234, 'C를 건너뛰고 A, B로만 보낸다', GREEN],
-      ['msg', 3, 1, 266, 'readiness 통과, Ready', PURPLE, true],
-      ['msg', 0, 1, 306, 'GET /orders'], ['msg', 1, 3, 336, 'GET /orders'], ['msg', 3, 0, 366, '200 OK', BLUE, true],
-      ['note', 1.5, 396, '실패 0건: 통과한 뒤에야 C로 간다', GREEN],
+      ['msg', 3, 1, 248, 'readiness 통과, Ready', PURPLE, true],
+      ['msg', 0, 1, 288, 'GET /orders'], ['msg', 1, 3, 318, 'GET /orders'], ['msg', 3, 0, 348, '200 OK', BLUE, true],
     ],
   } : {
-    cols: SVC, height: 350,
+    cols: SVC, height: 330,
     items: [
       ['act', 3, 60, 318], ['tag', 3, 78, '기동 중'],
       ['msg', 3, 1, 108, '검사 없이 바로 Ready', PURPLE, true],
       ['msg', 0, 1, 148, 'GET /orders'], ['msg', 1, 2, 178, 'GET /orders'], ['msg', 2, 0, 208, '200 OK', BLUE, true],
       ['msg', 0, 1, 248, 'GET /orders'], ['msg', 1, 3, 278, 'GET /orders'], ['msg', 3, 0, 308, 'connection refused', RED],
-      ['note', 1.5, 334, '기동이 끝날 때까지 C로 간 요청은 실패한다', RED],
     ],
   }));
 
   // Step 4: C passes readiness, EndpointSlice marks it ready, kube-proxy rewrites the node rules, then requests reach C.
   each('sync', (root) => seq(root, {
-    cols: ['kubelet', ['EndpointSlice', 'API 서버'], ['kube-proxy', '노드 규칙'], '파드 C'], height: 326,
+    cols: ['kubelet', ['EndpointSlice', 'API 서버'], ['kube-proxy', '노드 규칙'], '파드 C'], height: 300,
     items: [
       ['act', 2, 196, 246, T.blue],
       ['msg', 0, 3, 70, 'GET /ready'], ['msg', 3, 0, 100, '200 OK', BLUE, true],
       ['msg', 0, 1, 140, 'C Ready', PURPLE],
       ['msg', 1, 2, 180, 'ready: true', PURPLE],
-      ['note', 2, 212, 'iptables에 C 추가\n최소 1초 간격', BLUE, 'left'],
+      ['tag', 2, 221, 'iptables +C', T.blue],
+      ['gap', 140, 246, '≥1초'],
       ['msg', 2, 3, 280, 'GET /orders'],
-      ['note', 1.5, 308, 'Ready가 된 순간과 규칙 반영 사이에 시차가 있다', ORANGE],
     ],
   }));
 
@@ -237,12 +251,12 @@
       lines: [{ pts: i ? [[-1, 0], [7, 0]] : [[-1, 0], [0.3, 0], [0.3, 50], [2, 50], [2, 0], [7, 0]] }],
     }],
     rows: [
-      { name: '파드 A', segs: i ? [[-1, 0, '처리'], [0, 5, 'preStop: 요청 계속 처리', 'wait'], [5, 7, '종료', 'off']] : [[-1, 0, '처리'], [0, 0.3, '', 'wait'], [0.3, 7, '프로세스 종료됨', 'bad']] },
+      { name: '파드 A', segs: i ? [[-1, 0, '처리'], [0, 5, 'preStop 5초', 'wait'], [5, 7, '종료', 'off']] : [[-1, 0, '처리'], [0, 0.3, '', 'wait'], [0.3, 7, '종료', 'bad']] },
       { name: '노드 규칙', segs: [[-1, 2, 'A 있음'], [2, 7, 'A 빠짐', 'off']] },
     ],
-    events: i ? [[0, '삭제, preStop 시작', ORANGE, 0], [2, '규칙에서 빠짐', U.strong, 1], [5, 'SIGTERM', RED, 0]]
-      : [[0, '삭제, SIGTERM', RED, 0], [2, '규칙에서 빠짐', U.strong, 1]],
-    notes: [i ? [3.1, 0, 45, '실패 0건\n규칙에서 먼저 빠진다', GREEN] : [2.25, 0, 38, '이 2초 동안\nA로 간 요청이 실패한다', RED, 'left']],
+    events: i ? [[0, '삭제', ORANGE, 0], [2, '규칙 제외', U.strong, 1], [5, 'SIGTERM', RED, 0]]
+      : [[0, '삭제, SIGTERM', RED, 0], [2, '규칙 제외', U.strong, 1]],
+    notes: i ? [] : [[2.25, 0, 50, '2초', RED, 'left']],
   }));
 
   // Liveness: a load spike slows every pod. Strict liveness (timeout 1s) restarts A, its requests move to B and C, and they follow.
@@ -261,8 +275,7 @@
         : [[0.6, '부하 3배', ORANGE, 0], [1.9, 'A 재시작', RED, 1], [3.1, 'B, C 재시작', RED, 0]],
       notes: [
         [1.25, 0, 1.55, 'A', BLUE, 'center', 11.5], [1.25, 0, 0.55, 'B, C', PURPLE, 'center', 11.5],
-        ...(i ? [[4.2, 0, 1.75, '느려져도 재시작하지 않는다', GREEN], [3.5, 1, 1.6, '3개 유지', GREEN]]
-          : [[5, 0, 1.85, '재시작이 B와 C로 번진다', RED], [5.1, 1, 1.6, '서비스 중 0개', RED]]),
+        ...(i ? [] : [[5.1, 1, 1.2, '0개', RED]]),
       ],
     });
   });
@@ -274,35 +287,39 @@
       title: '준비된 파드', h: 120, max: 4, ticks: [[0, '0'], [1, '1'], [2, '2'], [3, '3']], refs: i ? [[2, 'minAvailable 2', GREEN, 6.2]] : [],
       lines: [{ pts: i ? [[0, 3], [0.3, 3], [0.3, 2], [4, 2], [4, 3], [4.3, 3], [4.3, 2], [8, 2], [8, 3], [8.6, 3]] : [[0, 3], [0.3, 3], [0.3, 1], [4, 1], [4, 3], [8.6, 3]] }],
     }],
-    events: i ? [[0.3, 'A1 허용, A2는 429', ORANGE, 0], [4, 'A1\' Ready, A2 허용', U.strong, 1], [8, 'A2\' Ready', U.strong, 0]]
+    events: i ? [[0.3, 'A1 허용, A2 429', ORANGE, 0], [4, 'A1\' Ready, A2 허용', U.strong, 1], [8, 'A2\' Ready', U.strong, 0]]
       : [[0.3, 'A1, A2 함께 eviction', RED, 0], [4, 'A1\', A2\' Ready', U.strong, 1]],
-    notes: [i ? [4.3, 0, 1.1, '2개 아래로 내려가지 않는다', GREEN] : [2.15, 0, 1.6, '1개로 버틴다', RED]],
+    notes: i ? [] : [[2.15, 0, 1.6, '1개', RED]],
   }));
 
-  // Spread: replicas 3 packed on node 1 against one per node, after node 1 stops.
+  // Spread: replicas 3 packed on node 1 against one per node. Pods land first, then node 1 stops.
   each('spread', (root, i) => {
     const PLACE = [[['A1', 'A2', 'A3'], ['B1'], ['B2']], [['A1'], ['A2', 'B1'], ['A3', 'B2']]][i], NH = 28 + 3 * 40;
     hwa.scene(root, {
-      height: 30 + NH + 34, fixed: true,
-      frame: (ctx, w) => {
-        C.text(ctx, i ? 'topology spread, 노드마다 1개' : '분산 규칙 없음', 0, 12, { size: 12, weight: 700, color: U.strong, base: 'middle' });
+      height: 30 + NH + 34, still: 4.1,
+      frame: (ctx, w, h, time) => {
+        const st = hwa.steps(time, 2, 1.4, 2.6), down = st.k(1) > 0.5;
+        C.text(ctx, i ? 'topology spread' : '분산 규칙 없음', 0, 12, { size: 12, weight: 700, color: U.strong, base: 'middle' });
         const nw = (w - 16) / 3;
         PLACE.forEach((list, ni) => {
-          const x = ni * (nw + 8), y = 30, dead = ni === 0;
+          const x = ni * (nw + 8), y = 30, dead = down && ni === 0;
           C.box(ctx, x, y, nw, NH, { fill: dead ? '#fff5f5' : U.plot, stroke: dead ? '#fca5a5' : U.grid, r: 10 });
           if (dead) { ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, nw - 1, NH - 1, 10); ctx.fillStyle = C.hatch(ctx, '#fecaca'); ctx.fill(); }
           C.text(ctx, `노드 ${ni + 1}`, x + 8, y + 15, { size: 12, weight: 700, color: dead ? RED : U.text, base: 'middle' });
           if (dead) tag(ctx, '장애', x + nw - 6, y + 15, T.red, { align: 'right' });
-          [0, 1, 2].forEach((s) => {
-            const b = { x: x + 6, y: y + 28 + s * 40, w: nw - 12, h: 34 }, p = list[s];
-            if (!p) return C.box(ctx, b.x, b.y, b.w, b.h, { fill: '#fff', dash: [3, 3], stroke: '#dee2e6', r: 6 });
+          [0, 1, 2].forEach((k) => {
+            const b = { x: x + 6, y: y + 28 + k * 40, w: nw - 12, h: 34 }, p = list[k];
+            C.box(ctx, b.x, b.y, b.w, b.h, { fill: '#fff', dash: [3, 3], stroke: '#dee2e6', r: 6 });
+            if (!p) return;
             const api = p[0] === 'A', sub = api ? 'app: api' : 'app: web';
-            if (dead) pod(ctx, b, p, '멈춤', T.red, { sub, fill: '#fff', stroke: '#fca5a5' });
-            else pod(ctx, b, p, null, null, { sub, fill: api ? '#fff' : U.cell, dim: !api });
+            alpha(ctx, st.k(0), () => {
+              if (dead) pod(ctx, b, p, '멈춤', T.red, { sub, fill: '#fff', stroke: '#fca5a5' });
+              else pod(ctx, b, p, null, null, { sub, fill: api ? '#fff' : U.cell, dim: !api });
+            });
           });
         });
-        C.text(ctx, i ? '노드 1이 멈춰도 api 파드 2개가 남는다' : '노드 1이 멈추면 api 파드가 하나도 남지 않는다', w / 2, 30 + NH + 20,
-          { size: w < 480 ? 12 : 13, weight: 700, color: i ? GREEN : RED, align: 'center', base: 'middle' });
+        const left = down ? PLACE.slice(1).flat().filter((p) => p[0] === 'A').length : 3;
+        C.text(ctx, `남은 api 파드 ${left}개`, w / 2, 30 + NH + 20, { size: 13, weight: 700, color: left ? U.strong : RED, align: 'center', base: 'middle' });
       },
     });
   });
@@ -374,7 +391,7 @@
     es: [F.ES.x + F.ES.w - 4, F.ES.y - 2],
   });
   const ver = (F, s, v) => [F.small ? s : `파드 ${s}`, v, v === 'v2' ? T.blue : T.gray];
-  const H = 344, bottomNote = (ctx, w, s, color) => C.text(ctx, s, w / 2, H - 12, { size: w < 480 ? 12 : 13, weight: 700, color, align: 'center', base: 'middle' });
+  const H = 318;
 
   // Overview: replacing old pod A with new pod C as a numbered map.
   each('overview', (root) => {
@@ -390,28 +407,45 @@
           pods: [[0, 0, ...ver(F, 'B', 'v1')], [0, 1, ...ver(F, 'C', 'v2')], [1, 0, ...ver(F, 'A', 'v1')]],
         });
         [[1, S.sch], [2, S.gap(0, 1)], [3, S.ready], [4, S.sync], [5, S.gap(1, 0)]].forEach(([n, p]) => num(ctx, p, n));
-        bottomNote(ctx, w, '구성 요소마다 따로 움직여 서로를 기다리지 않는다', RED);
       },
     });
   });
 
+  // Numbered steps played in turn: g(i) runs 0..1 linearly through step i, then all hold. A dot rides the growing path.
+  const WS = 1.3, WH = 2.6, OFF = '#adb5bd';
+  const walk = (t, n) => {
+    const tt = t % (n * WS + WH), all = tt >= n * WS;
+    return (i) => (all ? 1 : clamp((tt / WS - i) / 0.85));
+  };
+  const grow = (ctx, ps, k, col) => {
+    // ps: paths drawn one after another inside the same step.
+    ps.forEach((p, j) => {
+      const kk = clamp(k * ps.length - j);
+      C.line(ctx, p, '#dee2e6', 1.2);
+      C.arrow(ctx, p, kk, col, { width: 1.8 });
+      if (kk > 0 && kk < 1) { const [x, y] = C.pathAt(p, kk).slice(-1)[0]; ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    });
+  };
+
   // PDB alternative: node 2 drained with minAvailable 2. A1 goes, A2 is refused until A1' is ready.
   each('drain', (root) => {
     hwa.scene(root, {
-      height: H, fixed: true,
-      frame: (ctx, w) => {
-        const F = topo(w), P = paths(F), S = spots(F), A = (p) => C.arrow(ctx, p, 1, U.purple, { width: 1.8 });
+      height: H, still: 4 * WS + 0.5,
+      frame: (ctx, w, h, t) => {
+        const F = topo(w), P = paths(F), S = spots(F), g = walk(t, 4), done = (i) => g(i) >= 1;
         drawGroups(ctx, F, { drain: 1 });
-        [P.user, P.req(0, 0), P.req(1, 1)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
-        [P.dep, P.sch, toPod(F, 0, 1), toPod(F, 1, 0)].forEach(A);
+        [P.user, P.req(0, 0), P.req(1, 1), ...(done(1) ? [] : [P.req(1, 0)])].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        grow(ctx, [toPod(F, 1, 0)], g(1), U.purple);
+        grow(ctx, [P.dep, P.sch, toPod(F, 0, 1)], g(2), U.purple);
+        const pods = [[0, 0, 'A3'], done(1) ? [1, 0, 'A1', '종료 중', T.gray, { fill: U.plot, dash: [4, 3], dim: true }] : [1, 0, 'A1'],
+          done(3) ? [1, 1, 'A2', '429', T.red, { stroke: T.red[2] }] : [1, 1, 'A2']];
+        if (done(2)) pods.push([0, 1, 'A1\'', '기동 중', T.orange, { fill: '#fffbeb', stroke: T.orange[2] }]);
         drawTopo(ctx, F, {
           es: ['Eviction API', F.small ? 'PDB' : 'PDB minAvailable 2'],
-          rules: [[0, 0, 'A3', true], [1, 0, 'A1', false], [1, 1, 'A2', true]],
-          pods: [[0, 0, 'A3'], [0, 1, 'A1\'', '기동 중', T.orange, { fill: '#fffbeb', stroke: T.orange[2] }],
-            [1, 0, 'A1', '종료 중', T.gray, { fill: U.plot, dash: [4, 3], dim: true }], [1, 1, 'A2', '429', T.red, { stroke: T.red[2] }]],
+          rules: [[0, 0, 'A3', true], [1, 0, 'A1', !done(1)], [1, 1, 'A2', true]],
+          pods,
         });
-        [[1, S.es], [2, S.gap(1, 0)], [3, S.sch], [4, S.side(1, 1)]].forEach(([n, p]) => num(ctx, p, n, n === 4 ? U.red : U.purple));
-        bottomNote(ctx, w, 'A2를 붙잡아 준비된 파드 2개를 지킨다', GREEN);
+        [[1, S.es], [2, S.gap(1, 0)], [3, S.sch], [4, S.side(1, 1)]].forEach(([n, p]) => num(ctx, p, n, g(n - 1) > 0 ? (n === 4 ? U.red : U.purple) : OFF));
       },
     });
   });
@@ -419,21 +453,22 @@
   // Topology spread alternative: replicas 3 over two zones with maxSkew 1, then the zone a node stops.
   each('zone', (root) => {
     hwa.scene(root, {
-      height: H, fixed: true,
-      frame: (ctx, w) => {
-        const F = topo(w), P = paths(F), S = spots(F), n0 = F.N[0];
-        drawGroups(ctx, F, { names: ['노드 1  존 a', '노드 2  존 b'], dead: 0 });
-        [P.user, P.req(1, 0)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
-        [P.dep, P.sch].forEach((p) => C.arrow(ctx, p, 1, U.purple, { width: 1.8 }));
+      height: H, still: 3 * WS + 0.5,
+      frame: (ctx, w, h, t) => {
+        const F = topo(w), P = paths(F), S = spots(F), n0 = F.N[0], g = walk(t, 3), placed = g(0) >= 1, down = g(1) > 0.5;
+        drawGroups(ctx, F, { names: ['노드 1  존 a', '노드 2  존 b'], dead: down ? 0 : -1 });
+        C.arrow(ctx, P.user, 1, U.blue, { width: 1.8 });
+        if (placed && !down) [P.req(0, 0), P.req(0, 1), P.req(1, 0)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        if (down) grow(ctx, [P.req(1, 0)], g(2), U.blue);
+        grow(ctx, [P.dep, P.sch], g(0), U.purple);
         const dead = { fill: U.plot, dash: [4, 3], dim: true };
         drawTopo(ctx, F, {
-          dep: '존 maxSkew 1', rules: [[1, 0, 'A2', true]],
-          pods: [[0, 0, 'A1', '멈춤', T.red, dead], [0, 1, 'A3', '멈춤', T.red, dead], [1, 0, 'A2']],
+          dep: '존 maxSkew 1', rules: !placed ? [] : down ? [[1, 0, 'A2', true]] : [[0, 0, 'A1', true], [0, 1, 'A3', true], [1, 0, 'A2', true]],
+          pods: !placed ? [] : down ? [[0, 0, 'A1', '멈춤', T.red, dead], [0, 1, 'A3', '멈춤', T.red, dead], [1, 0, 'A2']] : [[0, 0, 'A1'], [0, 1, 'A3'], [1, 0, 'A2']],
         });
-        num(ctx, S.sch, 1);
-        num(ctx, [n0.x + 18 + tw(ctx, '노드 1  존 a', 11, 600) + tw(ctx, '장애', 11, 600) + 28, n0.y + 13], 2, U.red);
-        num(ctx, S.side(1, 0), 3, U.blue);
-        bottomNote(ctx, w, '존 a가 멈춰도 존 b의 A2가 요청을 받는다', GREEN);
+        num(ctx, S.sch, 1, g(0) > 0 ? U.purple : OFF);
+        num(ctx, [n0.x + 18 + tw(ctx, '노드 1  존 a', 11, 600) + tw(ctx, '장애', 11, 600) + 28, n0.y + 13], 2, down ? U.red : OFF);
+        num(ctx, S.side(1, 0), 3, g(2) > 0 ? U.blue : OFF);
       },
     });
   });

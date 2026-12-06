@@ -8,56 +8,37 @@ scripts: [figures/clickhouse.js]
 hero_figure: clickhouse-overview
 ---
 
-## 전체 구조
-
-관측 데이터 수집은 ClickHouse 앞뒤의 작은 문제 하나로 끊긴다. 작게 자주 넣은 INSERT는 Too many parts 에러로 거부되고 UI 쿼리 하나가 수집 프로세스를 죽이기도 한다. 에이전트가 보낸 데이터가 ClickHouse에 쌓이고 대시보드로 읽히는 전체 경로는 아래 그림과 같다.
-
-<figure class="fig" data-figure="clickhouse-overview">
-  <figcaption>쓰기(파랑)와 읽기(보라)가 지나는 일곱 단계</figcaption>
-</figure>
-
-1. 에이전트가 보낸 데이터를 intake가 받아 스풀 파일에 쓰고 응답한다.
-2. 스풀에서 한 묶음씩 spans 테이블에 INSERT한다. INSERT마다 파트가 하나 생긴다.
-3. TTL이 15일 지난 일 단위 파티션을 통째로 지운다.
-4. worker가 spans를 다시 집계해 롤업 테이블에 쓴다.
-5. web이 UI의 필터를 SQL로 바꿔 쿼리 제한을 건 채 보낸다.
-6. ClickHouse가 primary.idx로 읽을 그래뉼을 고른다.
-7. 고른 그래뉼에서 쿼리에 쓰는 열 파일만 읽는다.
-
-등장하는 구성 요소는 넷이다.
-
-- **에이전트**: 서버마다 깔려 관측 데이터를 쉬지 않고 보내는 수집 프로그램.
-- **intake, worker, web**: 사례의 사내 관측 서비스가 Go로 만든 프로그램 하나를 역할별로 띄운 프로세스. intake는 받고 worker는 집계하고 web은 조회를 맡는다.
-- **ClickHouse**: 로그, 수치 지표, 트레이스처럼 쌓기만 하는 대량 데이터를 빠르게 집계하는 컬럼 지향(column-oriented) DB. 열마다 파일을 따로 둔다. 트레이스는 요청 하나가 거쳐 간 경로 기록이다.
-- **spans**: 트레이스를 담는 테이블. ClickHouse의 기본 테이블 엔진인 MergeTree를 쓴다.
-
 ## ① 에이전트 → intake
 
-에이전트는 쉬지 않고 데이터를 보낸다. ClickHouse에는 데이터를 모아서 넣어야 하므로 누군가 받아 쌓아 둬야 한다. 그 역할이 intake다.
+관측 데이터 수집은 ClickHouse 앞뒤의 작은 문제 하나로 끊긴다. 작게 자주 넣은 INSERT는 Too many parts 에러로 거부되고 UI 쿼리 하나가 수집 프로세스를 죽이기도 한다.
+
+에이전트는 서버마다 깔려 관측 데이터를 쉬지 않고 보내는 수집 프로그램이다. 데이터가 쌓이는 곳은 ClickHouse다. ClickHouse는 로그, 수치 지표, 트레이스처럼 쌓기만 하는 대량 데이터를 빠르게 집계하는 컬럼 지향(column-oriented) DB다. 트레이스는 요청 하나가 거쳐 간 경로 기록이다.
+
+ClickHouse에는 데이터를 모아서 넣어야 하므로 누군가 받아 쌓아 둬야 한다. 그 역할이 intake다. intake, worker, web은 사례의 사내 관측 서비스가 Go로 만든 프로그램 하나를 역할별로 띄운 프로세스다. intake는 받고 worker는 집계하고 web은 조회를 맡는다.
 
 intake는 받은 데이터를 로컬 디스크의 스풀(spool) 파일에 먼저 쓰고 응답한다.
 
 <figure class="fig" data-figure="clickhouse-spool" data-scene="1">
-  <figcaption>평소: 스풀에 쓰고 바로 응답한 뒤 묶음으로 INSERT</figcaption>
+  <figcaption>스풀에 쓰고 바로 응답하는 intake</figcaption>
 </figure>
 
 별도 루프가 스풀에서 한 묶음씩 읽어 INSERT하고 성공하면 그 구간을 지운다. 보통 수집기는 받은 데이터를 DB에 넣은 뒤에 응답한다고 생각하지만 intake는 스풀 파일에 쓴 직후 응답한다. 에이전트는 ClickHouse의 응답을 기다리지 않는다.
 
 <figure class="fig" data-figure="clickhouse-spool" data-scene="2">
-  <figcaption>ClickHouse가 멈춘 동안 스풀에 쌓이는 묶음</figcaption>
+  <figcaption>ClickHouse가 멈춘 동안 쌓이는 스풀</figcaption>
 </figure>
 
 ClickHouse가 멈추면 INSERT는 실패하지만 intake는 계속 받는다. 그동안에는 스풀만 늘어난다.
 
 <figure class="fig" data-figure="clickhouse-spool" data-scene="3">
-  <figcaption>ClickHouse가 돌아온 뒤 쌓인 묶음 다시 보내기</figcaption>
+  <figcaption>복구 뒤 다시 보내는 묶음</figcaption>
 </figure>
 
 ClickHouse가 돌아오면 쌓인 묶음을 차례로 다시 보낸다. 응답이 끊긴 묶음은 한 번 더 보내져 두 번 들어간다.
 
 ## ② 스풀 → spans
 
-스풀의 묶음은 INSERT(테이블에 행을 넣는 SQL 명령)로 spans 테이블에 들어간다.
+스풀의 묶음은 INSERT(테이블에 행을 넣는 SQL 명령)로 spans 테이블에 들어간다. spans는 트레이스를 담는 테이블이고 ClickHouse의 기본 테이블 엔진인 MergeTree를 쓴다.
 
 **파트(part)**: MergeTree에 INSERT를 한 번 할 때마다 디스크에 생기는 행 묶음. 열 파일과 인덱스를 담은 디렉터리 하나다.
 
@@ -73,13 +54,13 @@ parts_to_throw_insert    3000   넘으면 Too many parts 에러로 거부한다
 보통 INSERT를 자주 할수록 데이터가 빨리 반영되어 좋다고 생각하지만 INSERT마다 파트가 하나씩 생긴다. 같은 양의 행을 100행씩 초당 100번 넣을 때와 1만 행씩 초당 1번 넣을 때의 파트 수를 비교한다.
 
 <figure class="fig" data-figure="clickhouse-parts" data-scene="1">
-  <figcaption>100행씩 초당 100번 넣을 때의 활성 파트 수</figcaption>
+  <figcaption>100행씩 초당 100번 넣을 때</figcaption>
 </figure>
 
 작게 자주 넣으면 머지가 따라가지 못한다. 활성 파트가 1,000개를 넘으면 INSERT가 느려지고 3,000개를 넘으면 Too many parts로 거부된다.
 
 <figure class="fig" data-figure="clickhouse-parts" data-scene="2">
-  <figcaption>1만 행씩 초당 1번 넣을 때의 활성 파트 수</figcaption>
+  <figcaption>1만 행씩 초당 1번 넣을 때</figcaption>
 </figure>
 
 모아 넣으면 1초에 파트 하나라 머지가 따라가며 열 개 안팎에 머문다.
@@ -129,7 +110,7 @@ worker는 테이블을 읽어 알림 조건(모니터)을 평가하고 원본을
 같은 무거운 UI 쿼리가 들어올 때 intake와 web이 한 프로세스인 구성과 둘을 나눈 구성의 수집을 비교한다.
 
 <figure class="fig" data-figure="clickhouse-isolation" data-scene="1">
-  <figcaption>한 프로세스 구성에 무거운 UI 쿼리가 들어올 때</figcaption>
+  <figcaption>한 프로세스 구성의 무거운 UI 쿼리</figcaption>
 </figure>
 
 사례에서는 ClickHouse보다 앞에 있는 Go 프로세스가 먼저 죽었다. intake와 web이 한 프로세스였을 때 UI 필터 하나가 SQL을 만드는 쿼리 컴파일러를 끝없는 재귀에 빠뜨렸다. Go의 스택 오버플로는 잡히지 않는 치명 오류라 프로세스가 통째로 죽었다.
@@ -137,7 +118,7 @@ worker는 테이블을 읽어 알림 조건(모니터)을 평가하고 원본을
 같은 프로세스의 intake도 멈춰 약 14분 동안 수집이 끊겼다. 한 프로세스 구성에서는 쿼리 하나의 실패가 수집 중단이 된다. 그래서 web을 별도 프로세스로 띄우고 web에만 ClickHouse 쿼리 제한을 걸었다.
 
 <figure class="fig" data-figure="clickhouse-isolation" data-scene="2">
-  <figcaption>web 분리와 쿼리 제한 구성에 같은 쿼리가 들어올 때</figcaption>
+  <figcaption>web 분리 구성의 같은 UI 쿼리</figcaption>
 </figure>
 
 분리 구성에서는 같은 쿼리가 **제한에 걸려 에러로 빨리 끝나고** intake는 그대로 받는다. 수집 그래프는 흔들리지 않는다. web에 거는 제한은 이런 설정이다. 값은 예시다.
@@ -158,13 +139,13 @@ max_threads           4             쿼리 하나의 스레드 수
 MergeTree는 파트 안의 행을 테이블의 ORDER BY 순서로 정렬해 둔다. 이 열 목록이 정렬 키다. 정렬된 행은 8,192행(`index_granularity` 기본값)마다 끊는다.
 
 <figure class="fig" data-figure="clickhouse-granules" data-scene="1">
-  <figcaption>ORDER BY (service, time)로 정렬해 8,192행씩 끊은 그래뉼</figcaption>
+  <figcaption>8,192행씩 끊은 그래뉼</figcaption>
 </figure>
 
 **그래뉼(granule)**: 정렬된 행을 8,192행씩 끊은 묶음. 그래뉼 10개면 약 8만 행이다.
 
 <figure class="fig" data-figure="clickhouse-granules" data-scene="2">
-  <figcaption>그래뉼마다 첫 행의 키 하나만 적은 primary.idx</figcaption>
+  <figcaption>그래뉼마다 키 하나를 적은 primary.idx</figcaption>
 </figure>
 
 기본 키 인덱스(primary.idx)는 그래뉼마다 첫 행의 키 값 하나만 적는다. 행이 아니라 그래뉼을 가리키는 이런 희소 인덱스(sparse index)는 작아서 메모리에 다 올라간다.
@@ -182,7 +163,7 @@ MergeTree는 파트 안의 행을 테이블의 ORDER BY 순서로 정렬해 둔�
 `time >= '14:00'`을 더하면 그래뉼 2개, 16,384행으로 줄어든다. 둘째 열은 첫 열 값이 같은 구간 안에서만 정렬되어 있어서 auth 구간 안에서 시각으로 한 번 더 거를 수 있다.
 
 <figure class="fig" data-figure="clickhouse-granules" data-scene="5">
-  <figcaption>ORDER BY (time, service) 테이블에서 service로 거를 때</figcaption>
+  <figcaption>time이 앞선 키에서 service로 거르기</figcaption>
 </figure>
 
 보통 정렬 키에 든 열이면 어느 열로 걸러도 빠르다고 생각하지만 첫 열로 거를 때만 범위를 바로 찾는다. 순서를 바꿔 time을 앞에 두면 그래뉼마다 모든 서비스가 섞여 service 조건으로는 하나도 건너뛰지 못한다. 첫 열의 카디널리티(값의 가짓수)가 높으면 같은 값 구간이 짧아 둘째 열로 거를 때 거의 다 읽는다.
@@ -207,13 +188,13 @@ WHERE time > now() - INTERVAL 1 HOUR GROUP BY service
 보통 DB 테이블이라고 하면 행이 한 줄씩 붙어 저장된 모습을 떠올린다. 행 지향 DB는 실제로 한 행의 모든 열을 디스크에 붙여 둔다.
 
 <figure class="fig" data-figure="clickhouse-columns" data-scene="1">
-  <figcaption>행 지향 저장에서 집계 쿼리 하나가 읽는 칸</figcaption>
+  <figcaption>행 지향 저장이 읽는 칸</figcaption>
 </figure>
 
 행 지향 저장은 세 열만 쓰는 집계도 필요 없는 열이 섞인 블록을 전부 읽는다.
 
 <figure class="fig" data-figure="clickhouse-columns" data-scene="2">
-  <figcaption>컬럼 저장에서 같은 쿼리가 읽는 칸</figcaption>
+  <figcaption>컬럼 저장이 읽는 칸</figcaption>
 </figure>
 
 ClickHouse는 열마다 파일을 따로 둔다. 열이 30개인 트레이스 테이블에서도 이 쿼리는 `time`, `service`, `duration` 세 열의 파일만 읽는다. 한 파일에 같은 타입의 값이 모여 잘 압축되고 계산도 값을 수천 개씩 묶어 한다.
@@ -239,7 +220,7 @@ ClickHouse는 열마다 파일을 따로 둔다. 열이 30개인 트레이스 �
 스풀 자리에 Kafka 같은 메시지 큐를 둔다. 아래 그림은 같은 틀에서 스풀이 빠지고 큐가 들어간 모습이다.
 
 <figure class="fig" data-figure="clickhouse-kafka">
-  <figcaption>Kafka: 파드에 붙은 스풀 대신 메시지 큐가 데이터를 받아 둔다</figcaption>
+  <figcaption>스풀 대신 Kafka가 받아 두는 구성</figcaption>
 </figure>
 
 재전송 중복과 intake 한 개 문제가 둘 다 풀린다. 대신 운영할 클러스터가 하나 는다. 사례에서는 중복 몇 건보다 수집이 끊기는 쪽을 더 큰 문제로 보고 디스크 스풀을 골랐다.
@@ -249,7 +230,7 @@ ClickHouse는 열마다 파일을 따로 둔다. 열이 30개인 트레이스 �
 롤업을 worker 대신 ClickHouse의 구체화 뷰(materialized view)로 만든다. 구체화 뷰는 INSERT 트리거다. 원본에 블록이 들어올 때마다 그 블록만 집계해 롤업에 넣는다.
 
 <figure class="fig" data-figure="clickhouse-mv">
-  <figcaption>구체화 뷰: worker의 롤업 경로가 빠지고 spans에 들어온 블록마다 롤업이 채워진다</figcaption>
+  <figcaption>구체화 뷰가 블록마다 채우는 롤업</figcaption>
 </figure>
 
 ④의 백필 창이 없으므로 늦게 도착한 행도 자기 블록과 함께 반영된다. worker에는 모니터 평가만 남는다.
@@ -259,7 +240,7 @@ ClickHouse는 열마다 파일을 따로 둔다. 열이 30개인 트레이스 �
 ReplicatedMergeTree는 MergeTree에 복제를 더한 엔진이다. 같은 테이블의 데이터를 담은 서버를 레플리카라 한다. 레플리카가 둘 이상이면 격리도 물리적으로 할 수 있다. 아래 그림처럼 INSERT는 한 레플리카로, 무거운 조회는 다른 레플리카로 보낸다.
 
 <figure class="fig" data-figure="clickhouse-replicated">
-  <figcaption>ReplicatedMergeTree: INSERT는 레플리카 1로, 조회는 레플리카 2로 간다</figcaption>
+  <figcaption>INSERT는 레플리카 1, 조회는 레플리카 2</figcaption>
 </figure>
 
 레플리카끼리 INSERT를 다시 실행하지 않고 조정 정보만 ClickHouse Keeper에 둔다.
@@ -273,13 +254,13 @@ ReplicatedMergeTree는 MergeTree에 복제를 더한 엔진이다. 같은 테이
 3. 다른 레플리카가 로그를 읽고 파트가 있는 레플리카에서 HTTP로 내려받는다.
 
 <figure class="fig" data-figure="clickhouse-replica" data-scene="1">
-  <figcaption>Keeper 복제 로그를 거쳐 레플리카 2로 퍼지는 파트</figcaption>
+  <figcaption>Keeper 복제 로그를 거쳐 퍼지는 파트</figcaption>
 </figure>
 
 복제는 비동기라 INSERT는 기본으로 레플리카 하나에 쓰이면 응답한다.
 
 <figure class="fig" data-figure="clickhouse-replica" data-scene="2">
-  <figcaption>같은 블록이 다시 올 때 블록 해시로 건너뛰기</figcaption>
+  <figcaption>블록 해시로 건너뛰는 재전송</figcaption>
 </figure>
 
 Keeper는 블록마다 데이터 해시도 남긴다. 응답을 못 받은 수집기가 같은 블록을 다시 보내면 해시가 이미 있어 새 파트를 만들지 않는다. 해시는 최근 1만 블록이면서 한 시간 안의 것만 남는다.
@@ -291,7 +272,7 @@ Keeper는 블록마다 데이터 해시도 남긴다. 응답을 못 받은 수�
 샤딩은 데이터를 여러 서버에 나눠 둔다. 데이터를 두지 않는 Distributed 테이블이 앞에서 쿼리를 나눠 보낸다. `trace_id` 해시로 나누면 트레이스 하나의 스팬(트레이스 안의 구간 하나)이 한 샤드에 모인다.
 
 <figure class="fig" data-figure="clickhouse-shard">
-  <figcaption>샤딩: Distributed 테이블이 INSERT와 쿼리를 샤드로 나눠 보낸다</figcaption>
+  <figcaption>Distributed 테이블이 나눠 보내는 샤드</figcaption>
 </figure>
 
 샤드가 생기면 쿼리마다 네트워크 왕복과 가장 느린 샤드를 기다리는 비용이 붙는다. 샤딩이 필요해지는 신호는 이렇다.

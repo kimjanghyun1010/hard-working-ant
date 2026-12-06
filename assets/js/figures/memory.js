@@ -87,49 +87,61 @@
     T(ctx, s, x, y0 - 5, { weight: 700, color, align });
   };
 
-  // Overcommit: four malloc calls reserve 24GB on a 16GB server and every one succeeds.
-  still('memory-overcommit', 200, (ctx, w) => {
-    const X = (v) => v / 25 * w, ty = 50, by = 122, bh = 26;
-    C.pill(ctx, 0, 0, '16GB 서버의 메모리 예약');
-    T(ctx, '실제 메모리 MemTotal', 0, ty - 8, { weight: 600, color: INK });
+  // Animated figure: one run of sec seconds, held hold seconds on its last frame. draw gets k 0..1.
+  const anim = (id, height, sec, hold, draw) => fig(id, (root) => hwa.scene(root, {
+    height, still: sec,
+    frame: (ctx, w, h, t, say) => { draw(ctx, w, hwa.loop(t, sec, hold).k); say(root.querySelector('figcaption')?.textContent || ''); },
+  }));
+  const chips = (ctx, x, y, items) => items.reduce((cx, [s, col]) => { const cw = tw(ctx, s, 11, 700) + 16; tag(ctx, s, cx + cw / 2, y, col); return cx + cw + 6; }, x);
+
+  // Overcommit: four malloc calls reserve 24GB on a 16GB server; each succeeds, the part past 16GB is hatched red.
+  anim('memory-overcommit', 160, 5, 2.5, (ctx, w, k) => {
+    const X = (v) => v / 25 * w, ty = 18, by = 96, bh = 26, n = clamp(k * 4.4, 0, 4), sum = 6 * n;
+    T(ctx, 'MemTotal', 0, ty - 6, { weight: 600, color: INK });
     rect(ctx, 0, ty, X(16), bh, OTHER, 3);
     T(ctx, '16GB', X(16) - 8, ty + bh / 2 + 0.5, { weight: 700, color: INK, align: 'right', base: 'middle' });
-    T(ctx, '예약 합 Committed_AS', 0, by - 8, { weight: 600, color: INK });
-    T(ctx, '24GB', X(24), by - 8, { weight: 700, color: DORANGE, align: 'right' });
+    T(ctx, 'Committed_AS', 0, by - 8, { weight: 600, color: INK });
+    T(ctx, `${Math.round(sum)}GB`, Math.max(X(sum), tw(ctx, 'Committed_AS', 11, 600) + 40), by - 8, { weight: 700, color: sum > 16 ? RED : INK, align: 'right' });
     C.dashed(ctx, X(16), ty - 4, X(16), by + bh + 4, RED);
     for (let i = 0; i < 4; i++) {
-      rect(ctx, X(6 * i), by, X(6) - 2, bh, APP, 3);
+      const a = clamp(n - i);
+      if (a <= 0) continue;
+      rect(ctx, X(6 * i), by, (X(6) - 2) * a, bh, APP, 3);
+      if (6 * i + 6 * a > 16) { ctx.fillStyle = C.hatch(ctx, '#ffc9c9'); ctx.fillRect(Math.max(X(16), X(6 * i)), by, X(6 * i) + (X(6) - 2) * a - Math.max(X(16), X(6 * i)), bh); }
+      if (a < 0.95) continue;
       T(ctx, 'malloc 6GB', X(6 * i + 3) - 1, by + bh / 2 + 0.5, { weight: 700, color: '#fff', align: 'center', base: 'middle' });
       T(ctx, '성공', X(6 * i + 3) - 1, by + bh + 15, { weight: 700, color: DBLUE, align: 'center' });
     }
-    C.line(ctx, [[X(16), by - 26], [X(16), by - 31], [X(24) - 2, by - 31], [X(24) - 2, by - 26]], RED, 1.4);
-    note(ctx, '실제보다 8GB 더', X(20), by - 42, RED, { w });
-    note(ctx, '예약이 16GB를 넘어도 malloc은 모두 성공한다', w / 2, 188, RED, { w });
+    if (n >= 4) {
+      C.line(ctx, [[X(16), by - 26], [X(16), by - 31], [X(24) - 2, by - 31], [X(24) - 2, by - 26]], RED, 1.4);
+      T(ctx, '+8GB', X(20), by - 38, { size: 12.5, weight: 700, color: RED, align: 'center' });
+    }
   });
 
-  // malloc reserves virtual pages only; the first write to each page faults and the kernel attaches a frame.
-  const pagesFig = (id, done) => still(id, 268, (ctx, w) => {
-    const small = w < 480, top = 58, sh = 19, sg = 4, OCC = [0, 1, 4, 6, 9, 10, 13], MAP = done ? [12, 2, 7] : [];
+  // malloc reserves virtual pages only; the first write to each page faults (orange) and the kernel attaches a frame.
+  const pagesFig = (id, done) => anim(id, 252, done ? 6 : 2, 2.5, (ctx, w, k) => {
+    const small = w < 480, top = 44, sh = 19, sg = 4, OCC = [0, 1, 4, 6, 9, 10, 13], MAP = [12, 2, 7], p = done ? clamp(k * 3.4, 0, 3) : 0;
+    const st = (j) => (p - j >= 0.6 ? 2 : p - j > 0 ? 1 : 0), mapped = MAP.filter((_, j) => st(j) === 2);
     const vw = small ? 84 : 130, tx = vw + 10, tWd = small ? 76 : 136, px0 = tx + tWd + 12;
     const fs = Math.min(32, (w - px0 - 12) / 4), gw = 4 * fs + 12, px = px0 + (w - px0 - gw) / 2;
-    C.pill(ctx, 0, 0, `malloc(32KB) ${done ? '뒤 3페이지에 쓰기' : '직후'}:  VSZ 32KB, RSS ${MAP.length * 4}KB`);
-    [['가상 주소 8페이지', 0], ['페이지 테이블', tx], ['물리 메모리', px]].forEach(([s, x]) => T(ctx, s, x, top - 10, { weight: 700, color: INK }));
+    C.pill(ctx, 0, 0, `VSZ 32KB   RSS ${mapped.length * 4}KB`);
+    [['가상 주소', 0], ['페이지 테이블', tx], ['물리 메모리', px]].forEach(([s, x]) => T(ctx, s, x, top - 10, { weight: 700, color: INK }));
     const frameAt = (q) => [px + (q % 4) * (fs + 4), top + Math.floor(q / 4) * (fs + 4)];
     for (let q = 0; q < 16; q++) {
-      const [x, y] = frameAt(q), m = MAP.indexOf(q);
-      C.box(ctx, x, y, fs, fs, { fill: OCC.includes(q) ? OTHER : m >= 0 ? APP : '#fff', stroke: OCC.includes(q) ? OTHER : '#ced4da', r: 4 });
-      if (m >= 0) T(ctx, String(q), x + fs / 2, y + fs / 2 + 0.5, { weight: 700, color: '#fff', align: 'center', base: 'middle' });
+      const [x, y] = frameAt(q), m = mapped.includes(q);
+      C.box(ctx, x, y, fs, fs, { fill: OCC.includes(q) ? OTHER : m ? APP : '#fff', stroke: OCC.includes(q) ? OTHER : '#ced4da', r: 4 });
+      if (m) T(ctx, String(q), x + fs / 2, y + fs / 2 + 0.5, { weight: 700, color: '#fff', align: 'center', base: 'middle' });
     }
     for (let j = 0; j < 8; j++) {
-      const y = top + j * (sh + sg), hit = j < MAP.length;
-      C.box(ctx, 0, y, vw, sh, { fill: hit ? '#d0ebff' : '#fff', stroke: hit ? APP : '#adb5bd', dash: hit ? null : [3, 2], r: 4 });
-      T(ctx, `0x${(0x7f10000 + j * 0x1000).toString(16)}`, vw / 2, y + sh / 2 + 0.5, { weight: hit ? 700 : 400, color: hit ? DBLUE : U.text, align: 'center', base: 'middle' });
-      C.box(ctx, tx, y, tWd, sh, { fill: '#fff', stroke: hit ? APP : U.grid, r: 4 });
-      T(ctx, hit ? `폴트 → ${small ? '' : '프레임 '}${MAP[j]}` : '없음', tx + tWd / 2, y + sh / 2 + 0.5, { weight: hit ? 700 : 400, color: hit ? DBLUE : U.muted, align: 'center', base: 'middle' });
-      if (hit) { const [fx, fy] = frameAt(MAP[j]); C.arrow(ctx, [[tx + tWd + 2, y + sh / 2], [fx - 3, fy + fs / 2]], 1, APP); }
+      const y = top + j * (sh + sg), s = j < 3 ? st(j) : 0, col = s === 1 ? DORANGE : APP;
+      C.box(ctx, 0, y, vw, sh, { fill: s === 1 ? '#fff4e6' : s ? '#d0ebff' : '#fff', stroke: s ? col : '#adb5bd', dash: s ? null : [3, 2], r: 4 });
+      T(ctx, `0x${(0x7f10000 + j * 0x1000).toString(16)}`, vw / 2, y + sh / 2 + 0.5, { weight: s ? 700 : 400, color: s === 1 ? DORANGE : s ? DBLUE : U.text, align: 'center', base: 'middle' });
+      C.box(ctx, tx, y, tWd, sh, { fill: '#fff', stroke: s ? col : U.grid, r: 4 });
+      const cellS = s === 2 ? `${small ? '' : '프레임 '}${MAP[j]}` : s === 1 ? '폴트' : '없음';
+      T(ctx, cellS, tx + tWd / 2, y + sh / 2 + 0.5, { weight: s ? 700 : 400, color: s === 1 ? DORANGE : s ? DBLUE : U.muted, align: 'center', base: 'middle' });
+      if (s === 2) { const [fx, fy] = frameAt(MAP[j]); C.arrow(ctx, [[tx + tWd + 2, y + sh / 2], [fx - 3, fy + fs / 2]], 1, APP); }
     }
-    note(ctx, done ? '쓴 3페이지만\n칸을 차지한다' : '주소만 적었다\n실제 칸은 0개', px + gw / 2, top + 4 * (fs + 4) + 14, DBLUE, { w });
-    legend(ctx, 0, 256, [['다른 프로세스', OTHER], ['이 프로세스', APP]]);
+    legend(ctx, 0, 240, [['다른 프로세스', OTHER], ['이 프로세스', APP]]);
   });
   pagesFig('memory-pages', false);
   pagesFig('memory-pages-fault', true);
@@ -138,11 +150,11 @@
   const cacheFig = (id, give) => fig(id, (root) => {
     const SEC = 5, HOLD = 2.5;
     hwa.scene(root, {
-      height: 236, still: SEC,
+      height: (w) => 78 + 2 * Math.min(40, (w - 28) / 8) + 4 + 34, still: SEC,
       frame: (ctx, w, h, time, say) => {
         const { k } = hwa.loop(time, SEC, HOLD);
         const app = give ? 4 + 4 * mv(k, 0.15, 0.7) : 4, cache = give ? 11 - (app - 4) : 11 * mv(k, 0.08, 0.75), free = 16 - app - cache;
-        C.pill(ctx, 0, 0, give ? 'free -h: 앱이 4GB를 더 요청할 때' : 'free -h: 파일을 읽는 동안');
+        C.pill(ctx, 0, 0, 'free -h');
         const cw = w / 4;
         [['used', app, INK], ['buff/cache', cache, DPUR], ['free', free, INK], ['available', free + cache, GREEN]].forEach(([s, v, c], j) => {
           T(ctx, s, j * cw, 42, { color: U.text });
@@ -160,9 +172,6 @@
         }
         const ly = gy + 2 * cs + gap + 20, lw = legend(ctx, 0, ly, [['앱', APP], ['페이지 캐시', CACHE], ['빈 칸', U.cell]]);
         T(ctx, '칸 하나 = 1GB', Math.max(lw + 6, 8 * cs + 7 * gap), ly, { color: U.text, base: 'middle', align: lw + 6 > 8 * cs + 7 * gap - 70 ? 'left' : 'right' });
-        ctx.globalAlpha = give ? mv(k, 0.7, 0.8) : mv(k, 0.75, 0.85);
-        note(ctx, give ? '캐시 4칸을 비워 앱에 내준다\nfree는 그대로 1GB' : 'free는 1GB뿐이지만\n캐시 11GB는 바로 비울 수 있다', 0, ly + 30, give ? DORANGE : GREEN, { align: 'left', w });
-        ctx.globalAlpha = 1;
         say(`used ${Math.round(app)}GB, buff/cache ${Math.round(cache)}GB, free ${Math.round(free)}GB, available ${Math.round(free + cache)}GB.`);
       },
     });
@@ -172,16 +181,20 @@
 
   // One limit 2Gi container read three ways: usage counts the cache, working set drops inactive_file, rss is anon only.
   const SEG = [['anon', 1.1, APP], ['active_file', 0.4, PUR], ['inactive_file', 0.4, CACHE]];
-  const wsFig = (id, n, metric, sum, msg, col) => still(id, 176, (ctx, w) => {
+  // The counted parts grow left to right, the excluded ones fade in hatched, then the total and its brace appear.
+  const wsFig = (id, n, metric, sum, col) => anim(id, 142, 3, 2.5, (ctx, w, k) => {
     const X = (v) => v / 2.03 * w, by = 70, bh = 34, ny = by + bh + 17;
     C.pill(ctx, 0, 0, metric);
     rect(ctx, 0, by, X(2), bh, U.cell, 4);
     let x = 0, v = 0, prev = -1e4;
     SEG.forEach(([s, size, c], j) => {
-      const on = j < n, sw = X(size) - 2, cx = x + sw / 2;
-      rect(ctx, x, by, sw, bh, on ? c : '#e9ecef', 3);
+      const on = j < n, sw = X(size) - 2, cx = x + sw / 2, g = mv(k, j * 0.2, j * 0.2 + 0.2);
+      ctx.save();
+      if (!on) ctx.globalAlpha = g;
+      rect(ctx, x, by, on ? sw * g : sw, bh, on ? c : '#e9ecef', 3);
       if (!on) { ctx.beginPath(); ctx.roundRect(x, by, sw, bh, 3); ctx.fillStyle = C.hatch(ctx, '#ced4da'); ctx.fill(); }
-      T(ctx, on ? `${size}Gi` : '빼고 셈', cx, by + bh / 2 + 0.5, { weight: 700, color: on ? '#fff' : U.text, align: 'center', base: 'middle' });
+      if (g > 0.9) T(ctx, on ? `${size}Gi` : '제외', cx, by + bh / 2 + 0.5, { weight: 700, color: on ? '#fff' : U.text, align: 'center', base: 'middle' });
+      ctx.restore();
       const lw = tw(ctx, s, 11, 600), row = cx - lw / 2 < prev + 4 ? 1 : 0;
       T(ctx, s, cx, ny + row * 15, { weight: 600, color: on ? INK : U.muted, align: 'center' });
       if (!row) prev = cx + lw / 2;
@@ -190,21 +203,24 @@
     });
     C.dashed(ctx, X(2), by - 22, X(2), by + bh + 4, RED);
     T(ctx, 'limit 2Gi', X(2) - 4, by - 26, { weight: 700, color: RED, align: 'right' });
-    C.line(ctx, [[0, by - 4], [0, by - 10], [X(v) - 2, by - 10], [X(v) - 2, by - 4]], DBLUE, 1.4);
-    note(ctx, sum, X(v) / 2, by - 24, DBLUE, { w: X(2) - tw(ctx, 'limit 2Gi', 11, 700) - 12 });
-    note(ctx, msg, 0, 158, col, { align: 'left', w });
+    if (k < 0.65) return;
+    ctx.save();
+    ctx.globalAlpha = mv(k, 0.65, 0.8);
+    C.line(ctx, [[0, by - 4], [0, by - 10], [X(v) - 2, by - 10], [X(v) - 2, by - 4]], col, 1.4);
+    note(ctx, sum, X(v) / 2, by - 24, col, { w: X(2) - tw(ctx, 'limit 2Gi', 11, 700) - 12 });
+    ctx.restore();
   });
-  wsFig('memory-working-set', 3, 'container_memory_usage_bytes', 'usage 1.9Gi = 95%', '캐시까지 세어 거의 꽉 차 보인다', DORANGE);
-  wsFig('memory-working-set-ws', 2, 'container_memory_working_set_bytes', 'working set 1.5Gi = 75%', 'kubectl top과 축출이 보는 값', DBLUE);
-  wsFig('memory-working-set-rss', 1, 'container_memory_rss', 'RSS 1.1Gi = 55%', '비울 수 없는 메모리라 OOM에 가장 가깝다', RED);
+  wsFig('memory-working-set', 3, 'container_memory_usage_bytes', '1.9Gi  95%', DORANGE);
+  wsFig('memory-working-set-ws', 2, 'container_memory_working_set_bytes', '1.5Gi  75%', DBLUE);
+  wsFig('memory-working-set-rss', 1, 'container_memory_rss', '1.1Gi  55%', RED);
 
   // anon grows in a limit 2Gi container: the page cache is reclaimed first, response time rises once it is nearly gone, then OOM.
-  // Shape only: values are made up to show the order of events.
+  // Shape only: values are made up to show the order of events. The lines draw up to `end` minutes.
   const T_OOM = 10.4, T_END = 11.5;
   const anon = (t) => 0.6 + 0.135 * t, cache = (t) => (t < T_OOM ? clamp(2 - anon(t), 0, 0.6) : 0);
   const lat = (t) => 40 + 400 * clamp((0.3 - cache(t)) / 0.3) ** 2;
-  const reclaimFig = (id, end, title, notes) => still(id, 302, (ctx, w) => {
-    const x0 = 46, x1 = w - 8, y0 = 46, H = 120, y1 = 200, H2 = 62, X = (v) => x0 + v / T_END * (x1 - x0);
+  const reclaimFig = (id, end, title, notes) => anim(id, 284, 6, 2.5, (ctx, w, k) => {
+    const x0 = 46, x1 = w - 8, y0 = 46, H = 120, y1 = 200, H2 = 62, X = (v) => x0 + v / T_END * (x1 - x0), now = end * k;
     C.pill(ctx, 0, 0, title);
     const lg = [['anon', APP], ['페이지 캐시', PUR]];
     legend(ctx, w - legendW(ctx, lg), 11, lg);
@@ -213,7 +229,7 @@
     const Y2 = plot(ctx, x0, y1, x1 - x0, H2, 500, [[0, '0'], [500, '500ms']]);
     C.dashed(ctx, x0, Y(2), x1, Y(2), RED);
     T(ctx, 'limit 2Gi', x0 + 4, Y(2) - 5, { weight: 700, color: RED });
-    const e = Math.min(end, T_OOM), pts = [];
+    const e = Math.min(now, T_OOM), pts = [];
     for (let v = 0; v <= e + 1e-6; v += 0.05) pts.push(v);
     const a = pts.map((v) => [X(v), Y(anon(v))]), top = pts.map((v) => [X(v), Y(anon(v) + cache(v))]);
     C.area(ctx, a, Y(0), 'rgba(34,139,230,0.16)');
@@ -222,26 +238,21 @@
     C.line(ctx, a, APP, 2);
     C.line(ctx, pts.map((v) => [X(v), Y2(lat(v))]), DORANGE, 2);
     [0, 5, 10].forEach((v) => T(ctx, `${v}분`, X(v), y1 + H2 + 16, { color: U.text, align: v ? 'center' : 'left' }));
-    T(ctx, '값은 순서를 보이는 예시', x1, y1 + H2 + 34, { color: U.text, align: 'right' });
-    if (end >= 5.9) event(ctx, X(5.9), y0 + 14, y1 + H2, 'limit 도달', DORANGE);
-    if (end >= T_OOM) event(ctx, X(T_OOM), y0 + 14, y1 + H2, 'OOM', RED);
-    if (end < T_END) C.dashed(ctx, X(end), y0, X(end), y1 + H2, U.now);
+    if (now >= 5.9) event(ctx, X(5.9), y0 + 14, y1 + H2, 'limit 도달', DORANGE);
+    if (now >= T_OOM) event(ctx, X(T_OOM), y0 + 14, y1 + H2, 'OOM', RED);
+    if (now < T_END) C.dashed(ctx, X(now), y0, X(now), y1 + H2, U.now);
     C.dot(ctx, X(e), Y2(lat(e)), DORANGE);
     T(ctx, `${Math.round(lat(e))}ms`, X(e) + (X(e) > x1 - 50 ? -7 : 7), Y2(lat(e)) - 9, { weight: 700, color: DORANGE, align: X(e) > x1 - 50 ? 'right' : 'left' });
-    notes(ctx, { X, Y, Y2, x0, x1, w });
+    if (k > 0.97) notes(ctx, { X, Y, Y2, x0, x1, w });
   });
-  reclaimFig('memory-reclaim', 5.5, '여유: limit까지 빈자리가 있다', (ctx, { X, Y, w }) => {
-    const r = note(ctx, '캐시 0.6Gi는\n그대로 남는다', X(6.5), Y(0.95), DPUR, { align: 'left', box: true, w });
+  reclaimFig('memory-reclaim', 5.5, '여유', (ctx, { X, Y, w }) => {
+    const r = note(ctx, '캐시 0.6Gi', X(6.5), Y(0.95), DPUR, { align: 'left', box: true, w });
     lead(ctx, r.left - 6, Y(0.95), X(4.9), Y(anon(4.9) + 0.3), DPUR);
   });
-  reclaimFig('memory-reclaim-cache', 8.1, '캐시 회수: limit에 닿은 뒤', (ctx, { X, Y, Y2, w }) => {
-    const r = note(ctx, '캐시부터 비운다', X(2.2), Y(0.45), DPUR, { box: true, w });
-    lead(ctx, r.right + 6, Y(0.45), X(7.4), Y(anon(7.4) + cache(7.4) / 2), DPUR);
-    note(ctx, '응답은 40ms 그대로', X(3.2), Y2(300), DBLUE, { box: true, w });
-  });
-  reclaimFig('memory-reclaim-oom', T_END, '캐시 바닥: 응답이 먼저 느려진다', (ctx, { X, Y2, w }) => {
-    const r = note(ctx, 'OOM 전부터 응답이\n40ms → 440ms', X(3.6), Y2(380), RED, { box: true, w });
-    lead(ctx, r.right + 6, Y2(380) + 8, X(9.6), Y2(lat(9.6)), RED);
+  reclaimFig('memory-reclaim-cache', 8.1, '캐시 회수', () => {});
+  reclaimFig('memory-reclaim-oom', T_END, '캐시 바닥', (ctx, { X, Y2, w }) => {
+    const r = note(ctx, '40ms → 440ms', X(3.6), Y2(380), RED, { box: true, w });
+    lead(ctx, r.right + 6, Y2(380), X(9.6), Y2(lat(9.6)), RED);
   });
 
   // Two ceilings, heap limit 1.5G and container limit 2Gi. A leak hits the first, a buffer burst hits the second.
@@ -256,9 +267,9 @@
     }
     return { heap, rss };
   };
-  const oomFig = (id, mode) => still(id, 278, (ctx, w) => {
-    const d = build(mode), n = d.heap.length - 1, x0 = 34, x1 = w - 8, y0 = 46, H = 160, X = (j) => x0 + j / (n * 1.08) * (x1 - x0);
-    C.pill(ctx, 0, 0, mode ? '큰 버퍼가 몰릴 때' : '캐시가 샐 때');
+  const oomFig = (id, mode) => anim(id, 256, 6, 2.5, (ctx, w, k) => {
+    const d = build(mode), n = d.heap.length - 1, m = Math.round(n * mv(k, 0, 0.85)), x0 = 34, x1 = w - 8, y0 = 46, H = 160, X = (j) => x0 + j / (n * 1.08) * (x1 - x0);
+    C.pill(ctx, 0, 0, mode ? '큰 버퍼' : '캐시 누수');
     const lg = [['heapUsed', APP], ['rss', PUR]];
     legend(ctx, w - legendW(ctx, lg), 11, lg);
     const Y = plot(ctx, x0, y0, x1 - x0, H, 2.3, [[0, '0'], [1, '1G'], [2, '2G']]);
@@ -266,140 +277,138 @@
     T(ctx, 'limit 2Gi', x0 + 4, Y(2) - 5, { weight: 700, color: RED });
     C.dashed(ctx, x0, Y(1.5), x1, Y(1.5), APP);
     T(ctx, '힙 상한 1.5G', x0 + 4, Y(1.5) - 5, { weight: 700, color: DBLUE });
-    C.line(ctx, d.rss.map((v, j) => [X(j), Y(v)]), PUR, 2);
-    C.line(ctx, d.heap.map((v, j) => [X(j), Y(v)]), APP, 2);
+    C.line(ctx, d.rss.slice(0, m + 1).map((v, j) => [X(j), Y(v)]), PUR, 2);
+    C.line(ctx, d.heap.slice(0, m + 1).map((v, j) => [X(j), Y(v)]), APP, 2);
+    T(ctx, '시간', x1, y0 + H + 15, { color: U.text, align: 'right' });
+    if (m < n) return;
     const hx = X(n), hy = Y(mode ? d.rss[n] : d.heap[n]);
     event(ctx, hx, y0 + 14, y0 + H, mode ? 'SIGKILL' : 'FATAL ERROR', RED, 'right');
     ctx.beginPath(); ctx.arc(hx, hy, 4, 0, Math.PI * 2); ctx.fillStyle = RED; ctx.fill();
-    T(ctx, '시간', x1, y0 + H + 15, { color: U.text, align: 'right' });
-    if (mode) {
-      note(ctx, '힙은 0.6G에서 멀쩡하다', x0 + 8, Y(0.28), DBLUE, { align: 'left', w });
-      const r = note(ctx, 'rss가 limit에\n먼저 닿는다', hx - 26, Y(1.25), RED, { align: 'right', box: true, w });
-      lead(ctx, r.right + 4, Y(1.25), hx - 3, hy + 4, RED);
-    } else {
-      const r = note(ctx, 'heapUsed가 힙 상한에\n먼저 닿는다', hx - 26, Y(0.75), RED, { align: 'right', box: true, w });
-      lead(ctx, r.right + 4, Y(0.75), hx - 3, hy + 4, RED);
-    }
-    T(ctx, mode ? '앱 로그: 없음' : '앱 로그: FATAL ERROR ... heap out of memory', x0, y0 + H + 36, { weight: 700, color: RED });
-    T(ctx, mode ? '커널이 SIGKILL로 끝냄: 종료 코드 137, OOMKilled' : 'V8이 스스로 끝냄: 종료 코드 134, Error', x0, y0 + H + 54, { weight: 600, color: INK });
+    chips(ctx, 0, y0 + H + 38, mode ? [['로그 없음', MUTE], ['exit 137', BAD], ['OOMKilled', BAD]] : [['FATAL ERROR', BAD], ['exit 134', BAD], ['Error', BAD]]);
   });
   oomFig('memory-node-oom', 0);
   oomFig('memory-node-oom-buffer', 1);
 
   // OOM killer on node OOM: score = share of node memory as 0..1000 plus oom_score_adj; the highest gets SIGKILL.
-  still('memory-oom-killer', 226, (ctx, w) => {
+  anim('memory-oom-killer', 194, 4, 2.5, (ctx, w, k) => {
     const P = [['sshd', 0.1, -1000], ['mysql', 5, 0], ['app', 9.5, 0]], score = ([, r, a]) => Math.max(0, Math.round(r / 16 * 1000) + a);
-    const bx = Math.min(150, w * 0.36), bw = w - bx - 44, BX = (v) => bx + v / 1000 * bw;
-    C.pill(ctx, 0, 0, '노드 OOM: 노드 16GB의 모든 프로세스가 후보');
+    const bx = Math.min(150, w * 0.36), bw = w - bx - 44, BX = (v) => bx + v / 1000 * bw, g = mv(k, 0.05, 0.6), done = k > 0.75;
+    C.pill(ctx, 0, 0, '노드 OOM  16GB');
     T(ctx, '점수 = RSS / 16GB × 1000 + oom_score_adj', 0, 42, { color: U.text });
     P.forEach((p, j) => {
-      const y = 66 + j * 46, s = score(p), kill = j === 2;
+      const y = 66 + j * 46, s = score(p), kill = j === 2 && done;
       T(ctx, p[0], 0, y + 4, { size: 13, weight: 700, color: kill ? RED : INK });
       T(ctx, `RSS ${p[1]}GB, adj ${p[2]}`, 0, y + 21, { color: U.text });
       rect(ctx, bx, y - 6, bw, 20, U.cell, 3);
-      rect(ctx, bx, y - 6, BX(s) - bx, 20, kill ? RED : NAT, 3);
-      if (s) T(ctx, String(s), BX(s) + 6, y + 4.5, { size: 12, weight: 700, color: kill ? RED : INK, base: 'middle' });
-      else T(ctx, 'adj -1000: 후보에서 빠짐', bx + 6, y + 4.5, { weight: 600, color: U.text, base: 'middle' });
+      if (!s) {
+        ctx.fillStyle = C.hatch(ctx, '#ced4da'); ctx.fillRect(bx, y - 6, bw, 20);
+        T(ctx, '제외', bx + 6, y + 4.5, { weight: 700, color: U.text, base: 'middle' });
+        return;
+      }
+      rect(ctx, bx, y - 6, (BX(s) - bx) * g, 20, kill ? RED : NAT, 3);
+      if (g < 1) return;
+      T(ctx, String(s), BX(s) + 6, y + 4.5, { size: 12, weight: 700, color: kill ? RED : INK, base: 'middle' });
+      if (kill) T(ctx, 'SIGKILL', BX(s) + 12 + tw(ctx, String(s), 12, 700), y + 4.5, { size: 12, weight: 700, color: RED, base: 'middle' });
     });
-    note(ctx, '점수가 가장 높은 app이 SIGKILL을 받는다', 0, 212, RED, { align: 'left', w });
   });
 
   // cgroup OOM: only the processes in the container that hit memory.max are candidates, even with 10GB left on the node.
-  still('memory-oom-killer-cgroup', 236, (ctx, w) => {
-    const gy = 30, NX = (v) => 10 + v / 16 * (w - 20);
-    C.pill(ctx, 0, 0, 'cgroup OOM: limit에 닿은 컨테이너만 후보');
+  anim('memory-oom-killer-cgroup', 206, 4, 2.5, (ctx, w, k) => {
+    const gy = 30, NX = (v) => 10 + v / 16 * (w - 20), g = mv(k, 0.05, 0.7), done = k > 0.75;
+    C.pill(ctx, 0, 0, 'cgroup OOM');
     C.group(ctx, 0, gy, w, 170, '노드 16GB');
     rect(ctx, 10, gy + 28, w - 20, 14, '#fff', 3);
     [[2, APP], [1, PUR], [3, OTHER]].reduce((x, [v, c]) => { rect(ctx, NX(x), gy + 28, NX(x + v) - NX(x) - 1, 14, c, 2); return x + v; }, 0);
     T(ctx, '남은 10GB', NX(11), gy + 35.5, { weight: 700, color: INK, align: 'center', base: 'middle' });
-    const bw = (w - 30) / 2;
-    const small = w < 480;
-    [['api 파드', '2Gi', 1, '2Gi / 2Gi'], ['batch 파드', '4Gi', 0.25, '1Gi / 4Gi']].forEach(([n, lim, u, s], j) => {
-      const x = 10 + j * (bw + 10), y = gy + 54, hit = j === 0;
+    const bw = (w - 30) / 2, small = w < 480;
+    [['api 파드', '2Gi', 1, 2], ['batch 파드', '4Gi', 0.25, 4]].forEach(([n, lim, u, max], j) => {
+      const x = 10 + j * (bw + 10), y = gy + 54, hit = j === 0 && done, uu = u * (j ? 1 : 0.5 + 0.5 * g);
       C.box(ctx, x, y, bw, 104, { fill: '#fff', stroke: hit ? RED : U.grid });
       if (hit) { ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = RED; ctx.beginPath(); ctx.roundRect(x + 1, y + 1, bw - 2, 102, 8); ctx.stroke(); ctx.restore(); }
       T(ctx, n, x + 10, y + 18, { size: 12, weight: 700, color: hit ? RED : INK });
       T(ctx, `${small ? 'max' : 'memory.max'} ${lim}`, x + 10, y + 34, { color: U.text });
       rect(ctx, x + 10, y + 44, bw - 20, 12, U.cell, 3);
-      rect(ctx, x + 10, y + 44, (bw - 20) * u, 12, hit ? RED : PUR, 3);
-      T(ctx, s, x + bw - 10, y + 34, { weight: 700, color: hit ? RED : U.text, align: 'right' });
+      rect(ctx, x + 10, y + 44, (bw - 20) * uu, 12, hit ? RED : j ? PUR : APP, 3);
+      T(ctx, `${+(uu * max).toFixed(1)}Gi / ${lim}`, x + bw - 10, y + 34, { weight: 700, color: hit ? RED : U.text, align: 'right' });
       C.box(ctx, x + 10, y + 66, bw - 20, 26, { fill: hit ? '#fff5f5' : U.plot, stroke: hit ? RED : U.grid, r: 6 });
+      if (hit) { ctx.save(); ctx.beginPath(); ctx.roundRect(x + 10, y + 66, bw - 20, 26, 6); ctx.fillStyle = C.hatch(ctx, '#ffc9c9'); ctx.fill(); ctx.restore(); }
       T(ctx, hit ? `node${small ? '' : ' 프로세스'}: SIGKILL` : `node${small ? '' : ' 프로세스'}`, x + bw / 2, y + 79.5, { weight: 700, color: hit ? RED : U.text, align: 'center', base: 'middle' });
     });
-    note(ctx, '노드에 10GB가 남아도 api는 끝난다', 0, 222, RED, { align: 'left', w });
   });
 
   // Node memory runs low; the kubelet evicts the pod whose usage exceeds its request the most.
-  const evictFig = (id, guaranteed) => still(id, 276, (ctx, w) => {
+  const evictFig = (id, guaranteed) => anim(id, 246, 5, 2.5, (ctx, w, k) => {
     const NODE = 3, PODS = [
       { n: 'API', req: guaranteed ? 1.2 : 0.25, sub: guaranteed ? 'request = limit 1.2Gi' : 'request 256Mi', u: 1.0, col: APP },
       { n: 'batch', req: 0, sub: 'request 없음', u: 0.5, col: PUR },
       { n: 'db', req: 1.5, sub: 'request 1.5Gi', u: 1.45, col: NAT },
     ];
+    const g = 0.6 + 0.4 * mv(k, 0.05, 0.55), low = k > 0.6, out = k > 0.75;
     const over = (p) => p.u - p.req, victim = PODS.filter((p) => over(p) > 0).reduce((a, b) => (over(b) > over(a) ? b : a));
-    C.pill(ctx, 0, 0, '노드 3Gi에서 메모리가 모자랄 때');
+    C.pill(ctx, 0, 0, '노드 3Gi');
     const NY = 50, NX = (v) => v / NODE * w;
     T(ctx, '노드 사용량', 0, NY - 8, { weight: 700, color: INK });
-    T(ctx, 'memory.available 50Mi', w, NY - 8, { size: 12, weight: 700, color: RED, align: 'right' });
+    if (low) T(ctx, 'memory.available 50Mi', w, NY - 8, { size: 12, weight: 700, color: RED, align: 'right' });
     rect(ctx, 0, NY, w, 16, U.cell, 3);
-    PODS.reduce((x, p) => { rect(ctx, NX(x), NY, NX(p.u) - 1, 16, p.col, 2); return x + p.u; }, 0);
+    PODS.reduce((x, p) => { rect(ctx, NX(x), NY, NX(p.u * g) - 1, 16, p.col, 2); return x + p.u * g; }, 0);
     C.dashed(ctx, NX(NODE - 100 / 1024), NY - 4, NX(NODE - 100 / 1024), NY + 22, RED);
     T(ctx, '축출 기준 100Mi', w, NY + 32, { weight: 600, color: RED, align: 'right' });
     const bx = Math.min(150, w * 0.37), MAX = 1.6, BX = (v) => bx + v / MAX * (w - bx - 40);
     PODS.forEach((p, j) => {
-      const y = 104 + j * 48, isV = p === victim, o = over(p);
+      const y = 104 + j * 48, isV = p === victim && out, u = p.u * g, o = u - p.req;
       rect(ctx, 0, y - 4, 10, 10, p.col, 2);
       T(ctx, p.n, 15, y + 5, { size: 13, weight: 700, color: isV ? RED : INK });
       T(ctx, p.sub, 0, y + 22, { color: U.text });
       rect(ctx, bx, y - 6, BX(MAX) - bx, 20, U.cell, 3);
-      rect(ctx, bx, y - 6, BX(Math.min(p.u, p.req)) - bx, 20, p.col, 3);
+      rect(ctx, bx, y - 6, BX(Math.min(u, p.req)) - bx, 20, p.col, 3);
       if (o > 0) {
-        rect(ctx, BX(p.req), y - 6, BX(p.u) - BX(p.req), 20, isV ? RED : '#ffa94d', 3);
-        T(ctx, `+${o.toFixed(2)}Gi`, (BX(p.req) + BX(p.u)) / 2, y + 4.5, { weight: 700, color: isV ? '#fff' : INK, align: 'center', base: 'middle' });
+        rect(ctx, BX(p.req), y - 6, BX(u) - BX(p.req), 20, isV ? RED : '#ffa94d', 3);
+        if (BX(u) - BX(p.req) > 44) T(ctx, `+${o.toFixed(2)}Gi`, (BX(p.req) + BX(u)) / 2, y + 4.5, { weight: 700, color: isV ? '#fff' : INK, align: 'center', base: 'middle' });
       }
-      if (isV) T(ctx, '축출', BX(p.u) + 6, y + 4.5, { size: 12.5, weight: 700, color: RED, base: 'middle' });
+      if (isV) T(ctx, '축출', BX(u) + 6, y + 4.5, { size: 12.5, weight: 700, color: RED, base: 'middle' });
       if (p.req > 0) {
         C.line(ctx, [[BX(p.req), y - 10], [BX(p.req), y + 18]], INK, 2);
         T(ctx, 'request', BX(p.req), y + 30, { color: U.text, align: 'center' });
       }
     });
-    note(ctx, guaranteed ? 'API는 request 안이라 후보가 아니다. batch가 나간다' : 'request를 가장 많이 넘은 API가 먼저 나간다', 0, 262, guaranteed ? GREEN : RED, { align: 'left', w });
   });
   evictFig('memory-eviction', false);
   evictFig('memory-eviction-guaranteed', true);
 
-  // Sequence diagram: cols are participants, msg = [from, to, y, text or [wide, narrow], color, dashed], note = [col or 'mid', y, text, color].
+  // Sequence diagram drawn message by message: msg = [from, to, y, text or [wide, narrow], color, dashed], note = [col, y, text, color, after msgs].
   const COLS = [['kubectl', '사용자'], ['kubelet', '노드'], ['cgroup', 'memory.max'], ['Node.js', 'V8 힙']];
-  const seqFig = (id, height, msgs, notes) => still(id, height, (ctx, w) => {
-    const small = w < 480, n = COLS.length, X = (c) => (w / n) * (c + 0.5), hh = 38, bw = Math.min(w / n - 8, 130);
+  const seqFig = (id, height, msgs, notes) => anim(id, height, msgs.length * 1.2, 2.5, (ctx, w, k) => {
+    const small = w < 480, n = COLS.length, X = (c) => (w / n) * (c + 0.5), hh = 38, bw = Math.min(w / n - 8, 130), shown = k * (msgs.length + 0.4);
     COLS.forEach(([t, s], c) => {
-      C.line(ctx, [[X(c), hh], [X(c), height - 30]], '#ced4da', 1);
+      C.line(ctx, [[X(c), hh], [X(c), height - 8]], '#ced4da', 1);
       card(ctx, { x: X(c) - bw / 2, y: 0, w: bw, h: hh, t, s, size: 12 });
     });
-    msgs.forEach(([a, b, y, text, col = APP, dash]) => {
+    msgs.forEach(([a, b, y, text, col = APP, dash], i) => {
+      const g = clamp((shown - i) / 0.7);
+      if (g <= 0) return;
       const x0 = X(a) + (b > a ? 4 : -4), x1 = X(b) + (b > a ? -4 : 4), lines = (Array.isArray(text) ? text[small ? 1 : 0] : text).split('\n');
-      C.arrow(ctx, [[x0, y], [x1, y]], 1, col, { width: 1.8, dash: dash ? [4, 3] : null });
-      lines.forEach((l, i) => {
-        const ly = y - 8 - (lines.length - 1 - i) * 14, lw = tw(ctx, l, 11, 700);
+      C.arrow(ctx, [[x0, y], [x1, y]], g, col, { width: 1.8, dash: dash ? [4, 3] : null });
+      lines.forEach((l, li) => {
+        const ly = y - 8 - (lines.length - 1 - li) * 14, lw = tw(ctx, l, 11, 700);
         ctx.fillStyle = '#fff'; ctx.fillRect((x0 + x1) / 2 - lw / 2 - 2, ly - 11, lw + 4, 14);
         T(ctx, l, (x0 + x1) / 2, ly, { weight: 700, color: col, align: 'center' });
       });
     });
-    notes.forEach(([c, y, text, col]) => note(ctx, text, c === 'mid' ? w / 2 : X(c), y, col, { box: c !== 'mid', w }));
+    notes.forEach(([c, y, text, col, after]) => shown >= after && note(ctx, text, X(c), y, col, { box: true, w }));
   });
-  seqFig('memory-resize', 306, [
-    [3, 2, 74, ['시작할 때 memory.max 읽기', '읽기:\nmemory.max']],
+  seqFig('memory-resize', 266, [
+    [3, 2, 74, ['memory.max 읽기', '읽기:\nmemory.max']],
     [2, 3, 106, '2Gi', APP, true],
     [0, 1, 176, ['resize 2Gi → 4Gi', 'resize\n2Gi → 4Gi'], INK],
     [1, 2, 216, ['memory.max = 4Gi', 'memory.max\n= 4Gi'], DORANGE],
-  ], [[3, 134, '힙 상한 1GiB', DBLUE], [3, 248, '알림 없음\n힙 상한 1GiB 그대로', RED], ['mid', 292, '늘어난 2Gi를 힙이 쓰지 못한다', RED]]);
-  seqFig('memory-resize-restart-seq', 316, [
-    [0, 1, 66, ['resize 2Gi → 4Gi', 'resize\n2Gi → 4Gi'], INK],
+  ], [[3, 134, '힙 1GiB', DBLUE, 2], [3, 248, '힙 1GiB', RED, 4]]);
+  seqFig('memory-resize-restart-seq', 272, [
+    [0, 1, 74, ['resize 2Gi → 4Gi', 'resize\n2Gi → 4Gi'], INK],
     [1, 2, 106, ['memory.max = 4Gi', 'memory.max\n= 4Gi'], DORANGE],
     [1, 3, 146, '컨테이너 재시작', DORANGE],
-    [3, 2, 192, ['시작할 때 memory.max 읽기', '읽기:\nmemory.max']],
+    [3, 2, 192, ['memory.max 읽기', '읽기:\nmemory.max']],
     [2, 3, 224, '4Gi', APP, true],
-  ], [[3, 254, '힙 상한 2GiB', GREEN], ['mid', 302, '다시 시작해야 새 limit이 힙에 닿는다', GREEN]]);
+  ], [[3, 254, '힙 2GiB', GREEN, 5]]);
 
   // ---- One frame for the whole path: container, kernel, physical memory and disk. Overview and alternatives share it.
   const NUM = '①②③④⑤⑥⑦⑧', LINK = '#ced4da', MAPH = 290;
@@ -473,35 +482,55 @@
   });
 
   // Alternatives: the overview paths in grey, with what the setting changes drawn on top.
-  const altFig = (id, msg, color, draw, limit) => still(id, MAPH, (ctx, w) => {
+  // One run: the changed path grows with a dot on its head, its number lights up, then the result shows. limit may depend on k.
+  const altFig = (id, draw, limit) => anim(id, MAPH - 30, 4, 2.5, (ctx, w, k) => {
     const M = topo(w), P = paths(M);
-    drawGroups(ctx, M, limit);
-    draw(ctx, M, P);
-    note(ctx, msg, w / 2, MAPH - 16, color, { w });
+    drawGroups(ctx, M, typeof limit === 'function' ? limit(k) : limit);
+    draw(ctx, M, P, k);
   });
+  const OFF = '#adb5bd';
+  const head = (ctx, pts, k, color) => {
+    if (k <= 0 || k >= 1) return;
+    const [x, y] = C.pathAt(pts, k).slice(-1)[0];
+    ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  };
+  const fade = (ctx, a, fn) => { if (a <= 0) return; ctx.save(); ctx.globalAlpha = a; fn(); ctx.restore(); };
   const grey = (ctx, P, skip = []) => Object.entries(P).forEach(([n, ps]) => !skip.includes(+n) && ps.forEach((p) => C.arrow(ctx, p, 1, LINK)));
-  altFig('memory-request-limit', '⑧에서 request 없는 batch가 대신 나간다', RED, (ctx, M, P) => {
-    const by = M.CT.y + M.CT.h + 12, bh = M.KB.y - 18 - by, x8 = P[8][0][0][0];
+  altFig('memory-request-limit', (ctx, M, P, k) => {
+    const by = M.CT.y + M.CT.h + 12, bh = M.KB.y - 18 - by, x8 = P[8][0][0][0], p8 = [[x8, M.KB.y], [x8, by + bh]], g = mv(k, 0.15, 0.65);
     grey(ctx, P, [8]);
     C.group(ctx, 0, by, M.CT.w, bh, M.small ? 'batch' : 'batch 파드');
     (M.small ? ['request', '없음'] : ['request 없음']).forEach((s, i) => T(ctx, s, 10, by + 34 + i * 14, { color: U.text }));
-    C.arrow(ctx, [[x8, M.KB.y], [x8, by + bh]], 1, RED, { width: 1.8 });
+    C.arrow(ctx, p8, 1, LINK);
+    C.arrow(ctx, p8, g, RED, { width: 1.8 });
+    head(ctx, p8, g, RED);
     drawTopo(ctx, M, { lit: ['NJ'] });
-    tag(ctx, M.small ? 'adj -997' : 'request = limit, adj -997', cx(M.CT), M.CT.y + 92, MUTE);
-    num(ctx, [x8 + 14, (M.KB.y + by + bh) / 2], 8, U.red);
+    tag(ctx, 'adj -997', cx(M.CT), M.CT.y + 92, MUTE);
+    num(ctx, [x8 + 14, (M.KB.y + by + bh) / 2], 8, g > 0 ? U.red : OFF);
   });
-  altFig('memory-heap-ceiling', '①에서 멈추고 FATAL ERROR 로그와 134를 남긴다', RED, (ctx, M, P) => {
+  altFig('memory-heap-ceiling', (ctx, M, P, k) => {
+    const g = mv(k, 0.1, 0.5), end = mv(k, 0.55, 0.7);
     grey(ctx, P);
+    C.arrow(ctx, P[2][0], g, U.blue, { width: 1.8 });
+    head(ctx, P[2][0], g, U.blue);
     drawTopo(ctx, M, { sub: { NJ: M.small ? '힙 1.5G' : '힙 상한 1.5G' }, lit: ['NJ'] });
-    tag(ctx, M.small ? '134 종료' : 'FATAL ERROR, 134', cx(M.CT), M.CT.y + 92, BAD);
-    num(ctx, [M.NJ.x + M.NJ.w - 2, M.NJ.y - 2], 1, U.red);
+    fade(ctx, end, () => tag(ctx, M.small ? '134 종료' : 'FATAL ERROR, 134', cx(M.CT), M.CT.y + 92, BAD));
+    num(ctx, [M.NJ.x + M.NJ.w - 2, M.NJ.y - 2], 1, end > 0 ? U.red : OFF);
   });
-  altFig('memory-resize-restart', '재시작한 Node가 4Gi를 읽어 힙 상한 2GiB', GREEN, (ctx, M, P) => {
-    const x = M.mx - 6, x8 = P[8][0][0][0];
-    grey(ctx, P, [8]);
-    C.arrow(ctx, [[M.KB.x + M.KB.w, cy(M.KB) - 8], [x, cy(M.KB) - 8], [x, cy(M.CG)], [M.CG.x, cy(M.CG)]], 1, ORANGE[2], { width: 1.8 });
-    C.arrow(ctx, P[8][0], 1, ORANGE[2], { width: 1.8 });
-    drawTopo(ctx, M, { sub: { CG: M.small ? 'max 4Gi' : 'memory.max 4Gi', NJ: '힙 2GiB' }, lit: ['CG', 'NJ'] });
-    tag(ctx, '재시작', x8, 157, ORANGE);
-  }, '4Gi');
+  altFig('memory-resize-restart', (ctx, M, P, k) => {
+    const x = M.mx - 6, x8 = P[8][0][0][0], g1 = mv(k, 0.1, 0.45), g2 = mv(k, 0.5, 0.75), set = g1 >= 1, up = g2 >= 1;
+    const p1 = [[M.KB.x + M.KB.w, cy(M.KB) - 8], [x, cy(M.KB) - 8], [x, cy(M.CG)], [M.CG.x, cy(M.CG)]];
+    grey(ctx, P);
+    C.arrow(ctx, p1, 1, LINK);
+    C.arrow(ctx, p1, g1, ORANGE[2], { width: 1.8 });
+    C.arrow(ctx, P[8][0], g2, ORANGE[2], { width: 1.8 });
+    head(ctx, p1, g1, DORANGE);
+    head(ctx, P[8][0], g2, DORANGE);
+    const sub = {};
+    if (set) sub.CG = M.small ? 'max 4Gi' : 'memory.max 4Gi';
+    if (up) sub.NJ = '힙 2GiB';
+    drawTopo(ctx, M, { sub, lit: [set && 'CG', up && 'NJ'] });
+    fade(ctx, mv(k, 0.75, 0.85), () => tag(ctx, '재시작', x8, 157, ORANGE));
+  }, (k) => (k >= 0.45 ? '4Gi' : '2Gi'));
 })();

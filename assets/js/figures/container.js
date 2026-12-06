@@ -1,4 +1,4 @@
-// Container post figures: still diagrams (sequence, layers, trees, bars) with the reading written inside; one shared frame (topo) for the overview and volume maps.
+// Container post figures: short animations (sequence, layers, trees, bars) that play once and hold; one shared frame (topo) for the overview and volume maps.
 (() => {
   const U = hwa.ui, C = hwa.cv, TAU = Math.PI * 2;
   const tw = (ctx, s, size, weight = 400) => { ctx.font = U.font(size, weight); return ctx.measureText(s).width; };
@@ -59,9 +59,21 @@
     if (label) C.text(ctx, label, x + 10, y + 16, { size: 11.5, weight: 700, color, base: 'middle' });
   };
 
-  // Sequence diagram: participants as columns at fraction fx, messages top to bottom with their real text.
-  // items: ['act', c, y0, y1, col], ['msg', a, b, y, text, color, { dash, cut }], ['brace', c, y0, y1, text, color]
-  const seq = (ctx, w, h, cols, items, bottom = h - 4) => {
+  // Animated figure: one run of sec seconds held hold seconds on its last frame; draw gets k 0..1.
+  const anim = (id, height, sec, hold, draw) => each(id, (root) => hwa.scene(root, {
+    height: typeof height === 'function' ? height(root) : height, still: sec,
+    frame: (ctx, w, h, t, say) => { draw(ctx, w, h, root, hwa.loop(t, sec, hold).k); say(root.querySelector('figcaption')?.textContent || ''); },
+  }));
+  const clamp = (v) => Math.max(0, Math.min(1, v));
+  // Red hatch over a region that is gone or failed.
+  const gone = (ctx, x, y, w, h) => {
+    ctx.save(); ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, w - 1, h - 1, 8);
+    ctx.fillStyle = C.hatch(ctx, '#ffa8a8'); ctx.fill(); ctx.strokeStyle = INK.red; ctx.lineWidth = 1.5; ctx.stroke(); ctx.restore();
+  };
+
+  // Sequence diagram: participants as columns at fraction fx, items revealed in list order as shown passes their index.
+  // items: ['act', c, y0, y1, col], ['msg', a, b, y, text, color, { dash, cut }], ['brace', c, y0, y1, text, color], ['text', x, y, s, color, align]
+  const seq = (ctx, w, h, cols, items, bottom = h - 4, shown = 1e4) => {
     const X = (c) => w * cols[c][1], top = 4;
     cols.forEach(([name, fx, sub, dim], c) => {
       const near = Math.min(...cols.map((o, j) => (j === c ? 1e4 : Math.abs(o[1] - fx) * w)), 2 * Math.min(X(c), w - X(c)));
@@ -69,123 +81,121 @@
       C.line(ctx, [[X(c), top + hh], [X(c), bottom]], '#dee2e6', 1.2);
       card(ctx, { x: X(c) - bw / 2, y: top, w: bw, h: hh, t: name, s: sub, size: 12 }, { dim });
     });
-    items.filter((it) => it[0] === 'act').forEach(([, c, y0, y1, col = BLUE]) => {
-      ctx.beginPath(); ctx.roundRect(X(c) - 6, y0, 12, y1 - y0, 3); ctx.fillStyle = col[0]; ctx.fill();
-      ctx.strokeStyle = col[2]; ctx.lineWidth = 1; ctx.stroke();
-    });
-    items.filter((it) => it[0] === 'brace').forEach(([, c, y0, y1, text, color]) => {
-      const x = X(c) + 14;
-      C.line(ctx, [[x, y0], [x + 5, y0], [x + 5, y1], [x, y1]], color, 1.6);
-      C.text(ctx, text, x + 11, (y0 + y1) / 2, { size: 12, weight: 700, color, base: 'middle' });
-    });
-    items.filter((it) => it[0] === 'msg').forEach(([, a, b, y, text, color = INK.blue, o = {}]) => {
-      const d = b > a ? 1 : -1, x0 = X(a) + 6 * d, x1 = o.cut ? X(b) - 30 * d : X(b) - 6 * d;
-      if (o.cut) { C.line(ctx, [[x0, y], [x1, y]], color, 1.8); cross(ctx, x1 + 8 * d, y, color); }
-      else arrow(ctx, [[x0, y], [x1, y]], color, 1.8, o.dash ? [5, 4] : null);
-      const sw = tw(ctx, text, 11.5, 700), mx = Math.max(sw / 2 + 2, Math.min(w - sw / 2 - 2, (x0 + x1) / 2));
-      C.text(ctx, text, mx, y - 8, { size: 11.5, weight: 700, color, align: 'center' });
+    items.forEach((it, i) => {
+      const g = clamp((shown - i) / 0.7);
+      if (g <= 0) return;
+      if (it[0] === 'act') {
+        const [, c, y0, y1, col = BLUE] = it, yy = y0 + (y1 - y0) * g;
+        ctx.beginPath(); ctx.roundRect(X(c) - 6, y0, 12, yy - y0, 3); ctx.fillStyle = col[0]; ctx.fill();
+        ctx.strokeStyle = col[2]; ctx.lineWidth = 1; ctx.stroke();
+      } else if (it[0] === 'brace') {
+        const [, c, y0, y1, text, color] = it, x = X(c) + 14, yy = y0 + (y1 - y0) * g;
+        C.line(ctx, [[x, y0], [x + 5, y0], [x + 5, yy], [x, yy]], color, 1.6);
+        C.text(ctx, text, x + 11, (y0 + y1) / 2, { size: 12, weight: 700, color, base: 'middle' });
+      } else if (it[0] === 'text') {
+        const [, fx, y, s, color, align = 'center'] = it;
+        C.text(ctx, s, w * fx, y, { size: 11.5, weight: 700, color, align, base: 'middle' });
+      } else {
+        const [, a, b, y, text, color = INK.blue, o = {}] = it;
+        const d = b > a ? 1 : -1, x0 = X(a) + 6 * d, x1 = o.cut ? X(b) - 30 * d : X(b) - 6 * d;
+        if (o.cut) { C.line(ctx, C.pathAt([[x0, y], [x1, y]], g), color, 1.8); if (g >= 1) cross(ctx, x1 + 8 * d, y, color); }
+        else C.arrow(ctx, [[x0, y], [x1, y]], g, color, { width: 1.8, dash: o.dash ? [5, 4] : null });
+        const sw = tw(ctx, text, 11.5, 700), mx = Math.max(sw / 2 + 2, Math.min(w - sw / 2 - 2, (x0 + x1) / 2));
+        C.text(ctx, text, mx, y - 8, { size: 11.5, weight: 700, color, align: 'center' });
+      }
     });
   };
 
   // ---- namespace: the same process, packet and user seen from the host and from inside.
   const NS = {
-    1: { left: '호스트의 PID', right: '컨테이너 안 PID', L: ['1  systemd', '812  containerd', '4321  node', '4350  node'], R: ['1  node', '30  node'], mine: [2, 3], links: [[2, 0], [3, 1]], note: ['같은 프로세스, 번호만 다르다', INK.blue] },
-    2: { left: '호스트의 장치', right: '컨테이너 안 장치', L: ['eth0  192.168.0.10', 'cni0  브리지', 'veth3a2f'], R: ['eth0  10.244.1.5', 'node  :8080'], mine: [2], path: true, note: ['컨테이너만의 eth0, IP, 포트', INK.blue] },
-    3: { left: '호스트의 UID', right: '컨테이너 안 UID', L: ['0  root', '1000  deploy', '100000'], R: ['0  root'], mine: [2], links: [[2, 0]], back: true, note: ['안의 root가 밖에서는 권한 없는 UID 100000', INK.green] },
+    1: { left: '호스트의 PID', right: '컨테이너 안 PID', L: ['1  systemd', '812  containerd', '4321  node', '4350  node'], R: ['1  node', '30  node'], mine: [2, 3], links: [[2, 0], [3, 1]] },
+    2: { left: '호스트의 장치', right: '컨테이너 안 장치', L: ['eth0  192.168.0.10', 'cni0  브리지', 'veth3a2f'], R: ['eth0  10.244.1.5', 'node  :8080'], mine: [2], path: true },
+    3: { left: '호스트의 UID', right: '컨테이너 안 UID', L: ['0  root', '1000  deploy', '100000'], R: ['0  root'], mine: [2], links: [[2, 0]], back: true },
   };
-  still('container-ns', (root) => 70 + NS[root.dataset.scene || 1].L.length * 40, (ctx, w, h, root) => {
+  anim('container-ns', (root) => 34 + NS[root.dataset.scene || 1].L.length * 40, 3, 2.5, (ctx, w, h, root, k) => {
     const s = NS[root.dataset.scene || 1], G = 34, pw = (w - G) / 2, rx = pw + G, row = (r) => 32 + r * 40, ph = row(s.L.length) - 6;
     panel(ctx, 0, 0, pw, ph, s.left);
     panel(ctx, rx, 0, pw, ph, s.right, INK.blue);
-    s.L.forEach((t, r) => cell(ctx, 8, row(r), pw - 16, 26, t, s.mine.includes(r) ? BLUE : WHITE, { left: true }));
-    s.R.forEach((t, r) => cell(ctx, rx + 8, row(r), pw - 16, 26, t, BLUE, { left: true }));
-    const mid = (r) => row(r) + 13;
+    s.L.forEach((t, r) => cell(ctx, 8, row(r), pw - 16, 26, t, s.mine.includes(r) && k > 0.2 ? BLUE : WHITE, { left: true }));
+    const mid = (r) => row(r) + 13, g = clamp((k - 0.2) / 0.6);
+    s.R.forEach((t, r) => { if (g >= 1 || s.path) cell(ctx, rx + 8, row(r), pw - 16, 26, t, BLUE, { left: true }); });
     (s.links || []).forEach(([l, r]) => {
       const a = [pw - 8, mid(l)], b = [rx + 8, mid(r)];
-      arrow(ctx, s.back ? [b, a] : [a, b], INK.blue, 1.8);
+      C.arrow(ctx, s.back ? [b, a] : [a, b], g, INK.blue, { width: 1.8 });
     });
     if (s.path) {
       const cx = pw / 2, rc = rx + pw / 2;
-      [0, 1].forEach((r) => arrow(ctx, [[cx, row(r) + 26], [cx, row(r + 1)]], INK.blue));
-      arrow(ctx, [[pw - 8, mid(2)], [rx + 8, mid(0)]], INK.blue);
-      arrow(ctx, [[rc, row(0) + 26], [rc, row(1)]], INK.blue);
+      [[[cx, row(0) + 26], [cx, row(1)]], [[cx, row(1) + 26], [cx, row(2)]], [[pw - 8, mid(2)], [rx + 8, mid(0)]], [[rc, row(0) + 26], [rc, row(1)]]]
+        .forEach((p, i) => C.arrow(ctx, p, clamp(g * 4 - i), INK.blue, { width: 1.8 }));
     }
-    note(ctx, s.note[0], w / 2, ph + 22, s.note[1], { align: 'center', maxW: w });
   });
 
   // ---- cgroup: the directory tree, the order runc writes it, and the usage the kernel counts.
   // Data: runc process_linux.go Apply(pid) before Set(resources); Guaranteed pod, systemd driver; 1Gi = 1073741824.
-  still('container-cgroup', (root) => ({ 1: 236, 2: 160, 3: 262, 4: 150 })[root.dataset.scene || 1], (ctx, w, h, root) => {
+  anim('container-cgroup', (root) => ({ 1: 200, 2: 130, 3: 232, 4: 104 })[root.dataset.scene || 1], 4, 2.5, (ctx, w, h, root, k) => {
     const sc = Number(root.dataset.scene || 1);
     if (sc === 1) {
       C.text(ctx, '/sys/fs/cgroup', 0, 10, { size: 11.5, weight: 700, color: U.strong, base: 'middle' });
-      const L = [['kubepods.slice', 'kubelet이 만듦', U.text], ['kubepods-pod1a2b.slice', '파드 cgroup, kubelet이 만듦', U.text], ['cri-containerd-9f3c.scope', '컨테이너 cgroup, runc가 만듦', INK.blue]];
-      const y0 = 22, hd = 40;
+      const L = [['kubepods.slice', 'kubelet', U.text], ['kubepods-pod1a2b.slice', '파드, kubelet', U.text], ['cri-containerd-9f3c.scope', '컨테이너, runc', INK.blue]];
+      const y0 = 22, hd = 40, n = k * 4;
       L.forEach(([name, by, col], j) => {
+        if (n < j) return;
         const x = j * 12, y = y0 + j * hd, bw = w - 2 * x, bh = 194 - 10 * j - y;
         C.box(ctx, x, y, bw, bh, { fill: j === 2 ? '#fff' : j ? '#f1f3f5' : U.plot, stroke: j === 2 ? BLUE[2] : '#ced4da', r: 8 });
         C.text(ctx, name, x + 10, y + 15, { size: 11.5, weight: 700, color: j === 2 ? INK.blue : U.strong, base: 'middle' });
         C.text(ctx, by, x + 10, y + 31, { size: 11, color: col, base: 'middle' });
       });
+      if (n < 3) return;
       let fx = 32;
       const fy = y0 + 2 * hd + 38;
       ['memory.max', 'cpu.max', 'cgroup.procs'].forEach((f) => { const fw = tw(ctx, f, 11.5, 600) + 12; cell(ctx, fx, fy, fw, 24, f, WHITE); fx += fw + 4; });
-      note(ctx, '부모의 상한이 자식 전체에 한 번 더 걸린다', w / 2, h - 12, INK.blue, { align: 'center', maxW: w });
       return;
     }
     if (sc === 4) {
-      const n = 16, used = 10, gap = 3, cw = (w - (n - 1) * gap) / n, y = 40;
+      const n = 16, used = Math.round(10 * clamp(k / 0.85)), gap = 3, cw = (w - (n - 1) * gap) / n, y = 40;
       C.text(ctx, 'memory.current', 0, 12, { size: 11.5, weight: 700, color: U.strong, base: 'middle' });
-      C.text(ctx, '640M / 1024M', w, 12, { size: 12, weight: 700, color: INK.blue, align: 'right', base: 'middle' });
+      C.text(ctx, `${used * 64}M / 1024M`, w, 12, { size: 12, weight: 700, color: INK.blue, align: 'right', base: 'middle' });
       for (let i = 0; i < n; i++) cell(ctx, i * (cw + gap), y, cw, 28, '', i < used ? ['#93c5fd', '', '#60a5fa'] : WHITE);
       C.line(ctx, [[w - 1, y - 8], [w - 1, y + 36]], INK.red, 2);
       C.text(ctx, 'memory.max 1073741824', w, y + 50, { size: 11.5, weight: 700, color: INK.red, align: 'right', base: 'middle' });
       C.text(ctx, '칸 하나 = 64M', 0, y + 50, { size: 11, color: U.text, base: 'middle' });
-      note(ctx, '앱이 처음 쓰는 메모리부터 이 상한 안에서 센다', w / 2, y + 82, INK.blue, { align: 'center', maxW: w });
       return;
     }
     const cols = [['runc', 0.1], ['cgroup 파일', 0.64, '9f3c.scope'], ['앱', 0.9, sc === 2 ? '아직 없음' : 'node', sc === 2]];
     const g = sc === 3 ? INK.grey : INK.blue;
     const bottom = sc === 2 ? 124 : 228, items = [['act', 0, 50, bottom - 6], ['msg', 0, 1, 70, 'mkdir 9f3c.scope', g], ['msg', 0, 1, 104, '4321 → cgroup.procs', g]];
-    if (sc === 2) {
-      seq(ctx, w, h, cols, items, bottom);
-      note(ctx, '앱이 뜨기 전에 PID부터 넣는다', w / 2, 146, INK.blue, { align: 'center', maxW: w });
-      return;
-    }
-    items.push(['msg', 0, 1, 138, '1073741824 → memory.max'], ['msg', 0, 1, 172, '100000 100000 → cpu.max'], ['msg', 0, 2, 206, 'exec 앱', INK.green], ['act', 2, 210, bottom - 6, GREEN]);
-    seq(ctx, w, h, cols, items, bottom);
-    note(ctx, '상한을 다 쓴 다음에 앱이 시작된다', w / 2, 248, INK.green, { align: 'center', maxW: w });
+    if (sc === 3) items.push(['msg', 0, 1, 138, '1073741824 → memory.max'], ['msg', 0, 1, 172, '100000 100000 → cpu.max'], ['msg', 0, 2, 206, 'exec 앱', INK.green], ['act', 2, 210, bottom - 6, GREEN]);
+    seq(ctx, w, h, cols, items, bottom, sc === 3 ? 3 + k * 4 : k * 3.2);
   });
 
   // ---- Image layers: base at the bottom, one layer per file-changing instruction; two images on one base.
-  still('container-layers', (root) => (root.dataset.scene === '2' ? 184 : 252), (ctx, w, h, root) => {
+  anim('container-layers', (root) => (root.dataset.scene === '2' ? 134 : 218), 4, 2.5, (ctx, w, h, root, k) => {
     if (root.dataset.scene === '2') {
       const cw = (w - 10) / 2, base = 96;
+      cell(ctx, 0, base, w, 32, 'node:22-slim  1벌', MUTE, { lw: 2 });
       [['api 이미지', ['소스 2MB', 'node_modules 60MB']], ['worker 이미지', ['소스 1MB', 'node_modules 45MB']]].forEach(([name, ls], c) => {
+        if (k < 0.2 + c * 0.35) return;
         const x = c * (cw + 10);
         C.text(ctx, name, x + 2, 10, { size: 11.5, weight: 700, color: U.strong, base: 'middle' });
         ls.forEach((s, r) => cell(ctx, x, 24 + r * 36, cw, 30, s, BLUE));
       });
-      cell(ctx, 0, base, w, 32, 'node:22-slim 베이스 레이어', MUTE, { lw: 2 });
-      C.text(ctx, '같은 sha256, 디스크에 한 벌', w / 2, base + 48, { size: 11, color: U.text, align: 'center', base: 'middle' });
-      note(ctx, '두 이미지가 베이스 한 벌을 같이 읽는다', w / 2, h - 12, INK.blue, { align: 'center', maxW: w });
       return;
     }
     const L = [['CMD node /app/server.js', '레이어 없음'], ['COPY . /app/', '소스 2MB'], ['RUN cd /app && npm ci', 'node_modules 60MB'], ['COPY package*.json /app/', 'package.json 4KB'], ['FROM node:22-slim', '베이스']];
-    C.text(ctx, 'api:1.0 이미지 (아래부터 쌓임)', 0, 10, { size: 11.5, weight: 700, color: U.strong, base: 'middle' });
+    C.text(ctx, 'api:1.0', 0, 10, { size: 11.5, weight: 700, color: U.strong, base: 'middle' });
     L.forEach(([cmd, layer], r) => {
+      if (k * 5.4 < 4 - r) return;
       const y = 24 + r * 38, cmdOnly = r === 0;
       cell(ctx, 0, y, w, 32, '', cmdOnly ? ['#fff', '', ORANGE[2]] : r === 4 ? MUTE : BLUE, { dash: cmdOnly ? [5, 4] : null });
       C.text(ctx, cmd, 10, y + 16.5, { size: 11.5, weight: 600, color: U.strong, base: 'middle' });
       C.text(ctx, layer, w - 10, y + 16.5, { size: 11.5, weight: 700, color: cmdOnly ? INK.orange : r === 4 ? U.text : INK.blue, align: 'right', base: 'middle' });
     });
-    note(ctx, '파일을 바꾼 명령만 레이어가 된다', w / 2, h - 12, INK.blue, { align: 'center', maxW: w });
   });
 
   // ---- OverlayFS: merged on top, upperdir in the middle, lowerdir at the bottom; what one read, edit or delete changes.
   const FILES = ['app.js', 'nginx.conf', 'old.log'];
   const PL = [['merged', '컨테이너가 보는 /'], ['upperdir', '쓰기 레이어'], ['lowerdir', '이미지 레이어, 읽기 전용']];
-  still('container-overlay', 266, (ctx, w, h, root) => {
+  anim('container-overlay', 202, 3.5, 2.5, (ctx, w, h, root, k) => {
     const sc = Number(root.dataset.scene || 1), BY = (p) => p * 70, cw = Math.min(100, w * 0.24), cx = (j) => w * (0.22 + 0.3 * j), fy = (p) => BY(p) + 28;
     PL.forEach(([name, sub], p) => {
       panel(ctx, 0, BY(p), w, 60);
@@ -195,105 +205,99 @@
     const box = (p, j, s, col, o) => cell(ctx, cx(j) - cw / 2, fy(p), cw, 24, s, col, o);
     const link = (j, to, color = LINE) => C.dashed(ctx, cx(j), fy(0) + 24, cx(j), fy(to), color);
     FILES.forEach((f, j) => box(2, j, f, MUTE));
-    const lx = cx(1) + cw / 2 + 9, edge = cx(1) + cw / 2;
+    const lx = cx(1) + cw / 2 + 9, edge = cx(1) + cw / 2, g = clamp(k / 0.6), done = k > 0.65;
     if (sc === 1) {
       [0, 2].forEach((j) => link(j, 2));
-      FILES.forEach((f, j) => box(0, j, f, WHITE));
+      FILES.forEach((f, j) => box(0, j, f, j === 1 && done ? BLUE : WHITE));
       box(1, 1, '없음', ['#fff', INK.grey, LINE], { dash: [4, 3] });
-      arrow(ctx, [[edge, fy(0) + 12], [lx, fy(0) + 12], [lx, fy(2) + 12], [edge, fy(2) + 12]], INK.blue);
+      C.arrow(ctx, [[edge, fy(0) + 12], [lx, fy(0) + 12], [lx, fy(2) + 12], [edge, fy(2) + 12]], g, INK.blue, { width: 1.8 });
       label(ctx, '찾기', lx + 6, fy(1) + 12, INK.blue, 'left');
-      note(ctx, 'upperdir에 없으면 lowerdir 파일을 복사 없이 읽는다', w / 2, h - 32, INK.blue, { align: 'center', maxW: w });
     } else if (sc === 2) {
       [0, 2].forEach((j) => link(j, 2));
-      link(1, 1, ORANGE[2]);
-      FILES.forEach((f, j) => box(0, j, f, j === 1 ? ORANGE : WHITE));
-      box(1, 1, 'nginx.conf', ORANGE);
-      arrow(ctx, [[edge, fy(2) + 12], [lx, fy(2) + 12], [lx, fy(1) + 12], [edge, fy(1) + 12]], INK.orange);
-      label(ctx, 'copy-up 후 고침', lx + 6, fy(1) + 12, INK.orange, 'left');
-      note(ctx, '사본을 고치고 lowerdir 원본은 그대로 둔다', w / 2, h - 32, INK.orange, { align: 'center', maxW: w });
+      if (done) link(1, 1, ORANGE[2]); else link(1, 2);
+      FILES.forEach((f, j) => box(0, j, f, j === 1 && done ? ORANGE : WHITE));
+      if (done) box(1, 1, 'nginx.conf', ORANGE);
+      C.arrow(ctx, [[edge, fy(2) + 12], [lx, fy(2) + 12], [lx, fy(1) + 12], [edge, fy(1) + 12]], g, INK.orange, { width: 1.8 });
+      label(ctx, 'copy-up', lx + 6, fy(1) + 12, INK.orange, 'left');
     } else {
       [0, 1].forEach((j) => link(j, 2));
-      link(2, 1, RED[2]);
+      link(2, done ? 1 : 2, done ? RED[2] : LINE);
       [0, 1].forEach((j) => box(0, j, FILES[j], WHITE));
+      if (!done) { box(0, 2, 'old.log', WHITE); return; }
       box(0, 2, 'old.log', ['#fff', INK.grey, LINE], { dash: [4, 3] });
       const sw = tw(ctx, 'old.log', 11.5, 600);
       C.line(ctx, [[cx(2) - sw / 2 - 2, fy(0) + 12.5], [cx(2) + sw / 2 + 2, fy(0) + 12.5]], INK.red, 1.6);
       box(1, 2, '화이트아웃', ['#495057', '#fff', '#495057']);
-      note(ctx, 'lowerdir의 old.log는 그대로 남는다', w / 2, h - 32, INK.red, { align: 'center', maxW: w });
     }
   });
 
-  // ---- Root switch: chroot leaves the cwd outside the new root; pivot_root plus umount removes the way up.
+  // ---- Root switch: chroot leaves the cwd outside the new root; pivot_root plus umount removes the way up. Three steps each.
   const NODE = { root: ['/', 0.3, 0], bin: ['bin', 0.06, 1], etc: ['etc', 0.3, 1], srv: ['srv', 0.62, 1], app: ['app', 0.62, 2], abin: ['bin', 0.38, 3], alib: ['lib', 0.62, 3], out: ['.out', 0.86, 3] };
   const EDGE = [['root', 'bin'], ['root', 'etc'], ['root', 'srv'], ['srv', 'app'], ['app', 'abin'], ['app', 'alib'], ['app', 'out']];
   const UPPER = new Set(['root', 'bin', 'etc', 'srv']);
-  still('container-root', 280, (ctx, w, h, root) => {
-    const piv = root.dataset.scene === '2', X = (f) => 24 + f * (w - 48), Y = (lv) => 18 + lv * 52, at = (id) => [X(NODE[id][1]), Y(NODE[id][2])];
-    const gone = (id) => piv && UPPER.has(id);
+  anim('container-root', 200, 4.5, 2.5, (ctx, w, h, root, k) => {
+    const piv = root.dataset.scene === '2', st = Math.min(2, Math.floor(k * 3.2)), X = (f) => 24 + f * (w - 48), Y = (lv) => 18 + lv * 52, at = (id) => [X(NODE[id][1]), Y(NODE[id][2])];
+    const isGone = (id) => piv && st >= 1 && UPPER.has(id);
     const [ax, ay] = at('app'), [ox, oy] = at('out'), [sx, sy] = at('srv'), [rx, ry] = at('root');
     const sub = { x: X(0.38) - 30, y: ay - 20, w: X(0.86) - X(0.38) + 60, h: Y(3) - ay + 40 };
     C.box(ctx, sub.x, sub.y, sub.w, sub.h, { fill: piv ? '#eff6ff' : '#fff', stroke: BLUE[2], dash: piv ? null : [5, 4], r: 10 });
-    if (!piv) C.box(ctx, ox - 30, oy - 17, 60, 34, { fill: '#eff6ff', stroke: INK.blue, r: 8 });
+    if (!piv && st >= 1) C.box(ctx, ox - 30, oy - 17, 60, 34, { fill: '#eff6ff', stroke: INK.blue, r: 8 });
     EDGE.forEach(([a, b]) => {
       const p = at(a), q = at(b);
-      ctx.save(); if (gone(a)) ctx.setLineDash([4, 3]);
-      C.line(ctx, [[p[0], p[1] + 12], [q[0], q[1] - 12]], gone(a) ? '#dee2e6' : '#adb5bd', 1.4); ctx.restore();
+      ctx.save(); if (isGone(a)) ctx.setLineDash([4, 3]);
+      C.line(ctx, [[p[0], p[1] + 12], [q[0], q[1] - 12]], isGone(a) ? '#dee2e6' : '#adb5bd', 1.4); ctx.restore();
     });
     Object.entries(NODE).forEach(([id, [s]]) => {
       const [x, y] = at(id);
-      cell(ctx, x - 22, y - 12, 44, 24, s, gone(id) ? ['#fff', INK.grey, '#dee2e6'] : WHITE, { dash: gone(id) ? [4, 3] : null });
+      cell(ctx, x - 22, y - 12, 44, 24, s, isGone(id) ? ['#fff', INK.grey, '#dee2e6'] : WHITE, { dash: isGone(id) ? [4, 3] : null });
     });
     cell(ctx, ax + 28, ay - 11, 38, 22, 'cwd', ORANGE);
-    const steps = piv
-      ? ['① pivot_root: app을 /로 올린다', '② umount: 옛 루트를 떼어 낸다', '③ cd ..: /에서 더 오르지 못한다']
-      : ['① 런타임이 app을 /로 chroot', '② .out으로 한 번 더 chroot: cwd는 바깥', '③ cd ..를 반복해 진짜 /까지 오른다'];
     if (piv) {
       C.text(ctx, '① 새 /', sub.x + 8, sub.y + 14, { size: 11.5, weight: 700, color: INK.blue, base: 'middle' });
+      if (st < 1) return;
       C.text(ctx, '옛 루트', rx + 28, ry, { size: 11.5, weight: 600, color: INK.grey, base: 'middle' });
       const m = [sx, (sy + ay) / 2];
       cross(ctx, m[0], m[1]);
-      C.text(ctx, '② 떼어 냄', m[0] - 12, m[1], { size: 11.5, weight: 700, color: INK.red, align: 'right', base: 'middle' });
+      C.text(ctx, '② umount', m[0] - 12, m[1], { size: 11.5, weight: 700, color: INK.red, align: 'right', base: 'middle' });
+      if (st < 2) return;
       C.line(ctx, [[ax + 47, ay - 12], [ax + 47, ay - 17]], INK.green, 2);
       C.line(ctx, [[ax + 40, ay - 18], [ax + 54, ay - 18]], INK.green, 2.4);
-      C.text(ctx, '③', ax + 72, ay, { size: 12, weight: 700, color: INK.green, base: 'middle' });
+      C.text(ctx, '③ cd ..', ax + 60, ay - 18, { size: 11.5, weight: 700, color: INK.green, base: 'middle' });
     } else {
       C.text(ctx, '① 처음 /', sub.x + 8, sub.y + 14, { size: 11.5, weight: 700, color: INK.blue, base: 'middle' });
+      if (st < 1) return;
       C.text(ctx, '② 새 /', ox, oy - 26, { size: 11.5, weight: 700, color: INK.blue, align: 'center', base: 'middle' });
-      arrow(ctx, [[ax + 47, ay - 12], [ax + 47, sy], [sx + 24, sy]], INK.red, 2);
-      arrow(ctx, [[sx - 24, sy - 6], [rx + 26, ry + 4]], INK.red, 2);
+      if (st < 2) return;
+      const g = clamp(k * 3.2 - 2);
+      C.arrow(ctx, [[ax + 47, ay - 12], [ax + 47, sy], [sx + 24, sy], [sx + 24, sy], [sx - 24, sy - 6], [rx + 26, ry + 4]], g, INK.red, { width: 2 });
       C.text(ctx, '③ cd ..', ax + 54, (ay + sy) / 2, { size: 11.5, weight: 700, color: INK.red, base: 'middle' });
-      note(ctx, '진짜 /', rx + 28, ry, INK.red);
+      if (g >= 1) note(ctx, '진짜 /', rx + 28, ry, INK.red);
     }
-    steps.forEach((s, i) => C.text(ctx, s, 0, Y(3) + 32 + i * 18, { size: 11.5, weight: 600, color: U.strong, base: 'middle' }));
-    note(ctx, piv ? '/ 위로 올라갈 마운트가 없다' : 'chroot 안에서 진짜 /에 닿는다', 0, h - 12, piv ? INK.green : INK.red, { maxW: w });
   });
 
   // ---- PID 1 and docker stop, as sequences. Data: docker stop waits 10 s by default, then SIGKILL.
-  still('container-pid1', 284, (ctx, w, h) => {
+  anim('container-pid1', 262, 6, 2.5, (ctx, w, h, root, k) => {
     seq(ctx, w, h, [['docker stop', 0.2], ['앱', 0.78, 'PID 1, 핸들러 없음']], [
       ['act', 1, 48, 236],
       ['msg', 0, 1, 74, 'SIGTERM', INK.red, { cut: true }],
+      ['text', 0.78, 92, '닿지 않음', INK.red, 'right'],
       ['brace', 0, 82, 222, '기본 10초 대기', INK.orange],
       ['msg', 0, 1, 230, 'SIGKILL', INK.red],
-    ], 240);
-    C.text(ctx, '닿지 않음', w * 0.78 - 30, 92, { size: 11.5, weight: 700, color: INK.red, align: 'right', base: 'middle' });
-    note(ctx, '10초 동안 앱이 그대로 돈다', w * 0.78 - 14, 170, INK.red, { align: 'right', maxW: w * 0.36 });
-    C.text(ctx, '강제 종료', w * 0.78, 254, { size: 11.5, weight: 700, color: INK.red, align: 'center', base: 'middle' });
+      ['text', 0.78, 254, '강제 종료', INK.red],
+    ], 240, k * 6.4);
   });
-  still('container-init', 236, (ctx, w, h) => {
+  anim('container-init', 180, 4, 2.5, (ctx, w, h, root, k) => {
     seq(ctx, w, h, [['docker stop', 0.16], ['tini', 0.5, 'PID 1'], ['앱', 0.84, 'tini의 자식']], [
       ['act', 1, 48, 166], ['act', 2, 48, 128],
       ['msg', 0, 1, 74, 'SIGTERM'],
       ['msg', 1, 2, 108, 'SIGTERM 전달'],
-      ['msg', 2, 1, 150, '종료 상태', U.purple, { dash: true }],
-    ], 172);
-    C.text(ctx, '끝남', w * 0.84 + 12, 128, { size: 11.5, weight: 700, color: INK.green, base: 'middle' });
-    const y = note(ctx, '앱은 핸들러 없어도 바로 끝난다', w / 2, 192, INK.green, { align: 'center', maxW: w });
-    note(ctx, 'tini가 거둬서 좀비가 남지 않는다', w / 2, y, INK.green, { align: 'center', maxW: w });
+      ['text', 0.84, 140, '끝남', INK.green],
+      ['msg', 2, 1, 160, '종료 상태', U.purple, { dash: true }],
+    ], 172, 2 + k * 4.4);
   });
 
   // ---- Server stacks: where one file read goes in a VM, a container and a lightweight VM.
-  const stack = (id, modeOf) => still(id, 266, (ctx, w, h, root) => {
+  const stack = (id, modeOf) => anim(id, 210, 3, 2.5, (ctx, w, h, root, k) => {
     const mode = modeOf(root);
     const n = mode === 'ct' ? 3 : 2, uw = (w - (n - 1) * 8) / n, ux = (j) => j * (uw + 8), guest = mode !== 'ct';
     const unit = { vm: 'VM', ct: '컨테이너', kata: '경량 VM' }[mode], HY = 112, WY = 152;
@@ -305,42 +309,33 @@
       if (guest) cell(ctx, x + 6, 66, uw - 12, 28, '게스트 커널', j === 0 ? (mode === 'vm' ? ORANGE : GREEN) : WHITE, { left: true });
       else ['namespace', 'cgroup'].forEach((s, r) => C.text(ctx, s, x + 8, 70 + r * 16, { size: 11, color: U.text, base: 'middle' }));
     }
-    const hostRed = mode === 'ct';
+    const hostRed = mode === 'ct' && k > 0.7;
     cell(ctx, 0, HY, w, 30, '', hostRed ? RED : MUTE);
     C.text(ctx, mode === 'vm' ? '하이퍼바이저' : mode === 'ct' ? '호스트 커널 (하나)' : '호스트 커널', w - 10, HY + 15.5, { size: 11.5, weight: 700, color: hostRed ? INK.red : U.strong, align: 'right', base: 'middle' });
     C.box(ctx, 0, WY, w, 52, { fill: U.plot, stroke: '#ced4da', r: 8 });
     C.text(ctx, '하드웨어', 8, WY + 26, { size: 11.5, weight: 700, color: U.strong, base: 'middle' });
     const hw = Math.min(70, (w - 80) / 3 - 6), hx = (j) => w - 8 - (3 - j) * (hw + 6) + 6;
-    ['CPU', '메모리', '디스크'].forEach((s, j) => cell(ctx, hx(j), WY + 12, hw, 28, s, j === 2 ? BLUE : WHITE));
+    ['CPU', '메모리', '디스크'].forEach((s, j) => cell(ctx, hx(j), WY + 12, hw, 28, s, j === 2 && k > 0.6 ? BLUE : WHITE));
     const ax = ux(0) + uw - 16, dx = hx(2) + hw / 2, ly = WY - 5;
     C.text(ctx, 'read()', ax - 6, 40, { size: 11.5, weight: 700, color: INK.blue, align: 'right', base: 'middle' });
-    arrow(ctx, [[ax, 40], [ax, ly], [dx, ly], [dx, WY + 12]], INK.blue, 2);
-    const notes = {
-      vm: [['파일 읽기가 커널을 한 번 더 거친다', INK.orange], ['VM마다 커널 메모리를 따로 쓴다', INK.orange]],
-      ct: [['게스트 커널 없이 호스트 커널로 바로 간다', INK.blue], ['커널 취약점 하나가 모든 컨테이너에 닿는다', INK.red]],
-      kata: [['앱의 시스템 콜을 게스트 커널이 먼저 받는다', INK.green], ['대신 컨테이너마다 커널 메모리가 든다', INK.orange]],
-    }[mode];
-    let y = WY + 72;
-    notes.forEach(([s, c]) => { y = note(ctx, s, 0, y, c, { maxW: w }) + 2; });
+    C.arrow(ctx, [[ax, 40], [ax, ly], [dx, ly], [dx, WY + 12]], clamp(k / 0.6), INK.blue, { width: 2 });
   });
   stack('container-stack', (root) => (root.dataset.scene === '2' ? 'ct' : 'vm'));
   stack('container-vm', () => 'kata');
 
-  // ---- copy-up cost as bars on one scale. Data: disk writes about 1 GB/s, rough.
-  still('container-cow', 226, (ctx, w, h, root) => {
-    const big = root.dataset.scene === '2', x0 = 0, x1 = w - 46, X = (f) => x0 + f * (x1 - x0);
-    C.text(ctx, big ? 'DB 파일 2GB의 한 줄 고침' : '설정 파일 4KB의 한 줄 고침', 0, 10, { size: 12.5, weight: 700, color: U.strong, base: 'middle' });
-    [['첫 쓰기 전 copy-up 시간', ['0', '1초', '2초'], big ? '약 2초' : '1ms 미만'], ['upperdir에 더 쓰는 공간', ['0', '1GB', '2GB'], big ? '2GB' : '4KB']].forEach(([label, ticks, val], r) => {
+  // ---- copy-up cost as bars on one scale, growing in time: the 2GB copy takes the whole run, the 4KB one is done at once.
+  anim('container-cow', 160, 4, 2.5, (ctx, w, h, root, k) => {
+    const big = root.dataset.scene === '2', x0 = 0, x1 = w - 46, X = (f) => x0 + f * (x1 - x0), g = clamp(k / 0.9);
+    C.text(ctx, big ? 'DB 파일 2GB' : '설정 파일 4KB', 0, 10, { size: 12.5, weight: 700, color: U.strong, base: 'middle' });
+    [['copy-up 시간', ['0', '1초', '2초'], big ? `${(2 * g).toFixed(1)}초` : '1ms 미만'], ['upperdir 추가 공간', ['0', '1GB', '2GB'], big ? `${(2 * g).toFixed(1)}GB` : '4KB']].forEach(([label, ticks, val], r) => {
       const y = 36 + r * 70;
       C.text(ctx, label, 0, y, { size: 11.5, weight: 600, color: U.text, base: 'middle' });
       C.box(ctx, x0, y + 10, x1 - x0, 22, { fill: U.plot, stroke: '#dee2e6', r: 4 });
-      const bw = big ? X(1) - x0 : 3;
-      ctx.beginPath(); ctx.roundRect(x0, y + 10, bw, 22, 4); ctx.fillStyle = '#f59e0b'; ctx.fill();
-      C.text(ctx, val, x0 + bw + 6, y + 21.5, { size: 12, weight: 700, color: big ? INK.red : U.strong, base: 'middle' });
+      const bw = big ? (X(1) - x0) * g : 3;
+      if (bw > 0.5) { ctx.beginPath(); ctx.roundRect(x0, y + 10, bw, 22, 4); ctx.fillStyle = '#f59e0b'; ctx.fill(); }
+      C.text(ctx, val, Math.min(x0 + bw + 6, w - tw(ctx, val, 12, 700)), y + 21.5, { size: 12, weight: 700, color: big ? INK.red : U.strong, base: 'middle' });
       ticks.forEach((t, i) => C.text(ctx, t, X(i / 2), y + 44, { size: 11, color: U.text, align: i ? (i === 2 ? 'right' : 'center') : 'left', base: 'middle' }));
     });
-    const y = note(ctx, big ? '이 2초 동안 첫 쓰기가 기다린다' : 'copy-up이 없을 때와 차이가 없다', 0, 184, big ? INK.red : INK.green, { maxW: w });
-    C.text(ctx, '디스크가 초당 약 1GB를 쓴다고 본 대략값', 0, y + 4, { size: 11, color: U.text, base: 'middle' });
   });
 
   // ---- One frame for the whole setup: runtime, host kernel, container and disk. Overview and volume share it.
@@ -397,20 +392,23 @@
     note(ctx, '커널은 하나, 컨테이너는 그 위의 프로세스 하나', w / 2, 288, INK.blue, { align: 'center', maxW: w });
   });
 
-  // Volume: the same write() goes through OverlayFS into upperdir, or straight to a host directory.
-  still('container-volume', 318, (ctx, w, h, root) => {
-    const vol = root.dataset.scene === '2', T = topo(w), { APP, ROOT, OV, UP, CT } = T, ox = OV.x + OV.w - 16, ex = CT.x + CT.w - 6;
+  // Volume: the same write() goes through OverlayFS into upperdir, or straight to a host directory; then docker rm.
+  anim('container-volume', 280, 4.5, 2.5, (ctx, w, h, root, k) => {
+    const vol = root.dataset.scene === '2', T = topo(w), { APP, ROOT, OV, UP, CT } = T, ox = OV.x + OV.w - 16, ex = CT.x + CT.w - 6, rm = k > 0.7;
     const p = vol ? [[APP.x + APP.w, by(APP)], [ex, by(APP)], [ex, T.gapY], [bx(UP), T.gapY], [bx(UP), UP.y]]
       : [[bx(APP), APP.y + APP.h], [bx(ROOT), ROOT.y], [ROOT.x, by(ROOT)], [OV.x + OV.w, by(OV)], [ox, by(OV)], ...upPath(T).reverse().slice(1)];
     drawGroups(ctx, T);
-    arrow(ctx, p, vol ? INK.green : INK.blue, 2.2);
+    C.arrow(ctx, p, Math.min(1, k / 0.55), vol ? INK.green : INK.blue, { width: 2.2 });
     drawCards(ctx, T, vol ? { UP: ['볼륨', T.small ? null : '호스트 디렉터리'] } : {}, { lit: ['UP'], dim: vol ? ['OV', 'ROOT'] : [] });
     C.text(ctx, 'write()', vol ? ex - 6 : bx(APP) + 6, (APP.y + APP.h + ROOT.y) / 2, { size: 11.5, weight: 700, color: vol ? INK.green : INK.blue, align: vol ? 'right' : 'left', base: 'middle' });
-    note(ctx, vol ? 'OverlayFS를 거치지 않고 docker rm 뒤에도 남는다' : 'OverlayFS를 지나 upperdir에 쌓이고 docker rm 하면 지워진다', w / 2, 284, vol ? INK.green : INK.red, { align: 'center', maxW: w });
+    if (!rm) return;
+    gone(ctx, CT.x, CT.y, CT.w, CT.h);
+    if (!vol) gone(ctx, UP.x, UP.y, UP.w, UP.h);
+    C.text(ctx, 'docker rm', CT.x + CT.w, CT.y - 9, { size: 11.5, weight: 700, color: INK.red, align: 'right', base: 'middle' });
   });
 
   // user namespace: the container's UID 0 maps to an unprivileged host UID that cannot write root-owned files.
-  still('container-userns', 246, (ctx, w) => {
+  anim('container-userns', 214, 3, 2.5, (ctx, w, h, root, k) => {
     const cw = Math.min(170, w * 0.38), L = 10, R = w - 10 - cw;
     panel(ctx, 0, 0, w, 72, '컨테이너 안', INK.blue);
     card(ctx, { x: L, y: 26, w: cw, h: 40, t: '앱', s: 'root, UID 0' });
@@ -419,12 +417,14 @@
     C.text(ctx, 'UID 0 → 100000', w - 10, 100, { size: 12, weight: 700, color: INK.blue, align: 'right', base: 'middle' });
     C.text(ctx, 'user namespace', w - 18 - mw, 100, { size: 11.5, weight: 700, color: U.strong, align: 'right', base: 'middle' });
     panel(ctx, 0, 128, w, 80, '호스트');
-    card(ctx, { x: L, y: 158, w: cw, h: 40, t: '같은 앱', s: 'UID 100000' });
     card(ctx, { x: R, y: 158, w: cw, h: 40, t: '호스트 파일', s: 'root 소유' });
-    arrow(ctx, [[L + cw / 2, 66], [L + cw / 2, 158]], INK.blue);
-    C.line(ctx, [[L + cw + 4, 178], [R - 14, 178]], INK.red, 1.8);
+    C.arrow(ctx, [[L + cw / 2, 66], [L + cw / 2, 158]], clamp(k / 0.4), INK.blue, { width: 1.8 });
+    if (k < 0.4) return;
+    card(ctx, { x: L, y: 158, w: cw, h: 40, t: '같은 앱', s: 'UID 100000' });
+    const g = clamp((k - 0.45) / 0.3);
+    C.line(ctx, C.pathAt([[L + cw + 4, 178], [R - 14, 178]], g), INK.red, 1.8);
+    if (g < 1) return;
     cross(ctx, R - 8, 178);
     C.text(ctx, '쓰기 거부', (L + cw + R) / 2, 170, { size: 11.5, weight: 700, color: INK.red, align: 'center' });
-    note(ctx, '빠져나와도 호스트 파일을 고치지 못한다', w / 2, 228, INK.green, { align: 'center', maxW: w });
   });
 })();

@@ -1,6 +1,6 @@
 ---
 title: Terraform과 IaC
-description: VM 한 대가 만들어지기까지 Packer 이미지, state 잠금, refresh와 plan, 의존성 그래프, state 기록, Ansible 설정의 여섯 단계를 한 그림에서 쪼개 따라간다. 콘솔에서 바꾼 값이 되돌아가는 이유와 create_before_destroy, 이미지 교체 대안을 정리한다.
+description: VM 한 대가 만들어지기까지 Packer 이미지, state 잠금, refresh와 plan, 의존성 그래프, state 기록, Ansible 설정의 여섯 단계로 쪼개 따라간다. 콘솔에서 바꾼 값이 되돌아가는 이유와 create_before_destroy, 이미지 교체 대안을 정리한다.
 date: 2026-11-06 12:00:00 +0900
 series: CI/CD와 IaC
 tags: [terraform, iac, packer, ansible]
@@ -8,30 +8,11 @@ scripts: [figures/terraform-iac.js]
 hero_figure: terraform-iac-overview
 ---
 
-## 전체 구조
+## ① Packer 이미지
 
-콘솔에서 VM 크기를 바꿔 두면 다음 `terraform apply`가 코드에 적힌 크기로 되돌린다. Terraform이 코드만 보지 않고 state에 적힌 기록과 클라우드의 실제 자원을 함께 읽어 차이만큼 바꾸기 때문이다. 아래 그림이 VM 한 대가 만들어지기까지의 전체 경로다.
+콘솔에서 VM 크기를 바꿔 두면 다음 `terraform apply`가 코드에 적힌 크기로 되돌린다. Terraform이 코드만 보지 않고 state에 적힌 기록과 클라우드의 실제 자원을 함께 읽어 차이만큼 바꾸기 때문이다. state는 Terraform이 만든 자원의 목록과 마지막으로 읽은 속성을 담은 JSON 파일이다.
 
-<figure class="fig" data-figure="terraform-iac-overview">
-  <figcaption>VM 한 대가 만들어지는 여섯 단계. 파랑은 쓰기, 보라는 읽기</figcaption>
-</figure>
-
-1. Packer가 OS와 패키지를 담은 이미지를 굽는다.
-2. Terraform이 backend의 state에 잠금을 걸고 state를 읽는다.
-3. state에 적힌 ID로 실제 자원을 읽고(refresh) 코드와 비교해 변경 목록(plan)을 낸다.
-4. provider가 의존성 그래프 순서로 클라우드 API를 불러 자원을 바꾼다.
-5. 클라우드가 돌려준 ID를 state에 쓰고 잠금을 푼다.
-6. Ansible이 SSH로 VM에 접속해 설정 파일과 서비스를 맞춘다.
-
-등장하는 구성 요소는 다섯이다.
-
-- **provider**: 클라우드 API를 감싼 플러그인. Terraform은 클라우드와 직접 말하지 않고 provider가 자원을 읽고 변경을 예측해 적용한다.
-- **state**: Terraform이 만든 자원의 목록과 마지막으로 읽은 속성을 담은 JSON 파일.
-- **backend**: state 파일을 두는 원격 저장소. GCS, Azure Storage, S3를 쓴다.
-- **Packer**: 임시 VM에서 스크립트를 실행한 뒤 디스크를 이미지로 굽는 도구.
-- **Ansible**: SSH로 서버에 접속해 플레이북(playbook)의 작업을 차례로 실행하는 도구.
-
-예시 코드는 이렇다. 클라우드 자원이 있어야 할 모습을 `.tf` 파일에 HCL이라는 설정 언어로 적는다. 콘솔에서 이름, 크기, 지역을 골라 버튼을 누르는 일을 코드로 하는 셈이다.
+클라우드 자원이 있어야 할 모습은 `.tf` 파일에 HCL이라는 설정 언어로 적는다. 콘솔에서 이름, 크기, 지역을 골라 버튼을 누르는 일을 코드로 하는 셈이다.
 
 ```hcl
 resource "google_compute_instance" "web" {
@@ -42,9 +23,7 @@ resource "google_compute_instance" "web" {
 }
 ```
 
-`google_compute_instance`는 google provider가 아는 자원 종류다. 코드 한 줄은 실행할 명령이 아니라 선언이라서 같은 코드로 두 번 실행해도 VM은 하나다.
-
-## ① Packer 이미지
+`google_compute_instance`는 google provider가 아는 자원 종류다. provider는 클라우드 API를 감싼 플러그인이다. Terraform은 클라우드와 직접 말하지 않고 provider가 자원을 읽고 변경을 예측해 적용한다. 코드 한 줄은 실행할 명령이 아니라 선언이라서 같은 코드로 두 번 실행해도 VM은 하나다.
 
 Terraform이 비교하는 것은 provider가 API로 읽을 수 있는 속성뿐이다. VM 안에 설치된 패키지나 설정 파일은 클라우드 API에 없어서 state에도 plan에도 나오지 않는다. 그래서 VM 한 대를 만드는 일은 셋으로 나뉜다.
 
@@ -52,28 +31,30 @@ Terraform이 비교하는 것은 provider가 API로 읽을 수 있는 속성뿐�
 - OS 이미지(OS, 패키지, 에이전트): Packer가 빌드 때 굽는다.
 - 서버 설정(설정 파일, 서비스): Ansible이 서버가 뜬 뒤 맞춘다.
 
+Packer는 임시 VM에서 스크립트를 실행한 뒤 디스크를 이미지로 굽는 도구다. Ansible은 SSH로 서버에 접속해 플레이북(playbook)의 작업을 차례로 실행하는 도구다.
+
 아래 그림처럼 Packer, Terraform, Ansible 순서로 VM 한 대가 완성된다.
 
 <figure class="fig" data-figure="terraform-iac-layers">
   <figcaption>VM 한 대를 세 도구가 나눠 맡는다</figcaption>
 </figure>
 
-Packer는 임시 VM을 띄워 그 안에서 스크립트를 실행한 뒤 디스크를 새 이미지로 저장한다. 보통 패키지는 VM을 만든 뒤에 설치한다고 생각하지만 Packer는 빌드 때 이미지에 넣어 둔다. 그래서 ④에서 만드는 VM은 패키지가 깔린 이미지로 뜬다.
+보통 패키지는 VM을 만든 뒤에 설치한다고 생각하지만 Packer는 빌드 때 이미지에 넣어 둔다. 그래서 ④에서 만드는 VM은 패키지가 깔린 이미지로 뜬다.
 
 ## ② state 잠금
 
-apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 함께 쓰면 state를 한 사람의 노트북에 두지 않고 backend에 둬야 같은 기록을 본다. Terraform은 state를 쓰는 명령마다 읽기 전에 자동으로 잠금을 건다.
+apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 함께 쓰면 state를 한 사람의 노트북에 두지 않고 backend에 둬야 같은 기록을 본다. backend는 state 파일을 두는 원격 저장소로 GCS, Azure Storage, S3를 쓴다. Terraform은 state를 쓰는 명령마다 읽기 전에 자동으로 잠금을 건다.
 
 보통 두 사람이 서로 다른 VM을 추가하면 부딪힐 일이 없다고 생각하지만 state는 파일 하나다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 두 그림은 잠금이 없을 때와 있을 때 state에 무엇이 남는지 보여 준다.
 
 <figure class="fig" data-figure="terraform-iac-lock">
-  <figcaption>잠금 없음: B가 덮어써 VM a가 state에서 사라진다</figcaption>
+  <figcaption>잠금 없음: 두 apply가 같은 state에 쓴다</figcaption>
 </figure>
 
 잠금이 없으면 B는 A보다 먼저 읽은 state에 자기 결과만 쓴다. 그래서 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다.
 
 <figure class="fig" data-figure="terraform-iac-lock-on">
-  <figcaption>잠금 있음: B가 잠금 해제를 기다렸다가 시작한다</figcaption>
+  <figcaption>잠금 있음: B가 해제를 기다린다</figcaption>
 </figure>
 
 잠금이 있으면 B는 A가 잠금을 풀 때까지 기다렸다가 A가 쓴 state를 읽고 시작한다. B의 apply가 25초 늦어지는 대신 두 VM이 모두 state에 남는다.
@@ -108,7 +89,7 @@ apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 
 코드에서 web의 크기를 e2-small에서 e2-medium으로 고치면 코드와 state가 달라진다. plan은 그 차이만큼 바꾸는 `~ web` 한 줄, 1 to change를 낸다.
 
 <figure class="fig" data-figure="terraform-iac-plan" data-scene="2">
-  <figcaption>콘솔 변경: refresh가 받아들이고 plan이 되돌린다</figcaption>
+  <figcaption>콘솔 변경: plan이 코드 값으로 되돌린다</figcaption>
 </figure>
 
 콘솔에서 ssh 방화벽을 0.0.0.0/0으로 열면 refresh가 state를 그 실제 값으로 고친다. 보통 이 값이 유지된다고 생각하지만 refresh한 state가 코드와 다르므로 plan은 코드 쪽으로 되돌린다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다.
@@ -127,13 +108,13 @@ apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 
 아래 두 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-foreach" data-scene="1">
-  <figcaption>count: c가 1번으로 당겨져 자원 2개가 바뀐다</figcaption>
+  <figcaption>count: 순번 주소에서 b를 뺄 때</figcaption>
 </figure>
 
 보통 목록에서 하나를 빼면 자원도 하나만 지워진다고 생각하지만 count에서는 b가 빠지면 c가 1번으로 당겨진다. 그래서 1번을 c로 바꾸고 2번을 지우는 plan이 나온다.
 
 <figure class="fig" data-figure="terraform-iac-foreach" data-scene="2">
-  <figcaption>for_each: 키로 찾아 b 하나만 지운다</figcaption>
+  <figcaption>for_each: 키 주소에서 b를 뺄 때</figcaption>
 </figure>
 
 for_each는 키로 짝지으니 `user["b"]` 하나만 지우고 a와 c는 그대로 둔다. count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다.
@@ -168,7 +149,7 @@ apply는 어떤 점이 의존하는 점이 모두 끝나면 그 점을 바로 �
 아래 그림처럼 VPC가 끝나는 순간 VPC만 참조하는 서브넷과 방화벽이 함께 출발한다.
 
 <figure class="fig" data-figure="terraform-iac-graph">
-  <figcaption>apply 때 그래프를 따라 자원이 생기는 순서</figcaption>
+  <figcaption>apply 때 자원이 생기는 순서</figcaption>
 </figure>
 
 DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어서 plan에는 `(known after apply)`로 나온다. 지울 때는 순서가 거꾸로라 DNS 레코드, VM, 서브넷, VPC 순으로 내려간다. ⑤에서 state의 `dependencies`에 의존을 남기므로 코드에서 블록을 지운 뒤에도 이 순서를 지킨다.
@@ -192,7 +173,7 @@ DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어�
 apply가 클라우드 API로 VM을 만든다. 클라우드는 이 VM에 자기 ID를 붙여 돌려준다.
 
 <figure class="fig" data-figure="terraform-iac-state" data-scene="3">
-  <figcaption>state 기록: 클라우드의 ID를 web과 짝지어 적는다</figcaption>
+  <figcaption>state 기록: web과 클라우드 ID</figcaption>
 </figure>
 
 apply는 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다. 실제 state 파일에는 이렇게 남는다.
@@ -210,14 +191,14 @@ apply는 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다.
 `type`과 `name`이 코드의 주소고 `id`가 클라우드의 ID다. `dependencies`에는 ④의 그래프에서 이 VM이 기댄 서브넷이 남는 것을 알 수 있다.
 
 <figure class="fig" data-figure="terraform-iac-state" data-scene="4">
-  <figcaption>다음 plan: state의 ID로 실제 VM을 읽어 온다</figcaption>
+  <figcaption>다음 plan: ID로 실제 VM 읽기</figcaption>
 </figure>
 
 보통 Terraform이 이름 web으로 VM을 찾는다고 생각하지만 다음 실행은 state에 적힌 ID로 실제 VM을 읽어 온다(refresh). 두 번째 실행에서 web이 이미 있다는 것을 아는 것도 이 기록 덕분이다. state를 다 쓰면 잠금을 푼다. ②에서 기다리던 다른 apply는 이때 새 state를 읽고 시작한다.
 
 ## ⑥ Ansible 설정
 
-떠 있는 서버의 설정 한 줄을 바로 고칠 때는 Ansible을 쓴다. Ansible은 SSH로 서버에 접속해 작업을 차례로 실행하고 서버에 에이전트를 깔지 않는다. 모듈은 대부분 "이 상태여야 한다"를 적는다.
+떠 있는 서버의 설정 한 줄을 바로 고칠 때는 Ansible을 쓴다. Ansible은 SSH로만 접속하고 서버에 에이전트를 깔지 않는다. 모듈은 대부분 "이 상태여야 한다"를 적는다.
 
 ```yaml
 - hosts: web
@@ -300,16 +281,16 @@ apply가 ④에서 옛 VM을 그대로 둔 채 새 VM부터 만든다. 두 대�
 
 ⑤의 state에는 새 VM의 ID가 남는다. 주소 web은 그대로고 짝지은 ID만 바뀐다.
 
-아래 두 그림은 기본 순서와 create_before_destroy를 시간축에 놓고 비교한다.
+아래 두 그림은 기본 순서와 create_before_destroy로 교체할 때 실행 중인 VM 수를 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-replace" data-scene="1">
-  <figcaption>기본 순서로 교체할 때 실행 중인 VM 수</figcaption>
+  <figcaption>기본 순서로 교체할 때</figcaption>
 </figure>
 
 기본 순서는 옛 VM을 먼저 지우고 새 VM을 만든다. 새 VM이 뜰 때까지 서비스가 끊기고 그림의 예시에서는 11초다.
 
 <figure class="fig" data-figure="terraform-iac-replace" data-scene="2">
-  <figcaption>create_before_destroy로 교체할 때 실행 중인 VM 수</figcaption>
+  <figcaption>create_before_destroy로 교체할 때</figcaption>
 </figure>
 
 create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지워서 서비스가 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로 이름에 접미사를 붙인 뒤에 켠다.
@@ -325,7 +306,7 @@ create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지워서 서비�
 Packer가 패키지를 새로 넣은 이미지 v2를 굽는다. 구운 이미지는 서버 안쪽의 변경을 Terraform이 볼 수 있는 값으로 바꾼다.
 
 <figure class="fig" data-figure="terraform-iac-image" data-scene="2">
-  <figcaption>image를 v2로 바꾸면 plan에 교체가 나온다</figcaption>
+  <figcaption>image v2에 대한 plan</figcaption>
 </figure>
 
 코드에서 부트 디스크의 `image`가 v2를 가리키면 ③의 plan에 `-/+` 교체로 나온다. 서버 안쪽의 변경이 plan에서 보이게 된다.

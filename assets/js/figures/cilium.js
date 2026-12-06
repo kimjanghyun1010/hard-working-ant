@@ -53,7 +53,7 @@
     rows.forEach(([k, a, b], j) => {
       const ry = y + top + 8 + j * 19;
       C.text(ctx, k, x + 10, ry, { size: 11, weight: 600, color: U.text, base: 'middle' });
-      if (b === undefined) return C.text(ctx, a, c1, ry, { size: 11.5, weight: 700, color: j === hi ? NOTE : U.strong, base: 'middle' });
+      if (b === undefined) return C.text(ctx, a, c1, ry, { size: 11.5, weight: 700, color: [].concat(hi).includes(j) ? NOTE : U.strong, base: 'middle' });
       C.text(ctx, a, c1, ry, { size: 11, weight: 500, color: U.text, base: 'middle' });
       C.text(ctx, b, c2, ry, { size: 11.5, weight: 700, color: b === '그대로' ? U.muted : NOTE, base: 'middle' });
     });
@@ -71,32 +71,41 @@
   };
   const AR = (ctx, pts, col, width = 2) => C.arrow(ctx, pts, 1, col, { width });
 
-  // ---- Sequence diagram. rows: ['msg', from, to, text, colour, dashed] | ['act', col, text, colour] | ['note', text, colour].
-  // Any text may be [desktop, phone].
-  const ROW = { msg: 38, act: 34, note: 30 };
+  // ---- Sequence diagram that plays row by row. rows: ['msg', from, to, text, colour, dashed] | ['act', col, text, colour].
+  // Any text may be [desktop, phone]. An act in U.muted is greyed and dashed: nothing happens on that column.
+  const ROW = { msg: 38, act: 34 }, STEP = 1.1, HOLD = 2.6;
   const seq = (id, cols, rows, aria) => each(id, (root) => hwa.scene(root, {
-    height: 58 + rows.reduce((s, r) => s + ROW[r[0]], 0) + 6, fixed: true,
+    height: 58 + rows.reduce((s, r) => s + ROW[r[0]], 0) + 6, still: rows.length * STEP + 0.5,
     frame: (ctx, w, h, time, say) => {
       const small = w < 480, n = cols.length, X = (c) => (w / n) * (c + 0.5), bw = Math.min(w / n - 8, 180);
+      const st = hwa.steps(time, rows.length, STEP, HOLD);
       cols.forEach((c, i) => C.line(ctx, [[X(i), 48], [X(i), h - 4]], LINK, 1));
-      cols.forEach(([t, s], i) => card(ctx, { x: X(i) - bw / 2, y: 2, w: bw, h: 44 }, pick(t, small), s ? pick(s, small) : null));
+      // A name too wide for its column gives way to the short second name, shown alone.
+      cols.forEach(([t, s], i) => {
+        const tight = s && tw(ctx, pick(t, small), 12, 700) > bw - 8;
+        card(ctx, { x: X(i) - bw / 2, y: 2, w: bw, h: 44 }, tight ? pick(s, small) : pick(t, small), tight || !s || pick(t, small).includes(pick(s, small)) ? null : pick(s, small));
+      });
       let y = 58;
-      rows.forEach(([k, ...a]) => {
-        if (k === 'msg') {
-          const [f, to, s, col = U.blue, dash] = a, d = to > f ? 1 : -1, x0 = X(f) + d * 4, x1 = X(to) - d * 4, ay = y + 27;
-          C.arrow(ctx, [[x0, ay], [x1, ay]], 1, col, { width: 1.8, dash: dash ? [5, 4] : undefined });
-          const txt = pick(s, small), half = tw(ctx, txt, 11.5, 700) / 2, mx = Math.max(half + 2, Math.min(w - half - 2, (x0 + x1) / 2));
-          C.text(ctx, txt, mx, ay - 11, { size: 11.5, weight: 700, color: ink(col), align: 'center', base: 'middle' });
-        } else if (k === 'act') {
-          const [c, s, col = U.strong] = a, txt = pick(s, small), bwid = tw(ctx, txt, 11.5, 700) + 18;
-          const bx = Math.max(0, Math.min(w - bwid, X(c) - bwid / 2));
-          ctx.beginPath(); ctx.roundRect(bx + 0.5, y + 5.5, bwid - 1, 24, 6);
-          ctx.fillStyle = col === U.purple ? PURPLE[0] : col === U.muted ? U.plot : U.cell; ctx.fill();
-          ctx.strokeStyle = col === U.purple ? PURPLE[2] : U.grid; ctx.lineWidth = 1; ctx.stroke();
-          C.text(ctx, txt, bx + bwid / 2, y + 18, { size: 11.5, weight: 700, color: ink(col), align: 'center', base: 'middle' });
-        } else {
-          const [s, col = NOTE] = a;
-          C.text(ctx, pick(s, small), w / 2, y + 17, { size: 12.5, weight: 700, color: col, align: 'center', base: 'middle' });
+      rows.forEach(([k, ...a], i) => {
+        const kk = st.k(i);
+        if (kk > 0) {
+          ctx.save(); ctx.globalAlpha = Math.min(1, kk * 1.5);
+          if (k === 'msg') {
+            const [f, to, s, col = U.blue, dash] = a, d = to > f ? 1 : -1, x0 = X(f) + d * 4, x1 = X(to) - d * 4, ay = y + 27;
+            C.arrow(ctx, [[x0, ay], [x1, ay]], kk, col, { width: st.active === i ? 2.4 : 1.8, dash: dash ? [5, 4] : undefined });
+            const txt = pick(s, small), half = tw(ctx, txt, 11.5, 700) / 2, mx = Math.max(half + 2, Math.min(w - half - 2, (x0 + x1) / 2));
+            C.text(ctx, txt, mx, ay - 11, { size: 11.5, weight: 700, color: ink(col), align: 'center', base: 'middle' });
+          } else {
+            const [c, s, col = U.strong] = a, txt = pick(s, small), bwid = tw(ctx, txt, 11.5, 700) + 18;
+            const bx = Math.max(0, Math.min(w - bwid, X(c) - bwid / 2)), off = col === U.muted;
+            ctx.beginPath(); ctx.roundRect(bx + 0.5, y + 5.5, bwid - 1, 24, 6);
+            ctx.fillStyle = col === U.purple ? PURPLE[0] : off ? U.plot : col === U.orange ? ORANGE[0] : U.cell; ctx.fill();
+            ctx.setLineDash(off ? [3, 3] : []);
+            ctx.strokeStyle = col === U.purple ? PURPLE[2] : col === U.orange ? ORANGE[2] : off ? '#adb5bd' : U.grid; ctx.lineWidth = 1; ctx.stroke();
+            ctx.setLineDash([]);
+            C.text(ctx, txt, bx + bwid / 2, y + 18, { size: 11.5, weight: 700, color: ink(col), align: 'center', base: 'middle' });
+          }
+          ctx.restore();
         }
         y += ROW[k];
       });
@@ -172,22 +181,23 @@
 
   // ---- LB IPAM: who picks the address, and the pool as cells.
   seq('cilium-lbipam', [['kubectl'], ['API 서버'], ['cilium-operator', 'operator'], ['cilium-agent', 'agent'], ], [
-    ['msg', 0, 1, ['Service ingress-nginx  type: LoadBalancer', 'LoadBalancer Service']],
-    ['msg', 1, 2, ['watch: 주소 없는 LoadBalancer', 'watch: 새 Service']],
-    ['act', 2, ['lb-pool-lab에서 빈 주소 203.0.113.10', '빈 주소 203.0.113.10']],
-    ['msg', 2, 1, ['status.loadBalancer.ingress: 203.0.113.10', 'status에 203.0.113.10'], U.purple],
-    ['msg', 1, 3, ['watch: Service에 LB IP가 생김', 'watch: LB IP 생김']],
-    ['act', 3, ['BGP 광고, eBPF Service 맵 갱신', 'BGP 광고, 맵 갱신']],
-    ['note', ['operator는 주소만 고르고 그 주소로 오는 패킷은 agent가 받는다', 'operator는 주소만 고른다']],
+    ['msg', 0, 1, ['Service ingress-nginx  type: LoadBalancer', 'LoadBalancer']],
+    ['msg', 1, 2, ['watch  EXTERNAL-IP <pending>', 'watch']],
+    ['act', 2, ['lb-pool-lab → 203.0.113.10', '203.0.113.10']],
+    ['msg', 2, 1, ['status.loadBalancer.ingress  203.0.113.10', 'status .10'], U.purple],
+    ['msg', 1, 3, ['watch  LB IP 203.0.113.10', 'watch']],
+    ['act', 3, ['BGP 광고, eBPF Service 맵', 'BGP, eBPF 맵']],
   ], 'Service를 만들면 operator가 풀에서 빈 주소를 골라 status에 쓰고, 노드마다 도는 agent가 그 변경을 받아 BGP 광고와 eBPF 맵을 고친다.');
 
   each('cilium-pool', (root) => hwa.scene(root, {
-    height: (w) => (w < 480 ? 262 : 172), fixed: true,
+    height: (w) => (w < 480 ? 222 : 136), still: 10 * 0.45 + 0.5,
     frame: (ctx, w, h, time, say) => {
-      const small = w < 480, per = small ? 8 : 16, gap = 4, cw = (w - (per - 1) * gap) / per, ch = 32;
+      // Cells .1 to .9 fill one by one for other Services, then .10 goes to ingress-nginx; hold, then the pool empties and refills.
+      const small = w < 480, per = small ? 8 : 16, gap = 4, cw = (w - (per - 1) * gap) / per, ch = 32, st = hwa.steps(time, 10, 0.45, 2.6);
       C.text(ctx, small ? 'lb-pool-lab  203.0.113.0/27' : 'lb-pool-lab  203.0.113.0/27  주소 32개', 0, 11, { size: 12, weight: 700, color: U.strong, base: 'middle' });
+      C.text(ctx, '할당 가능 30', w, 11, { size: 12, weight: 700, color: BLUE[1], align: 'right', base: 'middle' });
       for (let i = 0; i < 32; i++) {
-        const x = (i % per) * (cw + gap), y = 26 + Math.floor(i / per) * (ch + gap), edge = i === 0 || i === 31, used = i > 0 && i < 10, mine = i === 10;
+        const x = (i % per) * (cw + gap), y = 26 + Math.floor(i / per) * (ch + gap), edge = i === 0 || i === 31, used = i > 0 && i < 10 && st.k(i - 1) > 0.5, mine = i === 10 && st.k(9) > 0.5;
         ctx.beginPath(); ctx.roundRect(x + 0.5, y + 0.5, cw - 1, ch - 1, 5);
         ctx.fillStyle = mine ? BLUE[0] : used ? '#e9ecef' : edge ? U.plot : '#fff'; ctx.fill();
         ctx.setLineDash(edge ? [3, 3] : []); ctx.strokeStyle = mine ? BLUE[1] : '#ced4da'; ctx.lineWidth = mine ? 2 : 1; ctx.stroke(); ctx.setLineDash([]);
@@ -205,16 +215,16 @@
         C.text(ctx, s, lx + 20, yy + 0.5, { size: 11, weight: 600, color: U.text, base: 'middle' });
         lx += iw;
       });
-      note(ctx, small ? '.0과 .31을 빼면 쓸 수 있는 주소는 30개' : '.0과 .31은 주지 않아 쓸 수 있는 주소는 30개다', 0, h - 12);
       say('203.0.113.0/27 풀의 주소 32개 가운데 첫 주소와 마지막 주소는 주지 않는다. .1부터 .9는 다른 Service가 쓰고 ingress-nginx는 .10을 받았다.');
     },
   }));
 
   // ---- BGP: which node peers with which router, the session, and the advertised route.
   each('cilium-bgp-select', (root) => hwa.scene(root, {
-    height: 250, fixed: true,
+    height: 216, still: 5 * 1.1 + 0.5,
     frame: (ctx, w, h, time, say) => {
-      const small = w < 480, cw = small ? 100 : 190, nw = small ? 118 : 210, rw = small ? 62 : 130;
+      // Steps: core1 picks node-1, node-1 opens BGP, the same for core2 and node-2, then node-3 stays without a config.
+      const small = w < 480, cw = small ? 100 : 190, nw = small ? 118 : 210, rw = small ? 62 : 130, st = hwa.steps(time, 5, 1.1, 2.6);
       const g = (w - cw - nw - rw) / 2, X = [0, cw + g, cw + g + nw + g];
       const ROWS = [
         ['cilium-bgp-core1', 'bgp-core1', 'node-1', ['enable-bgp=true, bgp-peer=core1', 'bgp-peer=core1'], 'core1'],
@@ -223,86 +233,97 @@
       ];
       ROWS.forEach(([cf, cfs, node, labels, rt], i) => {
         const y = 4 + i * 72, CF = { x: X[0], y, w: cw, h: 54 }, ND = { x: X[1], y, w: nw, h: 54 }, RT = { x: X[2], y, w: rw, h: 54 };
+        const ks = st.k(i * 2), kb = cf ? st.k(i * 2 + 1) : 0, sel = [[CF.x + CF.w, cy(CF)], [ND.x, cy(CF)]], bgp = [[ND.x + ND.w, cy(ND)], [RT.x, cy(ND)]];
         if (cf) {
-          AR(ctx, [[CF.x + CF.w, cy(CF)], [ND.x, cy(CF)]], U.slate, 1.4);
-          C.arrow(ctx, [[ND.x + ND.w, cy(ND)], [RT.x, cy(ND)]], 1, U.orange, { width: 1.6, dash: [5, 4] });
-          card(ctx, CF, small ? cfs : cf, 'ClusterConfig');
-          card(ctx, RT, small ? rt : `라우터 ${rt}`, small ? '라우터' : 'AS 65133');
-          if (!small) lbl(ctx, 'BGP', (ND.x + ND.w + RT.x) / 2, cy(ND) - 10, ORANGE[1]);
+          C.line(ctx, sel, LINK, 1);
+          C.line(ctx, bgp, LINK, 1);
+          C.arrow(ctx, sel, ks, U.slate, { width: 1.4 });
+          C.arrow(ctx, bgp, kb, U.orange, { width: 1.6, dash: [5, 4] });
+          if (st.active === i * 2) dot(ctx, at(sel, ks), U.slate);
+          if (st.active === i * 2 + 1) dot(ctx, at(bgp, kb), U.orange);
+          card(ctx, CF, small ? cfs : cf, 'ClusterConfig', { on: st.active === i * 2 });
+          card(ctx, RT, small ? rt : `라우터 ${rt}`, small ? '라우터' : 'AS 65133', { on: st.active === i * 2 + 1 });
+          if (!small && kb > 0.5) lbl(ctx, 'BGP', (ND.x + ND.w + RT.x) / 2, cy(ND) - 10, ORANGE[1]);
         } else {
+          ctx.save(); ctx.globalAlpha = 0.25 + 0.75 * ks;
           card(ctx, CF, small ? '없음' : '고르는 설정 없음', null, { dim: true, dash: [3, 3] });
+          ctx.restore();
         }
-        card(ctx, ND, node, pick(labels, small), { dim: !cf });
+        card(ctx, ND, node, pick(labels, small), { dim: !cf, on: cf && st.active === i * 2 });
       });
       if (!small) C.text(ctx, 'nodeSelector', X[0] + cw + g / 2, 4 + 27 - 10, { size: 11, weight: 600, color: U.muted, align: 'center', base: 'middle' });
-      note(ctx, small ? 'node-3은 BGP를 맺지 않는다' : 'node-3은 고르는 설정이 없어 BGP를 맺지 않는다', 0, h - 14);
       say('cilium-bgp-core1은 bgp-peer=core1 라벨의 node-1을 골라 라우터 core1과 BGP를 맺게 하고, core2도 같은 방식으로 node-2를 고른다. 라벨이 없는 node-3은 BGP를 맺지 않는다.');
     },
   }));
 
   seq('cilium-bgp-session', [['node-1 cilium-agent', 'node-1 agent'], ['라우터 core1', 'core1']], [
-    ['act', 0, ['CiliumBGPNodeConfig node-1을 읽고 BGP 스피커 시작', 'BGP 스피커 시작']],
-    ['msg', 0, 1, ['TCP 179 연결  192.168.0.11 → 192.168.0.1, TTL 2', 'TCP 179 연결, TTL 2'], U.orange],
-    ['msg', 0, 1, ['OPEN  AS 65130, hold 9초', 'OPEN  AS 65130'], U.orange],
+    ['act', 0, ['CiliumBGPNodeConfig node-1 → BGP 스피커', 'BGP 스피커']],
+    ['msg', 0, 1, ['TCP 179  192.168.0.11 → 192.168.0.1  TTL 2', 'TCP 179  TTL 2'], U.orange],
+    ['msg', 0, 1, ['OPEN  AS 65130  hold 9초', 'OPEN  AS 65130'], U.orange],
     ['msg', 1, 0, ['OPEN  AS 65133', 'OPEN  AS 65133'], U.orange],
-    ['msg', 0, 1, 'KEEPALIVE  3초마다', U.orange, true],
-    ['msg', 1, 0, 'KEEPALIVE  3초마다', U.orange, true],
-    ['note', ['9초 동안 KEEPALIVE가 하나도 오지 않으면 세션을 끊고 경로를 지운다', '9초 동안 KEEPALIVE가 없으면 끊는다']],
+    ['msg', 0, 1, 'KEEPALIVE  3초', U.orange, true],
+    ['msg', 1, 0, 'KEEPALIVE  3초', U.orange, true],
+    ['act', 1, ['hold 9초  KEEPALIVE 0개 → 세션 끊김', '9초 무응답 → 끊김'], U.orange],
   ], 'node-1의 agent가 라우터 core1과 TCP 179로 연결하고 OPEN으로 AS 번호와 hold time을 주고받은 뒤 3초마다 KEEPALIVE를 보낸다.');
 
   seq('cilium-bgp-advert', [['node-1 cilium-agent', 'node-1'], ['라우터 core1', 'core1'], ['node-3 cilium-agent', 'node-3']], [
-    ['act', 0, ['Service LB IP를 /27로 묶는다', '/27로 묶는다']],
-    ['msg', 0, 1, ['UPDATE  203.0.113.0/27  next-hop 192.168.0.11', 'UPDATE 203.0.113.0/27'], U.orange],
-    ['act', 1, ['경로 표: 203.0.113.0/27 → 192.168.0.11', '→ 192.168.0.11']],
-    ['act', 2, ['BGP 설정 없음, 광고하지 않는다', '광고 없음'], U.muted],
-    ['note', ['라우터 경로 표에 node-3은 없다', '경로 표에 node-3은 없다']],
+    ['act', 0, ['LB IP → 203.0.113.0/27', '/27 집계']],
+    ['msg', 0, 1, ['UPDATE  203.0.113.0/27  next-hop 192.168.0.11', 'UPDATE .0/27'], U.orange],
+    ['act', 1, ['경로 표  203.0.113.0/27 → 192.168.0.11', '/27 → .11']],
+    ['act', 2, ['BGP 없음  광고 없음', '광고 없음'], U.muted],
   ], 'node-1의 agent가 LB IP 대역 203.0.113.0/27을 UPDATE로 광고하고 core1은 이 대역을 node-1로 보내는 경로를 표에 넣는다. node-3은 광고하지 않는다.');
 
   // ---- kube-proxy replacement: the agent fills the maps, the eBPF program on eth0 reads them.
   seq('cilium-svc-sync', [['API 서버'], ['node-1 cilium-agent', 'agent'], ['eBPF 맵', '맵']], [
-    ['msg', 0, 1, ['Service ingress-nginx  203.0.113.10:80', 'LB 203.0.113.10:80']],
-    ['msg', 0, 1, ['EndpointSlice  10.244.3.7:80', 'Endpoint 10.244.3.7']],
-    ['msg', 1, 2, ['Service 맵: 203.0.113.10:80 → 백엔드 21', 'Service 맵 쓰기']],
-    ['msg', 1, 2, ['백엔드 맵: 21 → 10.244.3.7:80', '백엔드 맵 쓰기']],
-    ['note', ['node-2, node-3의 agent도 같은 내용을 자기 맵에 적는다', '모든 노드의 agent가 같은 내용을 적는다']],
+    ['msg', 0, 1, ['Service ingress-nginx  203.0.113.10:80', '203.0.113.10:80']],
+    ['msg', 0, 1, ['EndpointSlice  10.244.3.7:80', '10.244.3.7:80']],
+    ['msg', 1, 2, ['Service 맵  203.0.113.10:80 → 21', 'Service 맵']],
+    ['msg', 1, 2, ['백엔드 맵  21 → 10.244.3.7:80', '백엔드 맵']],
   ], 'agent가 API 서버에서 Service와 EndpointSlice를 받아 eBPF Service 맵과 백엔드 맵에 적는다.');
 
   each('cilium-svc-lookup', (root) => hwa.scene(root, {
-    height: (w) => (w < 480 ? 300 : 222), fixed: true,
+    height: (w) => (w < 480 ? 282 : 200), still: 5.5,
     frame: (ctx, w, h, time, say) => {
-      const small = w < 480;
-      tag(ctx, small ? '요청 → 203.0.113.10:80' : 'node-1 eth0에 들어온 요청  198.51.100.7:52000 → 203.0.113.10:80', w / 2, 11, BLUE);
+      // Steps: Service map, backend map, CT entry written, then the next packet of the same connection hits CT only.
+      const small = w < 480, st = hwa.steps(time, 4, 1.3, 2.4), on = (i) => st.k(i) > 0.5, next = on(3);
+      const first = !next ? (small ? '첫 패킷 → 203.0.113.10:80' : '첫 패킷  198.51.100.7:52000 → 203.0.113.10:80') : (small ? '다음 패킷 → 203.0.113.10:80' : '다음 패킷  198.51.100.7:52000 → 203.0.113.10:80');
+      tag(ctx, first, w / 2, 11, next ? PURPLE : BLUE);
       const SV = [['203.0.113.10:80 TCP', '백엔드 21'], ['10.96.0.10:53 UDP', '백엔드 3, 4']], BE = [['21', '10.244.3.7:80'], ['3', '10.244.1.8:53']];
-      const CT = [[small ? '198.51.100.7:52000 → LB' : '198.51.100.7:52000 → 203.0.113.10:80 TCP', '백엔드 21']];
+      const CT = [on(2) ? [small ? '198.51.100.7:52000 → LB' : '198.51.100.7:52000 → 203.0.113.10:80 TCP', '백엔드 21'] : ['', '']];
+      const l0 = on(0) && !next ? 0 : -1, l1 = on(1) && !next ? 0 : -1, k1 = next ? 0 : st.k(1), k2 = next ? 0 : st.k(2);
       let ctY;
       if (!small) {
         const tw2 = (w - 50) / 2, sy = 32;
-        table(ctx, 0, sy, tw2, 'Service 맵  프런트엔드 → 백엔드', SV, { lit: 0 });
-        table(ctx, tw2 + 50, sy, tw2, '백엔드 맵  ID → 파드', BE, { lit: 0 });
-        AR(ctx, [[tw2 + 4, sy + 36], [tw2 + 46, sy + 36]], U.blue, 1.8);
+        table(ctx, 0, sy, tw2, 'Service 맵  프런트엔드 → 백엔드', SV, { lit: l0 });
+        table(ctx, tw2 + 50, sy, tw2, '백엔드 맵  ID → 파드', BE, { lit: l1 });
+        C.arrow(ctx, [[tw2 + 4, sy + 36], [tw2 + 46, sy + 36]], k1, U.blue, { width: 1.8 });
         ctY = sy + tableH(2) + 28;
-        AR(ctx, [[tw2 + 50 + tw2 / 2, sy + tableH(2)], [tw2 + 50 + tw2 / 2, ctY]], U.blue, 1.8);
-        lbl(ctx, '고른 결과를 기록', tw2 + 50 + tw2 / 2 + 8, sy + tableH(2) + 14, BLUE[1], { align: 'left' });
+        C.arrow(ctx, [[tw2 + 50 + tw2 / 2, sy + tableH(2)], [tw2 + 50 + tw2 / 2, ctY]], k2, U.blue, { width: 1.8 });
+        if (k2 > 0.5) lbl(ctx, '기록', tw2 + 50 + tw2 / 2 + 8, sy + tableH(2) + 14, BLUE[1], { align: 'left' });
       } else {
-        table(ctx, 0, 30, w, 'Service 맵', SV, { lit: 0 });
-        AR(ctx, [[30, 30 + tableH(2)], [30, 120]], U.blue, 1.8);
-        lbl(ctx, '백엔드 21', 40, 112, BLUE[1], { align: 'left' });
-        table(ctx, 0, 120, w, '백엔드 맵', BE, { lit: 0 });
-        AR(ctx, [[30, 120 + tableH(2)], [30, 210]], U.blue, 1.8);
-        lbl(ctx, '고른 결과를 기록', 40, 202, BLUE[1], { align: 'left' });
+        table(ctx, 0, 30, w, 'Service 맵', SV, { lit: l0 });
+        C.arrow(ctx, [[30, 30 + tableH(2)], [30, 120]], k1, U.blue, { width: 1.8 });
+        if (k1 > 0.5) lbl(ctx, '백엔드 21', 40, 112, BLUE[1], { align: 'left' });
+        table(ctx, 0, 120, w, '백엔드 맵', BE, { lit: l1 });
+        C.arrow(ctx, [[30, 120 + tableH(2)], [30, 210]], k2, U.blue, { width: 1.8 });
+        if (k2 > 0.5) lbl(ctx, '기록', 40, 202, BLUE[1], { align: 'left' });
         ctY = 210;
       }
-      table(ctx, 0, ctY, w, small ? 'CT 맵' : 'CT 맵  연결 추적', CT, { lit: 0 });
-      note(ctx, small ? '다음 패킷은 CT 맵으로 같은 파드에 간다' : '같은 연결의 다음 패킷은 CT 맵을 보고 같은 파드로 간다', 0, h - 12);
-      say('node-1의 eBPF가 Service 맵에서 203.0.113.10:80의 백엔드 21을 고르고 백엔드 맵에서 10.244.3.7:80을 찾는다. 고른 결과는 CT 맵에 적는다.');
+      table(ctx, 0, ctY, w, small ? 'CT 맵' : 'CT 맵  연결 추적', CT, { lit: next ? 0 : -1 });
+      if (next) {
+        // The next packet skips both service tables: a purple ring around the CT entry.
+        ctx.beginPath(); ctx.roundRect(1, ctY + 1, w - 2, tableH(1) - 2, 8); ctx.strokeStyle = PURPLE[1]; ctx.lineWidth = 2; ctx.stroke();
+      }
+      say('node-1의 eBPF가 Service 맵에서 203.0.113.10:80의 백엔드 21을 고르고 백엔드 맵에서 10.244.3.7:80을 찾는다. 고른 결과는 CT 맵에 적고 같은 연결의 다음 패킷은 CT 맵만 본다.');
     },
   }));
 
   // ---- DSR: the IP header before and after node-1 rewrites it.
   each('cilium-dsr-header', (root) => hwa.scene(root, {
-    height: (w) => (w < 480 ? 356 : 230), fixed: true,
+    height: (w) => (w < 480 ? 334 : 196), still: 3 * 1.2 + 0.5,
     frame: (ctx, w, h, time, say) => {
-      const small = w < 480;
+      // Steps: the packet passes node-1 eBPF, the destination IP is rewritten, then the original destination goes into the IP option.
+      const small = w < 480, st = hwa.steps(time, 3, 1.2, 2.6), done = (i) => st.k(i) > 0.5;
       const F = [
         ['출발 IP', '198.51.100.7', '198.51.100.7', 0], ['목적 IP', '203.0.113.10', '10.244.3.7', 1],
         ['IP 옵션', '없음', '203.0.113.10:80', 1], ['TCP 포트', '52000 → 80', '52000 → 80', 0], ['데이터', 'GET /api', 'GET /api', 0],
@@ -313,55 +334,55 @@
           const ws = [1.15, 1.15, 1.45, 1.05, 0.9], sum = ws.reduce((a, b) => a + b), unit = (w - 16) / sum;
           let x = 0;
           F.forEach((f, i) => {
-            const cw = ws[i] * unit, chg = k === 2 && f[3];
+            const cw = ws[i] * unit, chg = k === 2 && f[3] && done(i), v = chg || k === 1 ? f[k] : f[1];
             ctx.beginPath(); ctx.roundRect(x + 0.5, y + 20.5, cw - 1, 48, 6);
             ctx.fillStyle = chg ? ORANGE[0] : i < 3 ? '#fff' : U.plot; ctx.fill();
             ctx.strokeStyle = chg ? NOTE : '#ced4da'; ctx.lineWidth = chg ? 2 : 1; ctx.stroke();
             C.text(ctx, f[0], x + 10, y + 34, { size: 11, weight: 600, color: U.muted, base: 'middle' });
-            C.text(ctx, f[k], x + 10, y + 54, { size: 12, weight: 700, color: chg ? NOTE : U.strong, base: 'middle' });
+            C.text(ctx, v, x + 10, y + 54, { size: 12, weight: 700, color: chg ? NOTE : U.strong, base: 'middle' });
             x += cw + 4;
           });
           return;
         }
         C.box(ctx, 0, y + 18, w, 5 * 22 + 8, { r: 8 });
         F.forEach((f, i) => {
-          const ry = y + 22 + i * 22, chg = k === 2 && f[3];
+          const ry = y + 22 + i * 22, chg = k === 2 && f[3] && done(i), v = chg || k === 1 ? f[k] : f[1];
           if (chg) { ctx.fillStyle = ORANGE[0]; ctx.fillRect(4, ry, w - 8, 20); }
           C.text(ctx, f[0], 10, ry + 10.5, { size: 11, weight: 600, color: U.muted, base: 'middle' });
-          C.text(ctx, f[k], w - 10, ry + 10.5, { size: 11.5, weight: 700, color: chg ? NOTE : U.strong, align: 'right', base: 'middle' });
+          C.text(ctx, v, w - 10, ry + 10.5, { size: 11.5, weight: 700, color: chg ? NOTE : U.strong, align: 'right', base: 'middle' });
         });
       };
       const bh = small ? 136 : 72;
       block(0, 'node-1 eth0에 들어온 패킷', 1);
       const ay = bh + 2;
-      AR(ctx, [[w / 2, ay], [w / 2, ay + 34]], U.blue, 2);
+      const down = [[w / 2, ay], [w / 2, ay + 34]];
+      C.line(ctx, down, LINK, 1);
+      C.arrow(ctx, down, st.k(0), U.blue, { width: 2 });
+      if (st.active === 0) dot(ctx, at(down, st.k(0)), U.blue);
       lbl(ctx, 'node-1 eBPF  DNAT', w / 2 + 10, ay + 17, BLUE[1], { align: 'left' });
       block(ay + 40, 'node-3으로 나가는 패킷', 2);
-      note(ctx, small ? '출발지는 그대로, LB IP는 옵션 칸으로' : '출발지는 클라이언트 그대로다. LB IP와 포트는 옵션 칸으로 옮긴다', 0, h - 12);
       say('node-1의 eBPF는 목적 IP만 ingress 파드 10.244.3.7로 바꾸고 출발 IP는 클라이언트 그대로 둔다. 원래 목적지 203.0.113.10:80은 IP 옵션 칸에 싣는다.');
     },
   }));
 
   // ---- Native routing: the operator splits PodCIDRs, the agent turns them into kernel routes.
   seq('cilium-node-routes', [['cilium-operator', 'operator'], ['API 서버'], ['node-1 cilium-agent', 'agent'], ['node-1 커널', '커널']], [
-    ['act', 0, ['10.244.0.0/16을 /24로 나눈다', '/24로 나눈다']],
-    ['msg', 0, 1, ['CiliumNode node-3: podCIDRs 10.244.3.0/24', 'node-3: 10.244.3.0/24']],
-    ['msg', 1, 2, ['watch: node-3  192.168.0.13, 10.244.3.0/24', 'watch: node-3']],
-    ['msg', 2, 3, ['ip route 10.244.3.0/24 via 192.168.0.13', 'route 추가']],
-    ['act', 3, ['10.244.3.0/24 via 192.168.0.13 dev eth0', '10.244.3.0/24 → .13']],
-    ['note', ['목적지 10.244.3.7은 이 경로로 감싸지 않은 채 node-3에 간다', '10.244.3.7은 이 경로로 node-3에 간다']],
+    ['act', 0, ['10.244.0.0/16 → /24 × 256', '/16 → /24']],
+    ['msg', 0, 1, ['CiliumNode node-3  podCIDRs 10.244.3.0/24', '10.244.3.0/24']],
+    ['msg', 1, 2, ['watch  node-3  192.168.0.13', 'watch']],
+    ['msg', 2, 3, ['ip route add 10.244.3.0/24', 'route add']],
+    ['act', 3, ['10.244.3.0/24 via 192.168.0.13 dev eth0', '→ 192.168.0.13']],
   ], 'operator가 10.244.0.0/16을 노드마다 /24로 나눠 CiliumNode에 적고, node-1의 agent가 이를 받아 10.244.3.0/24를 node-3으로 보내는 경로를 커널에 넣는다.');
 
   // ---- Pod delivery: what the agent prepares when the ingress pod starts, then the redirect itself.
   seq('cilium-endpoint', [['cilium-cni', 'CNI'], ['node-3 cilium-agent', 'agent'], ['eBPF 맵', '맵'], ['API 서버']], [
-    ['act', 0, ['kubelet이 CNI ADD 호출', 'CNI ADD']],
+    ['act', 0, ['kubelet → CNI ADD', 'CNI ADD']],
     ['msg', 0, 1, 'IP 요청'],
-    ['msg', 1, 0, ['10.244.3.7  10.244.3.0/24에서', '10.244.3.7'], U.purple],
-    ['act', 0, ['veth 생성: lxc ↔ 파드 eth0', 'veth 생성']],
-    ['msg', 0, 1, '엔드포인트 생성'],
-    ['msg', 1, 2, ['엔드포인트 맵, ipcache, 정책 프로그램', 'ipcache 등']],
-    ['msg', 1, 3, ['CiliumEndpoint 등록', 'CiliumEndpoint']],
-    ['note', ['다른 노드의 agent도 CiliumEndpoint를 보고 ipcache에 10.244.3.7 → node-3을 적는다', '다른 노드 ipcache에도 적힌다']],
+    ['msg', 1, 0, ['10.244.3.7  (10.244.3.0/24)', '10.244.3.7'], U.purple],
+    ['act', 0, ['veth  lxc ↔ 파드 eth0', 'veth']],
+    ['msg', 0, 1, '엔드포인트'],
+    ['msg', 1, 2, ['엔드포인트 맵, ipcache, 정책 프로그램', '맵 3개']],
+    ['msg', 1, 3, ['CiliumEndpoint  10.244.3.7 → node-3', 'CiliumEndpoint']],
   ], 'ingress 파드가 뜰 때 cilium-cni가 agent에서 IP를 받고 veth를 만든다. agent는 엔드포인트 맵과 ipcache, 정책 프로그램을 적고 CiliumEndpoint를 등록한다.');
 
   each('cilium-redirect', (root) => {
@@ -381,7 +402,7 @@
         card(ctx, E, 'eth0', 'TCX 훅', { on: st === 0 });
         C.box(ctx, B.x, B.y, B.w, B.h, { fill: '#fff', r: 8 });
         C.text(ctx, small ? 'eBPF' : 'eBPF (from-netdev)', B.x + 10, B.y + 14, { size: 12, weight: 700, color: U.strong, base: 'middle' });
-        const rows = [['ipcache', small ? '10.244.3.7: 이 노드' : '10.244.3.7: 이 노드의 엔드포인트'], [small ? '엔드포인트' : '엔드포인트 맵', small ? 'lxc, 정책' : 'lxc 번호, 정책 프로그램'], ['정책 검사', '허용']];
+        const rows = [['ipcache', '10.244.3.7 → 이 노드'], [small ? '엔드포인트' : '엔드포인트 맵', small ? 'lxc, 정책' : 'lxc 번호, 정책 프로그램'], ['정책 검사', '허용']];
         rows.forEach(([a, b], j) => {
           const ry = B.y + 36 + j * 21, on = st === j + 1 || (st === 3 && j === 2);
           if (on) { ctx.fillStyle = BLUE[0]; ctx.fillRect(B.x + 4, ry - 10, B.w - 8, 20); }
@@ -398,7 +419,8 @@
         card(ctx, PE, 'eth0', small ? null : 'veth 파드 쪽', { on: k > 3.9 });
         C.line(ctx, [[LX.x + LX.w, cy(LX) - 2], [PE.x, cy(LX) - 2]], U.now, 1.2);
         C.line(ctx, [[LX.x + LX.w, cy(LX) + 2], [PE.x, cy(LX) + 2]], U.now, 1.2);
-        note(ctx, small ? '둘 다 거치지 않는다' : '호스트 스택과 lxc를 거치지 않는다', HS.x, HS.y + HS.h + 18);
+        // Bypassed hops: struck through in grey once the redirect jumps past them.
+        if (k > 3) [HS, LX].forEach((b) => C.line(ctx, [[b.x + 6, b.y + b.h - 6], [b.x + b.w - 6, b.y + 6]], '#adb5bd', 1.5));
         const inP = [[E.x + E.w, cy(E)], [B.x, cy(E)]];
         C.line(ctx, inP, LINK, 1);
         const jx = Math.max(cx(PE), B.x + 20), jump = [[jx, B.y + B.h], [jx, PE.y]];
@@ -421,10 +443,10 @@
     ];
     const NEW = [['출발', '10.244.3.7:41000'], ['목적', '10.244.1.5:8080'], ['XFF', '198.51.100.7']];
     hwa.scene(root, {
-      height: 306, still: SEC,
+      height: 282, still: SEC,
       frame: (ctx, w, h, time, say) => {
         const small = w < 480, t = Math.min(1, (time % (SEC + HOLD)) / SEC), st = Math.min(2, Math.floor(t * 3));
-        tag(ctx, small ? 'GET /api  Host: shop.example.com' : '받은 요청  GET /api  Host: shop.example.com  출발 198.51.100.7', w / 2, 11, BLUE);
+        tag(ctx, small ? 'GET /api  Host: shop.example.com' : '198.51.100.7  GET /api  Host: shop.example.com', w / 2, 11, BLUE);
         table(ctx, 0, 30, w, small ? 'Ingress 규칙' : 'Ingress 규칙 (Host, 경로 → Service)', [
           [small ? 'shop.example.com/api' : 'shop.example.com  /api', small ? 'api:8080' : 'Service api:8080'],
           [small ? 'shop.example.com/' : 'shop.example.com  /', small ? 'web:80' : 'Service web:80'],
@@ -433,9 +455,8 @@
           [small ? 'node-1' : 'node-1의 파드', '10.244.1.5:8080'],
           [small ? 'node-2' : 'node-2의 파드', '10.244.2.9:8080'],
         ], { lit: st >= 1 ? 0 : -1 });
-        if (st >= 2) packet(ctx, 0, 186, w, { title: '새 연결', rows: NEW, hi: 2 });
+        if (st >= 2) packet(ctx, 0, 186, w, { title: '새 연결', rows: NEW, hi: [0, 2] });
         else C.box(ctx, 0, 186, w, packetH(NEW), { dash: [3, 3], r: 8 });
-        if (st >= 2) note(ctx, small ? '앱은 출발지로 ingress 파드를 본다' : '앱이 보는 출발지는 ingress 파드다. 클라이언트 IP는 헤더에만 있다', 0, 186 + packetH(NEW) + 17);
         say(NOTES[st]);
       },
     });
@@ -447,34 +468,31 @@
   seq('cilium-trip-dsr', TRIP_SUB('BGP', 'ingress'), [
     ['msg', 0, 1, ['목적 203.0.113.10:80', '→ LB IP']],
     ['msg', 1, 2, 'BGP 경로'],
-    ['act', 2, ['DNAT → 10.244.3.7:80, 옵션에 LB IP', 'DNAT, 옵션에 LB']],
-    ['msg', 2, 3, ['출발 198.51.100.7  목적 10.244.3.7', '출발 그대로']],
-    ['act', 3, ['CT 맵에 LB IP 기록, ingress로', 'CT 맵에 기록']],
-    ['act', 3, ['응답 출발지 10.244.3.7 → 203.0.113.10', '출발 → LB IP'], U.purple],
-    ['msg', 3, 1, ['응답  출발 203.0.113.10:80', '응답  출발 LB IP'], U.purple],
+    ['act', 2, ['DNAT → 10.244.3.7:80  옵션 LB IP', 'DNAT  옵션 LB IP']],
+    ['msg', 2, 3, ['출발 198.51.100.7  목적 10.244.3.7', '출발 198.51.100.7']],
+    ['act', 3, ['CT 맵  LB IP 기록', 'CT 맵']],
+    ['act', 3, ['응답 출발 10.244.3.7 → 203.0.113.10', '출발 → LB IP'], U.purple],
+    ['msg', 3, 1, ['응답  출발 203.0.113.10:80', '응답  LB IP'], U.purple],
     ['msg', 1, 0, '응답', U.purple],
-    ['note', 'node-1을 거치지 않는다'],
   ], 'DSR: node-1은 목적지만 바꿔 node-3으로 넘기고, node-3이 응답의 출발지를 LB IP로 바꿔 라우터로 바로 보낸다.');
   seq('cilium-trip-snat', TRIP_SUB('BGP', 'ingress'), [
     ['msg', 0, 1, ['목적 203.0.113.10:80', '→ LB IP']],
     ['msg', 1, 2, 'BGP 경로'],
-    ['act', 2, ['DNAT + SNAT: 출발 → 192.168.0.11', 'DNAT + SNAT']],
-    ['msg', 2, 3, ['출발 192.168.0.11  목적 10.244.3.7', '출발 node-1']],
-    ['act', 3, ['ingress가 본 출발지: node-1', '출발지 node-1']],
+    ['act', 2, ['DNAT + SNAT  출발 → 192.168.0.11', 'DNAT + SNAT']],
+    ['msg', 2, 3, ['출발 192.168.0.11  목적 10.244.3.7', '출발 192.168.0.11'], U.orange],
+    ['act', 3, ['XFF 192.168.0.11', 'XFF node-1'], U.orange],
     ['msg', 3, 2, '응답', U.purple],
-    ['act', 2, ['주소 되돌림: 출발 → 203.0.113.10', '주소 되돌림'], U.purple],
+    ['act', 2, ['출발 → 203.0.113.10', '출발 → LB IP'], U.purple],
     ['msg', 2, 1, '응답', U.purple],
     ['msg', 1, 0, '응답', U.purple],
-    ['note', ['응답이 node-1을 다시 거치고 ingress는 클라이언트 IP를 모른다', '응답이 node-1을 다시 거친다']],
   ], 'SNAT: node-1이 출발지를 자기 주소로 바꿔 넘기고, 응답은 node-1로 돌아가 주소를 되돌린 뒤 라우터로 나간다.');
   seq('cilium-trip-local', TRIP_SUB('BGP, ingress', 'BGP'), [
     ['msg', 0, 1, ['목적 203.0.113.10:80', '→ LB IP']],
-    ['msg', 1, 2, ['BGP 경로 (ingress가 있는 노드만 광고)', 'BGP 경로']],
-    ['act', 2, ['DNAT → 같은 노드의 ingress 10.244.1.9:80', 'DNAT, 같은 노드']],
-    ['act', 3, ['광고하지 않아 요청이 오지 않는다', '요청 없음'], U.muted],
-    ['act', 2, ['응답 출발지 → 203.0.113.10', '출발 → LB IP'], U.purple],
+    ['msg', 1, 2, ['BGP 경로  /32', 'BGP /32']],
+    ['act', 2, ['DNAT → ingress 10.244.1.9:80', 'DNAT → 10.244.1.9']],
+    ['act', 3, ['광고 없음  요청 없음', '요청 없음'], U.muted],
+    ['act', 2, ['응답 출발 → 203.0.113.10', '출발 → LB IP'], U.purple],
     ['msg', 2, 1, ['응답  출발 203.0.113.10:80', '응답'], U.purple],
     ['msg', 1, 0, '응답', U.purple],
-    ['note', 'ingress까지 노드를 건너지 않는다'],
   ], 'Local: 라우터가 ingress 파드가 있는 node-1로만 보내고 node-1이 같은 노드의 ingress 파드로 넘긴다. 응답도 node-1에서 바로 나간다.');
 })();
