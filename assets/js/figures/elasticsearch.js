@@ -544,9 +544,9 @@
         drawTopo(ctx, T);
         num(ctx, [cx(T.CO) - T.CO.w / 2 - (T.small ? 9 : 18), cy(T.CO) - 12], 1, U.blue);
         num(ctx, [T.mx, (cy(T.CO) + cy(T.QU)) / 2], 2, U.blue);
-        num(ctx, [cx(T.QU), T.QU.y], 3, U.blue);
+        num(ctx, T.small ? [T.QU.x - 2, T.QU.y - 9] : [cx(T.QU), T.QU.y], 3, U.blue);
         num(ctx, [cx(T.P0) + 14, (T.P0.y + T.P0.h + T.R0.y) / 2], 4, U.blue);
-        num(ctx, [cx(T.S2), T.S2.y], 5, U.blue);
+        num(ctx, T.small ? [T.S2.x - 2, T.S2.y - 9] : [cx(T.S2), T.S2.y], 5, U.blue);
         num(ctx, [T.mx, (cy(T.CO) + cy(T.R0)) / 2 + 4], 6, U.purple);
       },
     });

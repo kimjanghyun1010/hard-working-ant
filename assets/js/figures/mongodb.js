@@ -668,7 +668,7 @@
       C.card(ctx, MG);
       PR.forEach((b, j) => C.card(ctx, b, { lit: j === 1 }));
       SE.forEach((b) => C.card(ctx, b));
-      mark(ctx, [(DRV.x + DRV.w + MG.x) / 2, my - 14], 1, U.blue);
+      mark(ctx, small ? [DRV.x + DRV.w - 2, DRV.y - 4] : [(DRV.x + DRV.w + MG.x) / 2, my - 14], 1, U.blue);
       mark(ctx, [MG.x + MG.w - 2, MG.y - 4], 2, U.blue);
       mark(ctx, [P.x + P.w - 2, PR[1].y - 4], 3, U.blue);
     },
