@@ -70,7 +70,7 @@ parts_to_delay_insert    1000   넘으면 INSERT를 느리게 한다
 parts_to_throw_insert    3000   넘으면 Too many parts 에러로 거부한다
 ```
 
-보통 INSERT를 자주 할수록 데이터가 빨리 반영되어 좋다고 생각하지만 INSERT마다 파트가 하나씩 생긴다. 같은 양의 행을 100행씩 초당 100번 넣을 때와 1만 행씩 초당 1번 넣을 때의 파트 수를 견준다.
+보통 INSERT를 자주 할수록 데이터가 빨리 반영되어 좋다고 생각하지만 INSERT마다 파트가 하나씩 생긴다. 같은 양의 행을 100행씩 초당 100번 넣을 때와 1만 행씩 초당 1번 넣을 때의 파트 수를 비교한다.
 
 <figure class="fig" data-figure="clickhouse-parts" data-scene="1">
   <figcaption>100행씩 초당 100번 넣을 때의 활성 파트 수</figcaption>
@@ -126,7 +126,7 @@ worker는 테이블을 읽어 알림 조건(모니터)을 평가하고 원본을
 
 보통 조회는 데이터를 읽기만 하니 수집에 영향이 없다고 생각한다. 하지만 쿼리 하나는 데이터 범위를 나눠 여러 스레드로 읽는다. `max_threads` 기본값은 서버의 CPU 코어 수다. 15일치 원본을 훑는 집계 하나가 코어를 전부 쓰고 수 GB 메모리를 잡고 디스크 대역폭을 채울 수 있다. 같은 서버의 INSERT와 머지는 남은 자원으로 돈다. 머지가 늦어지면 ②의 파트가 쌓여 INSERT 지연과 거부로 이어진다.
 
-같은 무거운 UI 쿼리가 들어올 때 intake와 web이 한 프로세스인 구성과 둘을 나눈 구성의 수집을 견준다.
+같은 무거운 UI 쿼리가 들어올 때 intake와 web이 한 프로세스인 구성과 둘을 나눈 구성의 수집을 비교한다.
 
 <figure class="fig" data-figure="clickhouse-isolation" data-scene="1">
   <figcaption>한 프로세스 구성에 무거운 UI 쿼리가 들어올 때</figcaption>

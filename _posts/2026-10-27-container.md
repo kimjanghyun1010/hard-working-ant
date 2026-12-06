@@ -236,7 +236,7 @@ execl("/bin/sh", "sh", NULL);
 
 ### 커널 공유
 
-파일 읽기 한 번이 디스크까지 가는 경로를 VM과 컨테이너에서 견준다.
+파일 읽기 한 번이 디스크까지 가는 경로를 VM과 컨테이너에서 비교한다.
 
 <figure class="fig" data-figure="container-stack" data-scene="1">
   <figcaption>VM: 파일 읽기가 게스트 커널과 하이퍼바이저를 거쳐 디스크에 닿는다</figcaption>
@@ -286,7 +286,7 @@ upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다.
 
 **볼륨(volume)**: 호스트의 디렉터리나 디스크를 컨테이너 경로에 직접 마운트한 것.
 
-같은 틀에서 앱이 upperdir에 쓸 때와 볼륨 경로에 쓸 때를 견준다.
+같은 틀에서 앱이 upperdir에 쓸 때와 볼륨 경로에 쓸 때를 비교한다.
 
 <figure class="fig" data-figure="container-volume" data-scene="1">
   <figcaption>upperdir에 쓰기: OverlayFS를 지나 쌓이고 docker rm 하면 함께 지워진다</figcaption>
@@ -318,7 +318,7 @@ tini가 SIGTERM을 받아 앱에 넘긴다. 앱은 PID 1이 아니므로 핸들�
 
 ### user namespace
 
-user namespace를 켜면 컨테이너 안의 root가 호스트에서는 권한 없는 UID가 된다. 아래 그림은 같은 틀에서 컨테이너의 UID 0이 namespace를 지나 바뀌는 모습이다.
+user namespace를 켜면 컨테이너 안의 root가 호스트에서는 권한 없는 UID가 된다. 아래 그림은 컨테이너의 UID 0이 namespace를 지나 바뀌는 모습이다.
 
 <figure class="fig" data-figure="container-userns">
   <figcaption>user namespace: 컨테이너의 UID 0이 호스트에서는 UID 100000</figcaption>

@@ -50,46 +50,64 @@
     });
   });
 
-    // One figure per case: typing mid-turn (m = 0) and /q (m = 1).
-  [['claude-queue-direct', 0, 124], ['claude-queue-queued', 1, 180]].forEach(([id, m, height]) => document.querySelectorAll(`[data-figure="${id}"]`).forEach((root) => {
-    const SEC = 6, HOLD = 2.5, SPAN = 10;
-    const notes = [
-      '작업 중에 그냥 입력하면 A와 B가 작업 1 도중에 섞인다.',
-      '/q로 넣으면 A와 B가 대기열에 쌓였다가 작업 1이 끝나면 A, A가 끝나면 B가 한 턴씩 넘어간다.',
-    ];
+    // Sequence diagrams: participants as columns, messages top to bottom with their real text.
+  // items: ['act', col, y0, y1] Claude busy, ['msg', from, to, y, text, color, dashed], ['note', col, y, text, color, side]
+  const seqFig = (id, { cols, height, items }) => document.querySelectorAll(`[data-figure="${id}"]`).forEach((root) => {
     hwa.scene(root, {
-      height, still: SEC,
-      frame: (ctx, w, h, time, say) => {
-        const t = Math.min(SPAN, ((time % (SEC + HOLD)) / SEC) * SPAN), lw = 52, X = (v) => lw + (v / SPAN) * (w - lw);
-        const lane = (name, y) => { C.text(ctx, name, 0, y + 13, { size: 10, weight: 600, color: U.text, base: 'middle' }); C.box(ctx, X(0), y, X(SPAN) - X(0), 26, { fill: U.plot, r: 4 }); };
-        const block = (a, b, y, label, col, lx = (a + b) / 2) => {
-          const e = Math.min(b, t); if (e <= a) return;
-          ctx.beginPath(); ctx.roundRect(X(a) + 1, y, X(e) - X(a) - 2, 26, 4); ctx.fillStyle = col; ctx.fill();
-          if (e >= b) C.text(ctx, label, X(lx), y + 13.5, { size: 10, weight: 700, color: '#fff', align: 'center', base: 'middle' });
-        };
-        lane('사용자', 14); lane('Claude', 74); if (m) lane('대기열', 134);
-        [[2, 'A'], [4, 'B']].forEach(([v, s]) => {
-          if (t < v) return;
-          chip(ctx, m ? `/q ${s}` : s, X(v), 27, ORANGE);
-          if (m) {
-            const out = s === 'A' ? 5 : 7.5;
-            if (t < out) chip(ctx, s, X(v), 147, PURPLE);
-            else C.line(ctx, [[X(v), 147], [X(out), 147], [X(out), 100]], PURPLE[2], 1.2);
-            C.line(ctx, [[X(v), 36], [X(v), 136]], ORANGE[2], 1);
-          } else {
-            C.line(ctx, [[X(v), 36], [X(v), 74]], ORANGE[2], 1.2);
-          }
+      height, fixed: true,
+      frame: (ctx, w) => {
+        const small = w < 480, n = cols.length, X = (c) => (w / n) * (c + 0.5), top = 8, hh = 34;
+        cols.forEach((name, c) => {
+          C.line(ctx, [[X(c), top + hh], [X(c), height - 6]], '#cbd5e1', 1);
+          const bw = Math.min(w / n - 12, 150);
+          C.card(ctx, { x: X(c) - bw / 2, y: top, w: bw, h: hh, t: name, size: small ? 11 : 12 });
         });
-        if (m) {
-          block(0, 5, 74, '작업 1', U.blue); block(5, 7.5, 74, 'A', U.purple); block(7.5, 10, 74, 'B', U.purple);
-        } else {
-          block(0, 8, 74, '작업 1', U.blue, 6.2);
-          [2, 4].forEach((v) => { if (t >= v) { ctx.fillStyle = ORANGE[1]; ctx.fillRect(X(v) - 1.5, 74, 3, 26); } });
-          if (t >= 4.4) C.text(ctx, '작업 도중에 섞임', X(3), 116, { size: 10, weight: 700, color: ORANGE[1], align: 'center', base: 'middle' });
-        }
-        C.dashed(ctx, X(t), 8, X(t), m ? 166 : 106, U.now);
-        say(notes[m]);
+        items.filter((it) => it[0] === 'act').forEach(([, c, y0, y1, label]) => {
+          ctx.beginPath(); ctx.roundRect(X(c) - 7, y0, 14, y1 - y0, 3); ctx.fillStyle = BLUE[0]; ctx.fill();
+          ctx.strokeStyle = BLUE[2]; ctx.lineWidth = 1; ctx.stroke();
+          if (label) C.text(ctx, label, X(c) + 12, y0 + 8, { size: 10, weight: 600, color: BLUE[1], base: 'middle' });
+        });
+        items.filter((it) => it[0] === 'msg').forEach(([, a, b, y, text, col = U.blue, dash]) => {
+          const x0 = X(a) + (b > a ? 7 : -7), x1 = X(b) + (b > a ? -7 : 7);
+          if (dash) { ctx.save(); ctx.setLineDash([4, 3]); }
+          C.arrow(ctx, [[x0, y], [x1, y]], 1, col, { width: 1.8 });
+          if (dash) ctx.restore();
+          C.text(ctx, text, (x0 + x1) / 2, y - 8, { size: small ? 10.5 : 11.5, weight: 700, color: col, align: 'center', base: 'alphabetic' });
+        });
+        items.filter((it) => it[0] === 'note').forEach(([, c, y, text, col, side = 'right']) => {
+          const sz = small ? 11 : 12.5;
+          if (side === 'under') return C.text(ctx, text, (X(0) + X(c)) / 2, y + 17, { size: sz, weight: 700, color: col, align: 'center', base: 'middle' });
+          C.text(ctx, text, X(c) + (side === 'right' ? 14 : -14), y, { size: sz, weight: 700, color: col, align: side === 'right' ? 'left' : 'right', base: 'middle' });
+        });
       },
     });
-  }));
+  });
+  const RED = '#c92a2a', GREEN = '#2b8a3e';
+  seqFig('claude-queue-direct', {
+    cols: ['사용자', 'Claude'], height: 286,
+    items: [
+      ['act', 1, 62, 262, '작업 1'],
+      ['msg', 0, 1, 60, '작업 1: 로그인 버그 고쳐'],
+      ['msg', 0, 1, 118, 'A: 테스트도 추가해', U.orange],
+      ['note', 1, 118, '고치는 도중에 끼어든다', RED, 'under'],
+      ['msg', 0, 1, 170, 'B: 커밋해', U.orange],
+      ['note', 1, 170, '고치기 전에 커밋할 수 있다', RED, 'under'],
+      ['msg', 1, 0, 250, '작업 1, A, B를 섞어 처리한 결과', U.purple],
+    ],
+  });
+  seqFig('claude-queue-queued', {
+    cols: ['사용자', '대기열', 'Claude'], height: 380,
+    items: [
+      ['act', 2, 62, 150, '턴 1'], ['act', 2, 196, 260, '턴 2'], ['act', 2, 306, 362, '턴 3'],
+      ['msg', 0, 2, 60, '작업 1: 로그인 버그 고쳐'],
+      ['msg', 0, 1, 100, '/q 테스트도 추가해', U.orange],
+      ['msg', 0, 1, 132, '/q 커밋해', U.orange],
+      ['note', 1, 116, '쌓아 둔다', U.orange, 'right'],
+      ['msg', 2, 0, 160, '작업 1 결과', U.purple],
+      ['msg', 1, 2, 194, '턴 끝: 테스트도 추가해', U.blue, true],
+      ['msg', 2, 0, 270, '테스트 결과', U.purple],
+      ['msg', 1, 2, 304, '턴 끝: 커밋해', U.blue, true],
+      ['note', 2, 334, '하나씩 한 턴', GREEN, 'left'],
+    ],
+  });
 })();

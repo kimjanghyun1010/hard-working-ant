@@ -101,7 +101,7 @@ hero_figure: cpu-overview
 반대로 콜백 하나가 CPU를 오래 잡으면 나머지는 전부 멈춘다. 대기 1만 건은 커널이 맡지만 준비된 결과는 메인 스레드 하나가 처리한다. 아래 그림은 무거운 요청 A를 통째로 계산할 때와 5ms씩 쪼갤 때 3ms에 도착한 요청 B가 기다리는 시간을 비교한다.
 
 <figure class="fig" data-figure="cpu-eventloop">
-  <figcaption>무거운 계산이 이벤트 루프를 막는 모습</figcaption>
+  <figcaption>같은 계산 A를 통째로 돌릴 때와 5ms씩 쪼갤 때 B가 기다리는 시간</figcaption>
 </figure>
 
 통째로 계산하면 B는 37ms를 기다리고 5ms씩 쪼개면 2ms만 기다린다. 조각 사이마다 이벤트 루프가 한 바퀴 돌아 B의 콜백을 먼저 처리하기 때문이다. 일의 총량은 같아서 A가 끝나는 시각은 거의 같다.
@@ -129,7 +129,7 @@ $ cat /proc/loadavg
 스레드 717개가 떠 있지만 그 순간 CPU에 올라 있거나 차례를 기다린 스레드는 1개다. 나머지 716개는 네트워크 응답, 디스크, 타이머를 기다리며 CPU에서 내려가 있다.
 
 <figure class="fig" data-figure="cpu-threads-grid">
-  <figcaption>점 하나가 스레드 하나다. 717개 가운데 CPU에 오르는 것은 한두 개뿐이다.</figcaption>
+  <figcaption>점 하나가 스레드 하나다. 717개 가운데 그 순간 CPU에 오른 것은 1개다.</figcaption>
 </figure>
 
 보통 떠 있는 스레드가 많으면 CPU가 바쁘다고 생각하지만 CPU를 두고 다투는 것은 실행 대기열에 선 스레드뿐이다. ①에서 본 것처럼 스레드는 대부분의 시간을 기다리며 보낸다.
@@ -207,7 +207,7 @@ cgroup v2: cpu.weight = 59
 아래 그림은 vCPU 1개를 request 500m인 서버 A와 B가 나눠 쓰는 장면이다. B는 800m을 원하고 A는 200m에서 500m까지 늘어난다.
 
 <figure class="fig" data-figure="cpu-share">
-  <figcaption>A가 늘수록 B가 빌려 쓰던 CPU가 줄어드는 모습</figcaption>
+  <figcaption>100ms마다 A가 늘수록 B가 빌려 쓰던 CPU가 줄어든다</figcaption>
 </figure>
 
 A가 덜 쓰는 동안 B는 request를 넘겨 800m까지 쓴다. A가 늘면 B는 빌린 만큼 밀려나고 A가 request 500m을 다 쓰면 B도 자기 request 500m까지 내려간다. 그래도 B가 500m 아래로 밀리지는 않는다.
@@ -243,7 +243,7 @@ limit은 스케줄러와 별개인 대역폭 제어(CFS bandwidth control)가 �
 limit을 넉넉히 주면 되지 않나 싶지만 쿼터는 평균이 아니라 100ms 단위로 잰다. 평균 사용률이 limit의 40%여도 요청이 몰리는 100ms 안에서는 쿼터가 바닥난다. 아래 그림은 같은 요청이 몰릴 때 limit 1000m과 limit 없음에서 일이 끝나는 시각을 비교한다.
 
 <figure class="fig" data-figure="cpu-burst">
-  <figcaption>요청이 몰릴 때 limit이 자르는 구간</figcaption>
+  <figcaption>같은 요청이 몰릴 때 limit 1000m과 limit 없음에서 쓰는 vCPU 수</figcaption>
 </figure>
 
 같은 일이 limit 1000m에서는 130ms, limit 없이는 80ms에 끝난다. 50ms 차이는 쿼터를 다 쓰고 다음 주기를 기다린 시간이다.

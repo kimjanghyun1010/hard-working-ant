@@ -37,7 +37,7 @@ hero_figure: elasticsearch-overview
 ## 조정 노드
 
 <figure class="fig" data-figure="elasticsearch-coord">
-  <figcaption>요청을 받은 node-1이 조정 노드가 된다</figcaption>
+  <figcaption>요청을 받은 node-1이 조정 노드가 되어 샤드 0의 문서를 node-2로 넘긴다</figcaption>
 </figure>
 
 클라이언트는 자기 문서의 샤드가 어느 노드에 있는지 모른다. 그래서 아무 노드에나 보내고 그 노드가 샤드를 대신 찾는다.
@@ -87,7 +87,7 @@ search  스레드 = int(프로세서 수 × 3 / 2) + 1   큐 = 1000
 
 bulk 요청은 샤드별로 쪼개져 각 노드의 큐에 따로 자리를 잡는다. 그래서 같은 bulk 안에서도 어떤 문서는 들어가고 어떤 문서는 429를 받는다. 클라이언트는 응답에서 실패한 문서만 다시 보낸다.
 
-아래 두 그림은 같은 bulk 60건을 큐를 키워 받는 경우와 429를 받고 백오프하는 경우로 비교한다. 스레드 4개, 요청 하나 0.5초인 축소 모델이고, 중간에 끼운 API 쓰기 한 건의 대기 시간을 잰다.
+아래 두 그림은 같은 bulk 60건을 큐를 키워 받는 경우와 429를 받고 백오프하는 경우로 비교한다. 스레드 4개, 요청 하나 0.5초인 축소 모델이고 중간에 끼운 API 쓰기 한 건의 대기 시간을 잰다.
 
 <figure class="fig" data-figure="elasticsearch-queue" data-scene="1">
   <figcaption>큐 키우기: 429는 없지만 큐가 길게 쌓인다</figcaption>
@@ -165,7 +165,7 @@ refresh가 버퍼를 새 세그먼트로 만들어 열어야 문서가 검색에
 
 검색은 조정 노드가 관련 샤드 모두에 나눠 보낸 뒤 돌아온 결과를 합쳐 순위를 매긴다.
 
-<figure class="fig" data-figure="elasticsearch-copies" data-scene="1">
+<figure class="fig" data-figure="elasticsearch-copies">
   <figcaption>샤드 0의 검색이 search 큐가 짧은 node-3의 R0로 더 많이 간다</figcaption>
 </figure>
 
@@ -173,11 +173,11 @@ refresh가 버퍼를 새 세그먼트로 만들어 열어야 문서가 검색에
 
 보통 데이터를 가진 노드만 일한다고 생각하지만 조정 노드는 데이터를 갖지 않아도 결과 합치기에 메모리와 CPU를 쓴다.
 
-<figure class="fig" data-figure="elasticsearch-copies" data-scene="2">
-  <figcaption>node-1이 꺼지면 node-3의 R0가 프라이머리로 승격된다</figcaption>
+<figure class="fig" data-figure="elasticsearch-copies-fail">
+  <figcaption>node-1이 꺼지면 마스터가 node-3의 R0를 프라이머리로 승격한다</figcaption>
 </figure>
 
-같은 샤드의 복사본은 한 노드에 두지 않는다. 그래서 노드 하나가 꺼지면 그 노드의 프라이머리 자리를 다른 노드의 레플리카가 이어받고, 빠진 복사본은 다른 노드에 새로 만든다. 레플리카를 in-sync 목록에서 빼는 일도, 승격하는 일도 마스터가 맡는다.
+같은 샤드의 복사본은 한 노드에 두지 않는다. 그래서 노드 하나가 꺼지면 그 노드의 프라이머리 자리를 다른 노드의 레플리카가 이어받고 빠진 복사본은 다른 노드에 새로 만든다. 레플리카를 in-sync 목록에서 빼는 일도, 승격하는 일도 마스터가 맡는다.
 
 ## 한계
 
@@ -229,7 +229,7 @@ cluster.fault_detection.leader_check.retry_count=3   고장으로 보는 연속 
   <figcaption>역할 겸용: 집계가 선출된 마스터의 힙까지 채운다</figcaption>
 </figure>
 
-겸용에서는 집계가 선출된 마스터의 힙까지 채워 확인 응답이 끊긴다. 확인에 세 번 연달아 실패하면 재선출이 일어나고, 선거가 끝날 때까지 클러스터 상태를 바꾸는 일이 멈춘다.
+겸용에서는 집계가 선출된 마스터의 힙까지 채워 확인 응답이 끊긴다. 확인에 세 번 연달아 실패하면 재선출이 일어나고 선거가 끝날 때까지 클러스터 상태를 바꾸는 일이 멈춘다.
 
 <figure class="fig" data-figure="elasticsearch-master" data-scene="2">
   <figcaption>전용 마스터: 집계는 데이터 노드만 받는다</figcaption>
@@ -255,13 +255,13 @@ node-1에 있던 마스터가 따로 빠지고 조정 노드는 데이터도 마
 
 역할을 다 나누면 클러스터는 조정 노드, 데이터 노드, 마스터 후보로 나뉜다.
 
-<figure class="fig" data-figure="elasticsearch-layout" data-scene="1">
+<figure class="fig" data-figure="elasticsearch-layout-search">
   <figcaption>검색: 조정 노드가 샤드별 결과를 받아 합친다</figcaption>
 </figure>
 
 검색은 조정 노드가 샤드마다 복사본 하나에 요청을 보내고 샤드별 상위 결과를 받아 하나로 합친다. 마스터 후보는 이 경로 밖에 있다.
 
-<figure class="fig" data-figure="elasticsearch-layout" data-scene="2">
+<figure class="fig" data-figure="elasticsearch-layout-index">
   <figcaption>색인: bulk가 프라이머리를 거쳐 레플리카로 복제된다</figcaption>
 </figure>
 
@@ -308,22 +308,22 @@ PUT _index_template/sold
 node-4가 클러스터에 합류하면 마스터가 균형을 다시 계산해 R0를 node-4로 옮기기로 정한다. 옮기는 동안에도 검색과 색인은 계속된다.
 
 <figure class="fig" data-figure="elasticsearch-scaleout" data-scene="2">
-  <figcaption>피어 복구: R0가 복사되는 동안 검색은 원본이 받는다</figcaption>
+  <figcaption>피어 복구: 새 복사본은 프라이머리에서 파일을 받고 검색은 기존 R0가 받는다</figcaption>
 </figure>
 
-복사는 피어 복구(peer recovery)로 일어난다. node-3의 R0가 세그먼트 파일을 node-4로 보내는 동안 검색은 node-3의 R0가 그대로 받는다.
+복사는 피어 복구(peer recovery)로 일어난다. 피어 복구는 언제나 프라이머리에서 복사한다. 그래서 node-4의 새 R0는 옮겨 가는 node-3의 R0가 아니라 node-2의 P0에서 세그먼트 파일을 받는다. 그동안 검색은 node-3의 R0가 그대로 받는다.
 
 <figure class="fig" data-figure="elasticsearch-scaleout" data-scene="3">
   <figcaption>전환: 검색이 node-4의 새 복사본으로 간다</figcaption>
 </figure>
 
-복사가 끝나면 R0 위치가 node-4로 바뀌고 검색이 새 복사본으로 간다. node-3의 원본은 지운다. 피어 복구 안에서는 파일 복사, 따라잡기, 전환의 세 단계가 순번을 맞추며 일어난다.
+복사가 끝나면 R0 위치가 node-4로 바뀌고 검색이 새 복사본으로 간다. node-3의 기존 R0는 지운다. 피어 복구 안에서는 파일 복사, 따라잡기, 전환의 세 단계가 순번을 맞추며 일어난다.
 
 <figure class="fig" data-figure="elasticsearch-relocate" data-scene="1">
   <figcaption>파일 복사: 새 노드가 세그먼트 파일을 40MB/s로 받는다</figcaption>
 </figure>
 
-원본이 세그먼트 파일을 새 노드에 보낸다. 세그먼트가 한번 쓰면 바뀌지 않는 성질이 여기서 다시 쓰인다. 복사 중에도 파일 내용이 그대로이고, 그동안 들어온 새 쓰기는 원본이 받아 순번으로 쌓인다.
+프라이머리를 옮길 때는 옮겨 가는 프라이머리 자신이 세그먼트 파일을 새 노드에 보낸다. 세그먼트가 한번 쓰면 바뀌지 않는 성질이 여기서 다시 쓰인다. 복사 중에도 파일 내용이 그대로이고 그동안 들어온 새 쓰기는 원본이 받아 순번으로 쌓인다.
 
 <figure class="fig" data-figure="elasticsearch-relocate" data-scene="2">
   <figcaption>따라잡기: 복사 중 쌓인 작업을 순번대로 재생한다</figcaption>

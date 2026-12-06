@@ -70,10 +70,10 @@ cbase() {
   <figcaption>/q 메시지가 저장되고(파랑) 턴 끝에 Claude로 넘어가는(보라) 경로</figcaption>
 </figure>
 
-작업 중에 다음 지시 A와 B를 그냥 입력하면 아래처럼 지금 작업에 바로 끼어든다.
+로그인 버그를 고치는 도중에 "테스트도 추가해", "커밋해"를 그냥 입력하면 아래처럼 지금 작업에 바로 끼어든다.
 
 <figure class="fig" data-figure="claude-queue-direct">
-  <figcaption>그냥 입력한 A와 B가 작업 1 도중에 섞인다</figcaption>
+  <figcaption>그냥 입력한 지시가 작업 1 도중에 섞인다</figcaption>
 </figure>
 
 지금 작업의 방향을 고칠 때는 이게 맞다. 하지만 끝난 뒤에 할 일을 미리 넣어 둔 것이라면 작업 1이 엉뚱하게 바뀐다.
@@ -81,10 +81,10 @@ cbase() {
 같은 두 지시를 `/q`로 넣으면 대기열에 쌓였다가 턴이 끝날 때 하나씩 넘어간다.
 
 <figure class="fig" data-figure="claude-queue-queued">
-  <figcaption>/q로 넣은 A와 B가 작업 1이 끝난 뒤 한 턴씩 넘어간다</figcaption>
+  <figcaption>/q로 넣은 지시가 작업 1이 끝난 뒤 한 턴씩 넘어간다</figcaption>
 </figure>
 
-작업 1은 끝까지 그대로 가고, A와 B는 각자 한 턴이 된다.
+작업 1은 끝까지 그대로 가고 두 지시는 각자 한 턴이 된다.
 
 훅 두 개로 만든다.
 

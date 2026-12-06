@@ -200,7 +200,7 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
 
 ### liveness 연쇄 재시작
 
-②의 liveness 기본값은 멈춘 컨테이너를 30초 안팎에 다시 띄우지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 두 그림은 부하가 몰릴 때 느린 응답도 실패로 보는 liveness와 멈춤만 실패로 보는 liveness의 서비스 중인 파드 수다.
+②의 liveness 기본값은 멈춘 컨테이너를 30초 안팎에 다시 띄우지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 두 그림은 부하가 몰릴 때 느린 응답도 실패로 보는 liveness와 멈춤만 실패로 보는 liveness의 응답 시간과 서비스 중인 파드 수다.
 
 <figure class="fig" data-figure="k8s-best-practices-liveness" data-scene="1">
   <figcaption>느리면 재시작: A의 재시작이 B와 C로 번진다</figcaption>
@@ -299,7 +299,7 @@ topologySpreadConstraints:
 아래 두 그림은 같은 일을 노드 기준으로 본 것이다. 분산 규칙이 없을 때와 노드마다 하나씩 둘 때다.
 
 <figure class="fig" data-figure="k8s-best-practices-spread" data-scene="1">
-  <figcaption>분산 규칙 없음: 세 파드가 노드 1에 몰려 하나도 남지 않는다 (B는 다른 앱)</figcaption>
+  <figcaption>분산 규칙 없음: api 파드 셋이 노드 1에 몰려 하나도 남지 않는다</figcaption>
 </figure>
 
 분산 규칙이 없으면 세 파드가 노드 1에 몰릴 수 있다. 노드 1이 멈추면 이 앱의 파드는 하나도 남지 않는다.

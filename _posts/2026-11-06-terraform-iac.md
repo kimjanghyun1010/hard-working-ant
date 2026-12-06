@@ -55,7 +55,7 @@ Terraform이 비교하는 것은 provider가 API로 읽을 수 있는 속성뿐�
 아래 그림처럼 Packer, Terraform, Ansible 순서로 VM 한 대가 완성된다.
 
 <figure class="fig" data-figure="terraform-iac-layers">
-  <figcaption>세 도구가 맡는 범위</figcaption>
+  <figcaption>VM 한 대를 세 도구가 나눠 맡는다</figcaption>
 </figure>
 
 Packer는 임시 VM을 띄워 그 안에서 스크립트를 실행한 뒤 디스크를 새 이미지로 저장한다. 보통 패키지는 VM을 만든 뒤에 설치한다고 생각하지만 Packer는 빌드 때 이미지에 넣어 둔다. 그래서 ④에서 만드는 VM은 패키지가 깔린 이미지로 뜬다.
@@ -64,15 +64,15 @@ Packer는 임시 VM을 띄워 그 안에서 스크립트를 실행한 뒤 디스
 
 apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 함께 쓰면 state를 한 사람의 노트북에 두지 않고 backend에 둬야 같은 기록을 본다. Terraform은 state를 쓰는 명령마다 읽기 전에 자동으로 잠금을 건다.
 
-보통 두 사람이 서로 다른 VM을 추가하면 부딪힐 일이 없다고 생각하지만 state는 파일 하나다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 두 그림은 잠금이 없을 때와 있을 때 맨 아래 state 줄에 무엇이 남는지 견준다.
+보통 두 사람이 서로 다른 VM을 추가하면 부딪힐 일이 없다고 생각하지만 state는 파일 하나다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 두 그림은 잠금이 없을 때와 있을 때 state에 무엇이 남는지 보여 준다.
 
-<figure class="fig" data-figure="terraform-iac-lock" data-scene="1">
+<figure class="fig" data-figure="terraform-iac-lock">
   <figcaption>잠금 없음: B가 덮어써 VM a가 state에서 사라진다</figcaption>
 </figure>
 
 잠금이 없으면 B는 A보다 먼저 읽은 state에 자기 결과만 쓴다. 그래서 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다.
 
-<figure class="fig" data-figure="terraform-iac-lock" data-scene="2">
+<figure class="fig" data-figure="terraform-iac-lock-on">
   <figcaption>잠금 있음: B가 잠금 해제를 기다렸다가 시작한다</figcaption>
 </figure>
 
@@ -124,7 +124,7 @@ apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 
 - `count`: 순번으로 부른다. `user[0]`, `user[1]`, `user[2]`
 - `for_each`: map(키와 값을 짝지은 묶음)의 키로 부른다. `user["a"]`, `user["b"]`, `user["c"]`
 
-아래 두 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 견준다.
+아래 두 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-foreach" data-scene="1">
   <figcaption>count: c가 1번으로 당겨져 자원 2개가 바뀐다</figcaption>
@@ -300,16 +300,16 @@ apply가 ④에서 옛 VM을 그대로 둔 채 새 VM부터 만든다. 두 대�
 
 ⑤의 state에는 새 VM의 ID가 남는다. 주소 web은 그대로고 짝지은 ID만 바뀐다.
 
-아래 두 그림은 기본 순서와 create_before_destroy를 시간축에 놓고 견준다.
+아래 두 그림은 기본 순서와 create_before_destroy를 시간축에 놓고 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-replace" data-scene="1">
-  <figcaption>기본 순서: 옛 VM을 먼저 지워 서비스가 끊긴다</figcaption>
+  <figcaption>기본 순서로 교체할 때 실행 중인 VM 수</figcaption>
 </figure>
 
 기본 순서는 옛 VM을 먼저 지우고 새 VM을 만든다. 새 VM이 뜰 때까지 서비스가 끊기고 그림의 예시에서는 11초다.
 
 <figure class="fig" data-figure="terraform-iac-replace" data-scene="2">
-  <figcaption>create_before_destroy: 중단 없이 바뀐다</figcaption>
+  <figcaption>create_before_destroy로 교체할 때 실행 중인 VM 수</figcaption>
 </figure>
 
 create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지워서 서비스가 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로 이름에 접미사를 붙인 뒤에 켠다.
