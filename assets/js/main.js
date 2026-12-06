@@ -66,6 +66,12 @@
     const cols = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim()).filter(Boolean);
     fold(t, '표 보기', `${cols.join(', ')} (${t.querySelectorAll('tbody tr').length}행)`);
   });
+  // Setup code (install scripts, shell rc snippets) is marked {: .setup title="..."} in the post and starts folded.
+  document.querySelectorAll('.prose > .code > .setup').forEach((b) => {
+    const label = b.title || '설정 보기';
+    b.removeAttribute('title');
+    fold(b.parentElement, label, `${langOf(b)}, ${b.querySelector('code').textContent.trimEnd().split('\n').length}줄`);
+  });
   document.querySelectorAll('.prose > h2').forEach((h) => {
     const list = h.nextElementSibling;
     if (h.textContent.trim() === '참고' && list?.tagName === 'UL') fold(list, '참고 링크 보기', `${list.querySelectorAll('a').length}개`);
