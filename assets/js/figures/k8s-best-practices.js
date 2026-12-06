@@ -422,4 +422,159 @@
       },
     });
   });
+  // ---- One frame for every step: user and node rules on the left, control plane on top, two nodes with kubelet and pods.
+  const cx = (b) => b.x + b.w / 2, cy = (b) => b.y + b.h / 2;
+  const topo = (w) => {
+    const small = w < 480, uw = small ? 30 : 60, kx = uw + (small ? 8 : 28), kw = small ? 84 : 120;
+    const nx = kx + kw + (small ? 14 : 40), klw = small ? 50 : 84, kl = w - klw - 6, gap = small ? 22 : 30;
+    const N = [102, 214].map((y) => ({ x: nx, y, w: w - nx, h: 100 }));
+    const KP = { x: kx, y: N[0].y + 4, w: kw, h: N[1].y + N[1].h - N[0].y - 8 };
+    return {
+      small, N, KP, gap, chy: 89,
+      KL: N.map((n) => ({ x: kl, y: n.y + 26, w: klw, h: 66 })),
+      slot: (n, s) => ({ x: nx + 8, y: N[n].y + 26 + s * 36, w: kl - gap - nx - 8, h: 30 }),
+      CP: { x: kx - 8, y: 0, w: w - kx + 8, h: 76 },
+      ES: { x: kx, y: 26, w: kw, h: 42 }, DEP: { x: nx + 8, y: 26, w: kl - 20 - nx - 8, h: 42 }, SCH: { x: kl, y: 26, w: klw, h: 42 },
+      US: { x: 0, y: KP.y + KP.h / 2 - 22, w: uw, h: 44 },
+    };
+  };
+  // Groups go under the paths, cards over them.
+  const drawGroups = (ctx, F, { names = ['노드 1', '노드 2'], dead = -1, drain = -1 } = {}) => {
+    C.group(ctx, F.CP.x, F.CP.y, F.CP.w, F.CP.h, '컨트롤 플레인');
+    F.N.forEach((n, i) => {
+      if (i !== dead) C.group(ctx, n.x, n.y, n.w, n.h, names[i]);
+      else {
+        C.box(ctx, n.x, n.y, n.w, n.h, { fill: '#fff5f5', stroke: T.red[2], r: 10 });
+        ctx.beginPath(); ctx.roundRect(n.x + 0.5, n.y + 0.5, n.w - 1, n.h - 1, 10); ctx.fillStyle = C.hatch(ctx, '#fecaca'); ctx.fill();
+        C.text(ctx, names[i], n.x + 10, n.y + 16, { weight: 600, color: U.tones.bad[1] });
+      }
+      if (i === dead || i === drain) tag(ctx, i === dead ? '장애' : 'drain', n.x + 18 + tw(ctx, names[i], 11, 600), n.y + 12, i === dead ? T.red : T.orange, { align: 'left', size: 9, h: 16 });
+    });
+  };
+  // rules: [node, slot, name, on]; pods: [node, slot, name, state, colour, opts].
+  const drawTopo = (ctx, F, { es = ['EndpointSlice', 'API 서버'], dep = null, kp = 'kube-proxy', rules = [], pods = [], lit = '' } = {}) => {
+    const size = F.small ? 11 : 12;
+    user(ctx, F.US.x, F.US.y, F.US.w, F.US.h);
+    C.card(ctx, { ...F.ES, t: es[0], s: es[1], size }, { lit: lit === 'es' });
+    C.card(ctx, { ...F.DEP, t: 'Deployment', s: dep, size });
+    C.card(ctx, { ...F.SCH, t: '스케줄러', size });
+    F.KL.forEach((b, i) => C.card(ctx, { ...b, t: 'kubelet', size }, { lit: lit === `kl${i}` }));
+    C.card(ctx, { ...F.KP, t: '', size }, { lit: lit === 'kp' });
+    C.text(ctx, F.small ? '규칙' : '노드 규칙', cx(F.KP), cy(F.KP) - 7, { size, weight: 600, color: U.text, align: 'center', base: 'middle' });
+    C.text(ctx, kp, cx(F.KP), cy(F.KP) + 9, { size: 10, align: 'center', base: 'middle' });
+    rules.forEach(([n, s, name, on]) => {
+      const x = F.KP.x + 8, y = cy(F.slot(n, s)), cw = tag(ctx, name, x, y, on ? T.blue : T.gray, { align: 'left' });
+      if (!on) strike(ctx, x - 2, x + cw + 2, y);
+    });
+    pods.forEach(([n, s, name, state, col, opt]) => pod(ctx, F.slot(n, s), name, state, col, opt));
+  };
+  const num = (ctx, [x, y], n, color = U.purple) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  const toPod = (F, n, s) => { const b = F.slot(n, s); return [[F.KL[n].x, cy(b)], [b.x + b.w, cy(b)]]; };
+  // Control paths: create (Deployment to scheduler to kubelet 1), ready report (kubelet 1 to EndpointSlice), rule sync.
+  const paths = (F) => ({
+    dep: [[F.DEP.x + F.DEP.w, cy(F.DEP)], [F.SCH.x, cy(F.DEP)]],
+    sch: [[cx(F.SCH), F.SCH.y + F.SCH.h], [cx(F.SCH), F.KL[0].y]],
+    ready: [[F.KL[0].x + 10, F.KL[0].y], [F.KL[0].x + 10, F.chy], [cx(F.ES) + 10, F.chy], [cx(F.ES) + 10, F.ES.y + F.ES.h]],
+    sync: [[cx(F.ES) - 10, F.ES.y + F.ES.h], [cx(F.ES) - 10, F.KP.y]],
+    user: [[F.US.w, cy(F.KP)], [F.KP.x, cy(F.KP)]],
+    req: (n, s) => { const b = F.slot(n, s); return [[F.KP.x + F.KP.w, cy(b)], [b.x, cy(b)]]; },
+  });
+  const spots = (F) => ({
+    sch: [cx(F.SCH) + 12, (F.SCH.y + F.SCH.h + F.KL[0].y) / 2],
+    gap: (n, s) => [F.KL[n].x - F.gap / 2, cy(F.slot(n, s)) - 12],
+    side: (n, s) => [F.KL[n].x - F.gap / 2, cy(F.slot(n, s))],
+    ready: [(F.KL[0].x + 10 + cx(F.ES) + 10) / 2, F.chy],
+    sync: [cx(F.ES) - 22, (F.ES.y + F.ES.h + F.KP.y) / 2],
+    es: [F.ES.x + F.ES.w - 4, F.ES.y - 2],
+  });
+  const ver = (F, s, v) => [F.small ? s : `파드 ${s}`, v, v === 'v2' ? T.blue : T.gray];
+  const H = 322;
+
+  // Overview: replacing old pod A with new pod C as a numbered map.
+  each('overview', (root) => {
+    hwa.scene(root, {
+      height: H, fixed: true,
+      frame: (ctx, w) => {
+        const F = topo(w), P = paths(F), S = spots(F), A = (p) => C.arrow(ctx, p, 1, U.purple, { width: 1.8 });
+        drawGroups(ctx, F);
+        [P.user, P.req(0, 0), P.req(0, 1), P.req(1, 0)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        [P.dep, P.sch, toPod(F, 0, 1), P.ready, P.sync, toPod(F, 1, 0)].forEach(A);
+        drawTopo(ctx, F, {
+          rules: [[0, 0, 'B', true], [0, 1, 'C', true], [1, 0, 'A', true]],
+          pods: [[0, 0, ...ver(F, 'B', 'v1')], [0, 1, ...ver(F, 'C', 'v2')], [1, 0, ...ver(F, 'A', 'v1')]],
+        });
+        [[1, S.sch], [2, S.gap(0, 1)], [3, S.ready], [4, S.sync], [5, S.gap(1, 0)]].forEach(([n, p]) => num(ctx, p, n));
+      },
+    });
+  });
+
+  // Step 4: C passes readiness, EndpointSlice marks it ready, kube-proxy adds it, then requests reach it.
+  each('sync', (root) => {
+    const N = 4, STEP = 1.3, HOLD = 2.4;
+    const notes = ['C가 readiness 검사를 통과한다.', 'kubelet이 알리고 EndpointSlice에서 C가 ready가 된다.', 'kube-proxy가 목록을 보고 노드 규칙에 C를 넣는다.', '그다음부터 요청이 C로도 간다.'];
+    hwa.scene(root, {
+      height: H, still: N * STEP + 0.5,
+      frame: (ctx, w, h, time, say) => {
+        const F = topo(w), P = paths(F), s = hwa.steps(time, N, STEP, HOLD), A = (p, k) => C.arrow(ctx, p, k, U.purple, { width: 1.8 });
+        drawGroups(ctx, F);
+        [P.user, P.req(0, 0), P.req(1, 0)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        C.arrow(ctx, P.req(0, 1), s.k(3), U.blue, { width: 1.8 });
+        A(toPod(F, 0, 1), s.k(0));
+        A(P.ready, s.k(1));
+        A(P.sync, s.k(2));
+        const ready = s.k(0) >= 1, listed = s.k(1) >= 1, ruled = s.k(2) >= 1;
+        drawTopo(ctx, F, {
+          es: ['EndpointSlice', listed ? 'C ready' : 'API 서버'], kp: s.active === 2 ? '규칙 갱신' : 'kube-proxy',
+          lit: ['kl0', 'es', 'kp', ''][s.active] || '',
+          rules: [[0, 0, 'B', true], [1, 0, 'A', true], ...(ruled ? [[0, 1, 'C', true]] : [])],
+          pods: [[0, 0, ...ver(F, 'B', 'v1')], [0, 1, F.small ? 'C' : '파드 C', ready ? 'Ready' : '기동 중', ready ? T.blue : T.orange], [1, 0, ...ver(F, 'A', 'v1')]],
+        });
+        say(s.done ? notes.join(' ') : notes[s.active]);
+      },
+    });
+  });
+
+  // PDB alternative: node 2 drained with minAvailable 2. A1 goes, A2 is refused until A1' is ready.
+  each('drain', (root) => {
+    hwa.scene(root, {
+      height: H, fixed: true,
+      frame: (ctx, w) => {
+        const F = topo(w), P = paths(F), S = spots(F), A = (p) => C.arrow(ctx, p, 1, U.purple, { width: 1.8 });
+        drawGroups(ctx, F, { drain: 1 });
+        [P.user, P.req(0, 0), P.req(1, 1)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        [P.dep, P.sch, toPod(F, 0, 1), toPod(F, 1, 0)].forEach(A);
+        drawTopo(ctx, F, {
+          es: ['Eviction API', F.small ? 'PDB' : 'PDB minAvailable 2'],
+          rules: [[0, 0, 'A3', true], [1, 0, 'A1', false], [1, 1, 'A2', true]],
+          pods: [[0, 0, 'A3'], [0, 1, 'A1\'', '기동 중', T.orange, { fill: '#fffbeb', stroke: T.orange[2] }],
+            [1, 0, 'A1', '종료 중', T.gray, { fill: U.plot, dash: [4, 3], dim: true }], [1, 1, 'A2', '429', T.red, { stroke: T.red[2] }]],
+        });
+        [[1, S.es], [2, S.gap(1, 0)], [3, S.sch], [4, S.side(1, 1)]].forEach(([n, p]) => num(ctx, p, n, n === 4 ? U.red : U.purple));
+      },
+    });
+  });
+
+  // Topology spread alternative: replicas 3 over two zones with maxSkew 1, then the zone a node stops.
+  each('zone', (root) => {
+    hwa.scene(root, {
+      height: H, fixed: true,
+      frame: (ctx, w) => {
+        const F = topo(w), P = paths(F), S = spots(F), n0 = F.N[0];
+        drawGroups(ctx, F, { names: ['노드 1  존 a', '노드 2  존 b'], dead: 0 });
+        [P.user, P.req(1, 0)].forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        [P.dep, P.sch].forEach((p) => C.arrow(ctx, p, 1, U.purple, { width: 1.8 }));
+        const dead = { fill: U.plot, dash: [4, 3], dim: true };
+        drawTopo(ctx, F, {
+          dep: '존 maxSkew 1', rules: [[1, 0, 'A2', true]],
+          pods: [[0, 0, 'A1', '멈춤', T.red, dead], [0, 1, 'A3', '멈춤', T.red, dead], [1, 0, 'A2']],
+        });
+        num(ctx, S.sch, 1);
+        num(ctx, [n0.x + 18 + tw(ctx, '노드 1  존 a', 11, 600) + tw(ctx, '장애', 9, 600) + 24, n0.y + 12], 2, U.red);
+        num(ctx, S.side(1, 0), 3, U.blue);
+      },
+    });
+  });
 })();

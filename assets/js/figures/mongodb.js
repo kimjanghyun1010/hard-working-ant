@@ -1,4 +1,4 @@
-// MongoDB post: oplog and elections, write concern, driver pools, WiredTiger stall, shared storage, shards, query routing.
+// MongoDB post: one majority write through pool, cache, oplog and acknowledgement, plus its limits and alternatives.
 (() => {
   const U = hwa.ui, C = hwa.cv, TAU = Math.PI * 2;
   const ease = (t, a, b) => hwa.smooth((t - a) / (b - a));
@@ -483,4 +483,194 @@
       },
     });
   });
+
+  each('cache', (root) => {
+    const SEC = 5, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), K = 10, HIT = [2, 6, 4], AT = [0.3, 1.6, 2.9];
+    const notes = [
+      '쓰기가 캐시의 페이지를 고친다. 고친 페이지는 dirty가 되고 변경은 저널에 먼저 남는다.',
+      '체크포인트가 dirty 페이지를 데이터 파일에 내린다. 내린 페이지는 더 이상 dirty가 아니다.',
+    ];
+    hwa.scene(root, {
+      height: 232, still: S.at(1) + SEC, scenes: S, notes,
+      frame: (ctx, w, h, time, say) => {
+        const { i, t } = hwa.loop(time, SEC, HOLD, 2), small = w < 480, aw = small ? 34 : 60, gx = aw + (small ? 12 : 30), gw = w - gx;
+        const cw = (gw - 20 - (K - 1) * 4) / K, cell = (j, y) => ({ x: gx + 10 + j * (cw + 4), y, w: cw, h: 20 });
+        const ck = (k) => 0.6 + k * 0.5, dirty = (j) => {
+          const k = HIT.indexOf(j);
+          return k >= 0 && (i === 0 ? t >= AT[k] + 0.8 : t < ck(k) + 0.8);
+        };
+        C.pill(ctx, 0, 0, i ? '체크포인트, 60초마다' : '쓰기 세 건');
+        C.group(ctx, gx, 30, gw, 70, 'WiredTiger 캐시');
+        C.group(ctx, gx, 112, gw, 112, '디스크');
+        C.text(ctx, '저널', gx + 10, 144, { size: 9 });
+        C.text(ctx, '데이터 파일', gx + 10, 186, { size: 9 });
+        C.line(ctx, [[aw, 70], [gx, 70]], LINE, 1);
+        C.card(ctx, { x: 0, y: 51, w: aw, h: 38, t: '연결', size: small ? 10 : 11 });
+        const n = Array.from({ length: K }, (_, j) => dirty(j)).filter(Boolean).length;
+        C.text(ctx, `dirty ${n}`, gx + gw - 10, 46, { size: 10, weight: 700, color: n ? U.blue : U.muted, align: 'right' });
+        for (let j = 0; j < K; j++) {
+          const p = cell(j, 60), jr = cell(j, 150), df = cell(j, 192), k = HIT.indexOf(j);
+          C.box(ctx, p.x, p.y, p.w, p.h, { fill: dirty(j) ? BLUE[2] : '#fff', r: 3 });
+          const inJr = j < 3 && (i === 1 || t >= AT[j] + 1.3);
+          C.box(ctx, jr.x, jr.y, jr.w, jr.h, { fill: inJr ? BLUE[2] : '#fff', r: 3 });
+          const done = i === 1 && k >= 0 && t >= ck(k) + 0.8;
+          C.box(ctx, df.x, df.y, df.w, df.h, { fill: done ? BLUE[0] : '#fff', stroke: done ? BLUE[2] : U.grid, r: 3 });
+        }
+        const mid = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+        HIT.forEach((j, k) => {
+          if (i === 0) {
+            const a = ease(t, AT[k], AT[k] + 0.8), b = ease(t, AT[k] + 0.8, AT[k] + 1.3);
+            if (a > 0 && a < 1) tag(ctx, 'w', ...mix([aw + 6, 70], mid(cell(j, 60)), a), BLUE, { size: 9, h: 16 });
+            if (b > 0 && b < 1) dot(ctx, mix(mid(cell(j, 60)), mid(cell(k, 150)), b), U.blue, 3.5);
+          } else {
+            const c = ease(t, ck(k), ck(k) + 0.8);
+            if (c > 0 && c < 1) dot(ctx, mix(mid(cell(j, 60)), mid(cell(j, 192)), c), U.blue, 3.5);
+          }
+        });
+        say(notes[i]);
+      },
+    });
+  });
+
+  // ---- One frame for the whole write: app pod, mongos column, replica set. Overview and alternatives share it.
+  const NUM = '①②③④';
+  const cxb = (b) => b.x + b.w / 2, cyb = (b) => b.y + b.h / 2, mid = (p) => at(p, 0.5);
+  const topo = (w) => {
+    const small = w < 480, AW = small ? 60 : 116, G = small ? 10 : 26, MW = small ? 46 : 86, RX = AW + G + MW + G, RW = w - RX;
+    const PW = small ? 92 : Math.min(230, RW * 0.46), P = { x: RX + 8, y: 34, w: PW, h: 98 };
+    const SX = P.x + PW + (small ? 22 : 48), SW = w - 8 - SX;
+    return {
+      small, AW, RX, RW, P, SX, SW,
+      APP: { x: 6, y: 34, w: AW - 12, h: 40, t: '앱', size: 11 }, DRV: { x: 6, y: 96, w: AW - 12, h: 76 },
+      CA: { x: P.x + 6, y: P.y + 26, w: PW - 12, h: 28 }, OL: { x: P.x + 6, y: P.y + 62, w: PW - 12, h: 28 },
+      D: { x: P.x, y: 170, w: PW, h: 56 }, A: { x: SX, y: 34, w: SW, h: 50 }, B: { x: SX, y: 96, w: SW, h: 50 },
+      MG: { x: AW + G, y: 98, w: MW, h: 48, t: 'mongos', size: small ? 10 : 11 },
+    };
+  };
+  // Groups go under the paths, cards over them.
+  const drawGroups = (ctx, T, { pods, rs = true } = {}) => {
+    C.group(ctx, 0, 6, T.AW, 230, pods || (T.small ? '파드' : 'API 파드'));
+    if (rs) C.group(ctx, T.RX, 6, T.RW, 230, '레플리카 셋');
+  };
+  const drawDriver = (ctx, T, { n = 10, busy = 4, queue = 0 }) => {
+    const b = T.DRV, cols = 5, g = 3, cw = (b.w - 12 - (cols - 1) * g) / cols;
+    C.box(ctx, b.x, b.y, b.w, b.h, { r: 7 });
+    C.text(ctx, '드라이버', cxb(b), b.y + 14, { size: 10, weight: 600, color: U.text, align: 'center', base: 'middle' });
+    C.text(ctx, '커넥션 풀', cxb(b), b.y + 30, { size: 9, align: 'center', base: 'middle' });
+    for (let j = 0; j < n; j++) {
+      ctx.fillStyle = j < busy ? U.blue : U.cell;
+      ctx.fillRect(b.x + 6 + (j % cols) * (cw + g), b.y + 42 + Math.floor(j / cols) * 13, cw, 9);
+    }
+    for (let k = 0; k < queue; k++) tag(ctx, '대기', cxb(b), b.y + b.h + 14 + k * 15, ORANGE, { w: b.w, h: 13, size: 8 });
+  };
+  const drawTopo = (ctx, T, { rs = true, drv = {} } = {}) => {
+    const { P, CA, OL, small } = T;
+    C.card(ctx, T.APP);
+    drawDriver(ctx, T, drv);
+    if (!rs) return;
+    C.box(ctx, P.x, P.y, P.w, P.h, { r: 8 });
+    C.text(ctx, '프라이머리', P.x + 8, P.y + 14, { size: 11, weight: 700, color: U.text, base: 'middle' });
+    [[CA, 'WiredTiger 캐시'], [OL, 'oplog']].forEach(([b, s]) => {
+      C.box(ctx, b.x, b.y, b.w, b.h, { fill: U.cell, r: 5 });
+      C.text(ctx, s, cxb(b), cyb(b), { size: small ? 9 : 10, weight: 600, color: U.text, align: 'center', base: 'middle' });
+    });
+    unit(ctx, T.D, '디스크', '저널, 데이터 파일', { size: small ? 10 : 11, subSize: small ? 9 : 10 });
+    unit(ctx, T.A, '세컨더리 A', small ? null : 'oplog 다시 실행, 저널', { size: small ? 10 : 11 });
+    unit(ctx, T.B, '세컨더리 B', small ? null : 'oplog 다시 실행, 저널', { size: small ? 10 : 11 });
+  };
+  const mark = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  // Paths of the default majority write. Writes run 4px above the centre lines, acknowledgements 4px below.
+  const paths = (T) => {
+    const { APP, DRV, P, D, A, B } = T, dr = DRV.x + DRV.w, pr = P.x + P.w;
+    return {
+      inner: [[cxb(APP), APP.y + APP.h], [cxb(APP), DRV.y]],
+      send: [[dr, DRV.y + 16], [P.x, DRV.y + 16]],
+      disk: [[cxb(P), P.y + P.h], [cxb(P), D.y]],
+      repA: [[pr, cyb(A) - 4], [A.x, cyb(A) - 4]], repB: [[pr, cyb(B) - 4], [B.x, cyb(B) - 4]],
+      ackA: [[A.x, cyb(A) + 4], [pr, cyb(A) + 4]], ackB: [[B.x, cyb(B) + 4], [pr, cyb(B) + 4]],
+      reply: [[P.x, DRV.y + 30], [dr, DRV.y + 30]],
+    };
+  };
+  const gapX = (T) => (T.P.x + T.P.w + T.SX) / 2, gapY = (T) => (T.A.y + T.A.h + T.B.y) / 2;
+  const blue = (ctx, ps, dash) => ps.forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8, dash }));
+  const purple = (ctx, ps) => ps.forEach((p) => C.arrow(ctx, p, 1, U.purple, { width: 1.8 }));
+
+  // Overview: the four steps of one majority write as a numbered map.
+  each('overview', (root) => hwa.scene(root, {
+    height: 244, fixed: true,
+    frame: (ctx, w) => {
+      const T = topo(w), R = paths(T);
+      drawGroups(ctx, T);
+      blue(ctx, [R.inner, R.send, R.disk, R.repA, R.repB]);
+      purple(ctx, [R.ackA, R.ackB, R.reply]);
+      drawTopo(ctx, T);
+      mark(ctx, [mid(R.send)[0], R.send[0][1] - 12], 1, U.blue);
+      mark(ctx, [cxb(T.P) + 14, (T.P.y + T.P.h + T.D.y) / 2], 2, U.blue);
+      mark(ctx, [gapX(T), gapY(T)], 3, U.blue);
+      mark(ctx, [mid(R.reply)[0], R.reply[0][1] + 12], 4, U.purple);
+    },
+  }));
+
+  // w: 1 on the same frame: the reply leaves before replication, which follows dashed.
+  each('w1', (root) => hwa.scene(root, {
+    height: 244, fixed: true,
+    frame: (ctx, w) => {
+      const T = topo(w), R = paths(T);
+      drawGroups(ctx, T);
+      blue(ctx, [R.inner, R.send, R.disk]);
+      blue(ctx, [R.repA, R.repB], [4, 3]);
+      purple(ctx, [R.reply]);
+      drawTopo(ctx, T);
+      mark(ctx, [mid(R.send)[0], R.send[0][1] - 12], 1, U.blue);
+      mark(ctx, [cxb(T.P) + 14, (T.P.y + T.P.h + T.D.y) / 2], 2, U.blue);
+      mark(ctx, [mid(R.reply)[0], R.reply[0][1] + 12], 3, U.purple);
+      mark(ctx, [gapX(T), gapY(T)], 4, U.blue);
+    },
+  }));
+
+  // maxPoolSize 10 on the same frame: ten busy connections, the rest queued in the driver.
+  each('pool10', (root) => hwa.scene(root, {
+    height: 244, fixed: true,
+    frame: (ctx, w) => {
+      const T = topo(w), R = paths(T), x = T.SX;
+      drawGroups(ctx, T, { pods: T.small ? '파드 300' : 'API 파드 300개' });
+      blue(ctx, [R.inner, R.send]);
+      drawTopo(ctx, T, { drv: { busy: 10, queue: 3 } });
+      C.text(ctx, '열린 연결', x, 176, { size: 9 });
+      C.text(ctx, '약 3,600', x, 196, { size: 13, weight: 700, color: U.text });
+      mark(ctx, [mid(R.send)[0], R.send[0][1] - 12], 1, U.blue);
+      mark(ctx, [T.AW + 12, T.DRV.y + T.DRV.h + 28], 2, ORANGE[1]);
+      mark(ctx, [gapX(T), 186], 3, U.blue);
+    },
+  }));
+
+  // Sharded cluster on the same frame: mongos takes the empty column, three shards replace the replica set.
+  each('sharded', (root) => hwa.scene(root, {
+    height: 244, fixed: true,
+    frame: (ctx, w) => {
+      const T = topo(w), R = paths(T), { MG, DRV, P, small } = T, sz = small ? 10 : 11;
+      const CF = { x: MG.x, y: 34, w: MG.w, h: 30, t: 'config', size: small ? 9 : 10 };
+      const SH = [0, 1, 2].map((j) => ({ x: T.RX, y: 6 + j * 78, w: T.RW, h: 70 }));
+      const PR = SH.map((g) => ({ x: P.x, y: g.y + 26, w: P.w, h: 36, t: '프라이머리', size: sz }));
+      const SE = SH.map((g) => ({ x: T.SX, y: g.y + 26, w: T.SW, h: 36, t: '세컨더리 2대', size: small ? 9 : 11 }));
+      const my = cyb(MG), ex = (MG.x + MG.w + P.x) / 2, to = (j) => [[MG.x + MG.w, my], [ex, my], [ex, cyb(PR[j])], [P.x, cyb(PR[j])]];
+      drawGroups(ctx, T, { rs: false });
+      SH.forEach((g, j) => C.group(ctx, g.x, g.y, g.w, g.h, `샤드 ${j + 1}`));
+      SH.forEach((_, j) => C.line(ctx, [[P.x + P.w, cyb(PR[j])], [T.SX, cyb(PR[j])]], LINE, 1));
+      C.dashed(ctx, cxb(CF), CF.y + CF.h, cxb(MG), MG.y, LINE);
+      [0, 2].forEach((j) => C.line(ctx, to(j), LINE, 1));
+      blue(ctx, [R.inner, [[DRV.x + DRV.w, my], [MG.x, my]], to(1)]);
+      drawTopo(ctx, T, { rs: false });
+      C.card(ctx, CF);
+      C.card(ctx, MG);
+      PR.forEach((b, j) => C.card(ctx, b, { lit: j === 1 }));
+      SE.forEach((b) => C.card(ctx, b));
+      mark(ctx, [(DRV.x + DRV.w + MG.x) / 2, my - 14], 1, U.blue);
+      mark(ctx, [MG.x + MG.w - 2, MG.y - 4], 2, U.blue);
+      mark(ctx, [P.x + P.w - 2, PR[1].y - 4], 3, U.blue);
+    },
+  }));
 })();

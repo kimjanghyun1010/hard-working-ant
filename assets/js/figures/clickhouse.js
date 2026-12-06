@@ -313,17 +313,18 @@
     });
   });
 
-  each('rollup', (root) => {
-    const SEC = 6.5, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), D = 16, B = 10, LATE = 3.4;
+  // TTL and the rollup window are two figures for two steps; i picks the scene.
+  [['ttl', 0], ['rollup', 1]].forEach(([id, i]) => each(id, (root) => {
+    const SEC = 6.5, HOLD = 2, D = 16, B = 10, LATE = 3.4;
     const RAW = [98, 103, 101, 97, 100, 102, 99, 104, 100, 96];
     const notes = [
       'TTL 15일, 일 단위 파티션: 기한을 넘긴 날의 파티션은 행을 골라 지우지 않고 파트째 지운다. 새 날이 오른쪽에 붙는다.',
       'worker는 1분마다 최근 5분을 다시 집계한다. 10:07에 도착한 10:01 행은 창 밖이라 롤업에 들어가지 못한다.',
     ];
     hwa.scene(root, {
-      height: 246, still: S.at(1) + SEC, scenes: S, notes,
+      height: 246, still: SEC, notes: [notes[i]],
       frame: (ctx, w, h, time, say) => {
-        const { i, t } = hwa.loop(time, SEC, HOLD, 2), small = w < 480;
+        const { t } = hwa.loop(time, SEC, HOLD), small = w < 480;
         C.pill(ctx, 0, 0, i ? '롤업과 늦은 행' : 'TTL 15일, 일 단위 파티션');
         if (i === 0) {
           const sw = w / D, bw = sw - (small ? 3 : 5), y = 70, s = ease(t, 3.0, 4.0), gone = ease(t, 1.6, 2.6);
@@ -385,7 +386,7 @@
         say(notes[i]);
       },
     });
-  });
+  }));
 
   each('isolation', (root) => {
     const T = 7.5, DOWN = [1.6, 6.0];
@@ -536,4 +537,131 @@
       },
     });
   });
+
+  // ---- One frame for the whole path: agent, intake pod, web, worker and ClickHouse. Overview and alternatives share it.
+  const cy = (b) => b.y + b.h / 2, cx = (b) => b.x + b.w / 2;
+  const card = (ctx, b, t, s, o = {}) => C.card(ctx, { ...b, t, s, size: o.size || 10 }, o);
+  const badge = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, '①②③④⑤⑥⑦'[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  const topo = (w) => {
+    const small = w < 480, lw = small ? 48 : 84, mx = lw + (small ? 14 : 44), mw = small ? 74 : 132;
+    const x0 = mx + mw + (small ? 24 : 60), cw = w - x0, SPN = { x: x0 + 10, y: 36, w: cw - 20, h: 171 }, ro = small ? 30 : 60;
+    const dw = small ? 62 : 110, sx = x0 + dw + (small ? 14 : 30), sw = w - sx;
+    return {
+      small, x0, cw, gx: mx + mw + (small ? 12 : 30),
+      AG: { x: 0, y: 36, w: lw, h: 36 }, UI: { x: 0, y: 142, w: lw, h: 36 },
+      POD: { x: mx, y: 12, w: mw, h: 116 }, IN: { x: mx + 8, y: 36, w: mw - 16, h: 36 }, SP: { x: mx + 8, y: 84, w: mw - 16, h: 36 },
+      K: { x: mx, y: 84, w: mw, h: 36 }, WEB: { x: mx, y: 142, w: mw, h: 36 }, WK: { x: mx, y: 220, w: mw, h: 36 },
+      SPN, IDX: { x: SPN.x + 8, y: 149, w: SPN.w - 16, h: 22 }, COL: { x: SPN.x + 8, y: 177, w: SPN.w - 16, h: 22 },
+      RU: { x: SPN.x + ro, y: 220, w: SPN.w - ro, h: 36 },
+      R1: { x: x0, y: 12, w: cw, h: 112 }, R1c: { x: x0 + 10, y: 40, w: cw - 20, h: 78 }, KP: { x: x0 + 10, y: 132, w: cw - 46, h: 24 },
+      R2: { x: x0, y: 164, w: cw, h: 104 }, R2c: { x: x0 + 10, y: 188, w: cw - 20, h: 70 },
+      D: { x: x0, y: 80, w: dw, h: 104 }, S1: { x: sx, y: 12, w: sw, h: 112 }, S1c: { x: sx + 8, y: 40, w: sw - 16, h: 76 },
+      S2: { x: sx, y: 140, w: sw, h: 128 }, S2c: { x: sx + 8, y: 168, w: sw - 16, h: 76 },
+    };
+  };
+  // Paths by name: [points, kind]. w = write (blue), r = read (purple), n = both.
+  const routes = (T, v) => {
+    const { AG, IN, SP, K, UI, WEB, WK, SPN, RU } = T, src = v === 'kafka' ? K : SP;
+    const dst = v === 'replicated' ? T.R1c : v === 'shard' ? T.D : SPN, y = cy(SP), q = cy(WEB);
+    const R = {
+      ag: [[[AG.x + AG.w, cy(AG)], [IN.x, cy(IN)]], 'w'],
+      sp: [[[cx(IN), IN.y + IN.h], [cx(IN), SP.y]], 'w'],
+      ins: [[[src.x + src.w, y], [dst.x, y]], 'w'],
+      ui: [[[UI.x + UI.w, cy(UI)], [WEB.x, cy(WEB)]], 'r'],
+    };
+    if (v === 'replicated') {
+      R.q = [[[WEB.x + WEB.w, q], [T.gx, q], [T.gx, 210], [T.R2c.x, 210]], 'r'];
+      R.rep = [[[T.x0 + T.cw - 18, T.R1c.y + T.R1c.h], [T.x0 + T.cw - 18, T.R2c.y]], 'w'];
+    } else if (v === 'shard') {
+      R.q = [[[WEB.x + WEB.w, q], [T.D.x, q]], 'r'];
+      R.s1 = [[[T.D.x + T.D.w, 98], [T.S1c.x, 98]], 'n'];
+      R.s2 = [[[T.D.x + T.D.w, 176], [T.S2c.x, 176]], 'n'];
+    } else {
+      R.q = [[[WEB.x + WEB.w, q], [SPN.x, q]], 'r'];
+      if (v === 'mv') R.mv = [[[cx(RU), SPN.y + SPN.h], [cx(RU), RU.y]], 'w'];
+      else {
+        R.wkIn = [[[SPN.x + 14, SPN.y + SPN.h], [SPN.x + 14, cy(WK) - 6], [WK.x + WK.w, cy(WK) - 6]], 'r'];
+        R.wkOut = [[[WK.x + WK.w, cy(WK) + 6], [RU.x, cy(WK) + 6]], 'w'];
+      }
+    }
+    return R;
+  };
+  const spansBox = (ctx, T) => {
+    const b = T.SPN, n = T.small ? 5 : 9, bw = (b.w - 16 - (n - 1) * 4) / n;
+    C.box(ctx, b.x, b.y, b.w, b.h, { r: 8 });
+    C.text(ctx, 'spans', b.x + 10, b.y + 16, { size: 11, weight: 700, color: U.text, base: 'middle' });
+    C.text(ctx, 'MergeTree', b.x + b.w - 10, b.y + 16, { size: 9, align: 'right', base: 'middle' });
+    C.text(ctx, '일 파티션', b.x + b.w - 10, b.y + 38, { size: 9, align: 'right', base: 'middle' });
+    for (let j = 0; j < n; j++) C.box(ctx, b.x + 8 + j * (bw + 4), 86, bw, 32, j ? { fill: U.cell, stroke: U.grid, r: 4 } : { stroke: '#adb5bd', dash: [3, 3], r: 4 });
+    [[T.IDX, 'primary.idx'], [T.COL, '열 파일 .bin']].forEach(([r, s]) => {
+      C.box(ctx, r.x, r.y, r.w, r.h, { r: 4 });
+      C.text(ctx, s, r.x + 8, cy(r), { size: 10, color: U.text, base: 'middle' });
+    });
+  };
+  const drawFrame = (ctx, T, v, strong) => {
+    const { small } = T, R = routes(T, v), col = { w: strong ? U.blue : BLUE[2], r: strong ? U.purple : PURPLE[2], n: '#adb5bd' };
+    C.group(ctx, T.POD.x, T.POD.y, T.POD.w, v === 'kafka' ? 66 : T.POD.h, small ? '파드' : 'intake 파드');
+    if (v === 'replicated') [[T.R1, '레플리카 1'], [T.R2, '레플리카 2']].forEach(([b, s]) => C.group(ctx, b.x, b.y, b.w, b.h, s));
+    else if (v === 'shard') [[T.S1, '샤드 1'], [T.S2, '샤드 2']].forEach(([b, s]) => C.group(ctx, b.x, b.y, b.w, b.h, s));
+    else C.group(ctx, T.x0, 12, T.cw, 256, 'ClickHouse');
+    Object.values(R).forEach(([p, k]) => C.arrow(ctx, p, 1, col[k], { width: 1.6 }));
+    card(ctx, T.AG, '에이전트');
+    card(ctx, T.UI, 'UI');
+    card(ctx, T.IN, v === 'kafka' ? 'intake ×N' : 'intake');
+    if (v === 'kafka') card(ctx, T.K, 'Kafka', '메시지 큐', { lit: true }); else card(ctx, T.SP, '스풀', small ? '디스크' : '로컬 디스크');
+    card(ctx, T.WEB, 'web', '쿼리 제한');
+    const far = v === 'replicated' || v === 'shard';
+    card(ctx, T.WK, 'worker', v === 'mv' ? '모니터만' : null, { dim: far, lit: v === 'mv', dash: far ? [3, 3] : null });
+    if (v === 'replicated') {
+      card(ctx, T.R1c, 'spans', 'INSERT 받음');
+      card(ctx, T.KP, small ? 'Keeper' : 'Keeper 복제 로그');
+      card(ctx, T.R2c, 'spans', '조회 받음', { lit: true });
+    } else if (v === 'shard') {
+      card(ctx, T.D, 'Distributed', '데이터 없음', { lit: true, size: small ? 9 : 10 });
+      card(ctx, T.S1c, 'spans', small ? '일부' : '데이터 일부');
+      card(ctx, T.S2c, 'spans', small ? '일부' : '데이터 일부');
+    } else {
+      spansBox(ctx, T);
+      card(ctx, T.RU, '롤업', v === 'mv' ? '구체화 뷰' : '1분 집계', { lit: v === 'mv' });
+    }
+    return R;
+  };
+
+  each('overview', (root) => {
+    hwa.scene(root, {
+      height: 276, fixed: true,
+      frame: (ctx, w) => {
+        const T = topo(w), R = drawFrame(ctx, T, '', true), mid = (k) => at(R[k][0], 0.5);
+        const [a, b, c, d] = [mid('ag'), mid('ins'), mid('wkOut'), mid('q')];
+        badge(ctx, [a[0], a[1] - 12], 1, U.blue);
+        badge(ctx, [b[0], b[1] - 12], 2, U.blue);
+        badge(ctx, [T.SPN.x + 12, 84], 3, U.blue);
+        badge(ctx, [c[0], c[1] + 12], 4, U.blue);
+        badge(ctx, [d[0], d[1] - 12], 5, U.purple);
+        badge(ctx, [T.IDX.x + T.IDX.w - 12, cy(T.IDX)], 6, U.purple);
+        badge(ctx, [T.COL.x + T.COL.w - 12, cy(T.COL)], 7, U.purple);
+      },
+    });
+  });
+
+  // Alternatives: the same frame with one part swapped; chips replay the path that changed.
+  const altFig = (v, still, moves) => each(v, (root) => {
+    const SEC = 5, HOLD = 1.5, cap = root.querySelector('figcaption')?.textContent || '';
+    hwa.scene(root, {
+      height: 276, still,
+      frame: (ctx, w, h, time, say) => {
+        const T = topo(w), t = time % (SEC + HOLD), R = drawFrame(ctx, T, v, false);
+        moves.forEach(([k, s, c, a, b]) => { const p = lin(t, a, b); if (p > 0 && p < 1) tag(ctx, s, ...at(R[k][0], p), c, { size: 9 }); });
+        say(cap);
+      },
+    });
+  });
+  altFig('kafka', 1.8, [['ag', '데이터', BLUE, 0.2, 1.2], ['ins', 'INSERT', BLUE, 1.4, 2.6]]);
+  altFig('mv', 1.8, [['ag', '데이터', BLUE, 0.2, 1.2], ['ins', 'INSERT', BLUE, 1.4, 2.6], ['mv', '집계', BLUE, 2.7, 3.5]]);
+  altFig('replicated', 1.6, [['ins', 'INSERT', BLUE, 0.2, 1.2], ['rep', '파트', BLUE, 1.3, 2.4], ['ui', '쿼리', PURPLE, 2.4, 3.2], ['q', '쿼리', PURPLE, 3.2, 4.4]]);
+  altFig('shard', 0.9, [['ins', 'INSERT', BLUE, 0.2, 0.8], ['s1', 'INSERT', BLUE, 0.8, 1.4], ['ins', 'INSERT', BLUE, 1.6, 2.2], ['s2', 'INSERT', BLUE, 2.2, 2.8],
+    ['q', '쿼리', PURPLE, 3.0, 3.8], ['s1', '쿼리', PURPLE, 3.8, 4.5], ['s2', '쿼리', PURPLE, 3.8, 4.5]]);
 })();

@@ -1,4 +1,4 @@
-// Memory post figures: pages, page cache, cgroup metrics, reclaim and OOM, Kubernetes request and limit, Node.js heap.
+// Memory post figures: one overview frame of the eight steps, a figure per step, and the alternatives on the same frame.
 (() => {
   const U = hwa.ui, C = hwa.cv;
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -388,4 +388,150 @@
       },
     });
   });
+
+  // Overcommit: four malloc calls reserve 24GB on a 16GB server and every one succeeds.
+  fig('memory-overcommit', (root) => {
+    const N = 4, STEP = 1.3, HOLD = 2.6, MAX = 26;
+    hwa.scene(root, {
+      height: 200, still: N * STEP + 0.5,
+      frame: (ctx, w, h, time, say) => {
+        const s = hwa.steps(time, N, STEP, HOLD), X = (v) => v / MAX * w, ty = 54, by = 120, bh = 22;
+        let total = 0;
+        C.pill(ctx, 0, 0, '오버커밋');
+        C.text(ctx, '실제 메모리 MemTotal', 0, ty - 8, { size: 10, weight: 600 });
+        rect(ctx, 0, ty, X(16), bh, OTHER, 3);
+        C.text(ctx, '16GB', X(16) - 6, ty + bh / 2 + 0.5, { size: 10, weight: 700, color: U.text, align: 'right', base: 'middle' });
+        C.text(ctx, '예약 합 Committed_AS', 0, by - 8, { size: 10, weight: 600 });
+        rect(ctx, 0, by, w, bh, U.cell, 3);
+        for (let i = 0; i < N; i++) {
+          const k = s.k(i);
+          if (k <= 0) continue;
+          total += 6 * k;
+          ctx.globalAlpha = k;
+          rect(ctx, X(6 * i), by, X(6) - 2, bh, APP, 3);
+          C.text(ctx, 'malloc 6GB', X(6 * i + 3) - 1, by + bh / 2 + 0.5, { size: 10, weight: 600, color: '#fff', align: 'center', base: 'middle' });
+          C.text(ctx, '성공', X(6 * i + 3) - 1, by + bh + 16, { size: 10, weight: 700, color: BLUE[1], align: 'center' });
+          ctx.globalAlpha = 1;
+        }
+        C.dashed(ctx, X(16), ty - 4, X(16), by + bh + 4, U.red);
+        C.text(ctx, `${Math.round(total)}GB`, w, by - 8, { size: 10, weight: 700, color: total > 16 ? ORANGE[1] : U.text, align: 'right' });
+        C.stamp(ctx, w / 2, h - 16, '예약 24GB > 실제 16GB, malloc은 모두 성공', 'warn', s.done ? 1 : 0);
+        say(`16GB 서버에서 malloc이 6GB씩 예약해 합이 ${Math.round(total)}GB가 된다. 실제 메모리를 넘어도 모두 성공한다.`);
+      },
+    });
+  });
+
+  // ---- One frame for the whole path: container, kernel, physical memory and disk. Overview and alternatives share it.
+  const NUM = '①②③④⑤⑥⑦⑧', LINK = '#cbd5e1';
+  const cy = (b) => b.y + b.h / 2, cx = (b) => b.x + b.w / 2;
+  const topo = (w) => {
+    const small = w < 480, aw = small ? 70 : 150, gap = small ? 18 : 48, kw = small ? 112 : 220, kx = aw + gap, px = kx + kw + gap;
+    const card = (y, h = 40) => ({ x: kx + 8, y, w: kw - 16, h });
+    return {
+      small, mx: aw + gap / 2,
+      CT: { x: 0, y: 0, w: aw, h: 110 }, NJ: { x: 8, y: 30, w: aw - 16, h: 44 }, KB: { x: 0, y: 204, w: aw, h: 40 },
+      K: { x: kx, y: 0, w: kw, h: 256 }, VM: card(30, 44), CG: card(88), RC: card(146), OK: card(204),
+      PM: { x: px, y: 30, w: w - px, h: 156 }, DK: { x: px, y: 204, w: w - px, h: 40 },
+    };
+  };
+  // Overview paths by step number; 6 and 7 start with the short hop inside the kernel.
+  const paths = (T) => {
+    const { NJ, VM, CG, RC, OK, PM, DK, KB, CT, mx } = T, p8 = KB.x + KB.w * 0.4;
+    return {
+      2: [[[NJ.x + NJ.w, cy(NJ) - 6], [VM.x, cy(NJ) - 6]]],
+      3: [[[VM.x + VM.w, cy(VM)], [PM.x, cy(VM)]]],
+      4: [[[cx(DK), DK.y], [cx(DK), PM.y + PM.h]]],
+      5: [[[PM.x, cy(CG)], [CG.x + CG.w, cy(CG)]]],
+      6: [[[cx(CG), CG.y + CG.h], [cx(CG), RC.y]], [[RC.x + RC.w, cy(RC)], [PM.x, cy(RC)]]],
+      7: [[[cx(RC), RC.y + RC.h], [cx(RC), OK.y]], [[OK.x, cy(OK)], [mx, cy(OK)], [mx, cy(NJ) + 8], [NJ.x + NJ.w, cy(NJ) + 8]]],
+      8: [[[p8, KB.y], [p8, CT.y + CT.h]]],
+    };
+  };
+  const COL = { 2: U.blue, 3: U.blue, 4: U.purple, 5: U.blue, 6: U.red, 7: U.red, 8: U.red };
+  const num = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  // Badge spot per step: beside the numbered segment, off the line.
+  const spot = (T, P) => {
+    const mid = (p) => C.pathAt(p, 0.5).slice(-1)[0], up = (p) => { const [x, y] = mid(p); return [x, y - 12]; };
+    return {
+      1: [T.NJ.x + T.NJ.w - 2, T.NJ.y - 2], 2: up(P[2][0]), 3: up(P[3][0]), 5: up(P[5][0]), 6: up(P[6][1]),
+      4: [cx(T.DK) + 14, (T.DK.y + T.PM.y + T.PM.h) / 2], 7: [T.mx - 12, 160], 8: [P[8][0][0][0] - 14, 157],
+    };
+  };
+  // Groups go under the paths, cards over them. sub overrides a card's second line, lit outlines changed cards.
+  const drawGroups = (ctx, T, limit = '2Gi') => {
+    C.group(ctx, T.CT.x, T.CT.y, T.CT.w, T.CT.h, T.small ? '컨테이너' : `컨테이너  limit ${limit}`);
+    C.group(ctx, T.K.x, T.K.y, T.K.w, T.K.h, '커널');
+  };
+  const drawTopo = (ctx, T, { sub = {}, lit = [] } = {}) => {
+    const s = T.small, card = (k, t, d) => C.card(ctx, { ...T[k], t, s: sub[k] ?? d, size: 11 }, { lit: lit.includes(k) });
+    card('NJ', 'Node.js', s ? 'V8 힙' : 'V8 힙 상한');
+    card('VM', '가상 메모리', '페이지 테이블');
+    card('CG', 'cgroup', s ? 'memory.max' : 'memory.max 2Gi');
+    card('RC', '회수', 'kswapd');
+    card('OK', 'OOM killer', null);
+    card('KB', 'kubelet', null);
+    card('DK', '디스크', null);
+    const { x, y, w, h } = T.PM, cols = s ? 4 : 8, n = cols * (s ? 4 : 3), cs = Math.min(s ? 18 : 24, (w - 20 - (cols - 1) * 4) / cols);
+    C.box(ctx, x, y, w, h, {});
+    C.text(ctx, '물리 메모리', x + 10, y + 18, { size: 11, weight: 600, color: U.text });
+    for (let q = 0; q < n; q++) rect(ctx, x + 10 + (q % cols) * (cs + 4), y + 28 + Math.floor(q / cols) * (cs + 4), cs, cs, q < n * 0.4 ? APP : q < n * 0.8 ? CACHE : U.cell, 4);
+    ctx.font = U.font(10);
+    if (s) [['앱', APP], ['페이지 캐시', CACHE]].forEach((it, j) => C.legend(ctx, x + 10, y + h - 30 + j * 16, [it]));
+    else C.legend(ctx, x + 10, y + h - 14, [['앱', APP], ['페이지 캐시', CACHE]]);
+  };
+
+  // Overview: the eight steps as a numbered map.
+  fig('memory-overview', (root) => {
+    hwa.scene(root, {
+      height: 262, fixed: true,
+      frame: (ctx, w) => {
+        const T = topo(w), P = paths(T), S = spot(T, P);
+        drawGroups(ctx, T);
+        Object.entries(P).forEach(([n, ps]) => ps.forEach((p) => C.arrow(ctx, p, 1, COL[n], { width: 1.8 })));
+        drawTopo(ctx, T);
+        Object.entries(S).forEach(([n, at]) => num(ctx, at, +n, COL[n] || U.blue));
+      },
+    });
+  });
+
+  // Alternatives: the overview paths in grey, with what the setting changes drawn on top.
+  const altFig = (id, draw, limit) => fig(id, (root) => {
+    hwa.scene(root, {
+      height: 262, fixed: true,
+      frame: (ctx, w) => {
+        const T = topo(w), P = paths(T);
+        drawGroups(ctx, T, limit);
+        draw(ctx, T, P);
+      },
+    });
+  });
+  const grey = (ctx, P, skip = []) => Object.entries(P).forEach(([n, ps]) => !skip.includes(+n) && ps.forEach((p) => C.arrow(ctx, p, 1, LINK)));
+  const BAD = [U.tones.bad[0], U.red, '#fca5a5'];
+  altFig('memory-request-limit', (ctx, T, P) => {
+    const by = T.CT.y + T.CT.h + 12, bh = T.KB.y - 18 - by, x8 = P[8][0][0][0];
+    grey(ctx, P, [8]);
+    C.group(ctx, 0, by, T.CT.w, bh, T.small ? 'batch' : 'batch 파드');
+    C.text(ctx, 'request 없음', 10, by + 36, { size: 10 });
+    C.arrow(ctx, [[x8, T.KB.y], [x8, by + bh]], 1, U.red, { width: 1.8 });
+    drawTopo(ctx, T, { lit: ['NJ'] });
+    tag(ctx, T.small ? 'adj -997' : 'request = limit, adj -997', cx(T.CT), T.CT.y + 92, MUTE);
+    num(ctx, [x8 + 14, (T.KB.y + by + bh) / 2], 8, U.red);
+  });
+  altFig('memory-heap-ceiling', (ctx, T, P) => {
+    grey(ctx, P);
+    drawTopo(ctx, T, { sub: { NJ: T.small ? '힙 1.5G' : '힙 상한 1.5G' }, lit: ['NJ'] });
+    tag(ctx, T.small ? '134 종료' : 'FATAL ERROR, 134', cx(T.CT), T.CT.y + 92, BAD);
+    num(ctx, [T.NJ.x + T.NJ.w - 2, T.NJ.y - 2], 1, U.red);
+  });
+  altFig('memory-resize-restart', (ctx, T, P) => {
+    const x = T.mx - 6, x8 = P[8][0][0][0];
+    grey(ctx, P, [8]);
+    C.arrow(ctx, [[T.KB.x + T.KB.w, cy(T.KB) - 8], [x, cy(T.KB) - 8], [x, cy(T.CG)], [T.CG.x, cy(T.CG)]], 1, ORANGE[2], { width: 1.8 });
+    C.arrow(ctx, P[8][0], 1, ORANGE[2], { width: 1.8 });
+    drawTopo(ctx, T, { sub: { CG: T.small ? 'max 4Gi' : 'memory.max 4Gi', NJ: '힙 2GiB' }, lit: ['CG', 'NJ'] });
+    tag(ctx, '재시작', x8, 157, ORANGE);
+  }, '4Gi');
 })();

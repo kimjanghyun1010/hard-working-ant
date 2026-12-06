@@ -612,4 +612,82 @@
       },
     });
   });
+
+  // ---- One frame for a request's path to a vCPU: pod threads, kernel run queue, scheduler, quota, cores. Overview and alternatives share it.
+  const cxOf = (b) => b.x + b.w / 2, cyOf = (b) => b.y + b.h / 2;
+  const frameOf = (w) => {
+    const small = w < 480, x0 = small ? 54 : 104, ix = x0 + 8, iw = w - x0 - 16;
+    const mw = small ? 78 : 130, hw = small ? 66 : 130, kw = small ? 60 : 110, gq = small ? 16 : 36, cw = (iw - 2 * gq) / 3;
+    const kcard = (i, t, s) => ({ x: ix + i * (cw + gq), y: 136, w: cw, h: 44, t, s });
+    const n = small ? 3 : 6, corew = (iw - (n - 1) * 6) / n, vw = (corew - 16) / 2;
+    const cores = Array.from({ length: n }, (_, i) => ({ x: ix + i * (corew + 6), y: 218, w: corew, h: 58 }));
+    return {
+      small, x0, ix, cores,
+      vcpus: cores.flatMap((c, i) => [0, 1].map((j) => ({ x: c.x + 6 + j * (vw + 4), y: 224, w: vw, h: 32, t: String(i * 2 + j), size: 11, core: i }))),
+      RQ: { x: 0, y: 52, w: x0 - (small ? 14 : 30), h: 40, t: '요청' },
+      POD: { x: ix, y: 26, w: mw + hw + 22, h: 74 },
+      MAIN: { x: ix + 8, y: 52, w: mw, h: 40, t: '메인 스레드', s: small ? '' : '이벤트 루프' },
+      HELP: { x: ix + 14 + mw, y: 52, w: hw, h: 40, t: small ? '헬퍼' : '헬퍼 스레드', s: small ? '' : 'GC, 스레드 풀' },
+      KUB: { x: w - 8 - kw, y: 52, w: kw, h: 40, t: 'kubelet', s: small ? '' : 'request, limit 전달' },
+      Q: kcard(0, '실행 대기열', small ? '' : '차례를 기다리는 스레드'), S: kcard(1, '스케줄러', 'cpu.weight'), T: kcard(2, '쿼터', 'cpu.max'),
+    };
+  };
+  const nearestV = (F, x) => F.vcpus.reduce((a, v) => (Math.abs(cxOf(v) - x) < Math.abs(cxOf(a) - x) ? v : a));
+  const stepNum = (ctx, x, y, n) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fillStyle = U.accent; ctx.fill();
+    C.text(ctx, String(n), x, y + 0.5, { size: 10, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  // Draws groups, the config and helper lines, the numbered request path and then the cards on top.
+  // o: pod label, hardware label, card overrides, which vCPUs light up, and skip:4 to drop the quota step.
+  const drawFrame = (ctx, w, F, o = {}) => {
+    const { RQ, MAIN, HELP, KUB, Q, S, T } = F, v = nearestV(F, cxOf(o.skip4 ? S : T)), xq = cxOf(Q), kx = cxOf(KUB), qr = Q.x + Q.w - 10;
+    C.group(ctx, F.x0, 0, w - F.x0, 284, '노드');
+    C.group(ctx, F.POD.x, F.POD.y, F.POD.w, F.POD.h, o.pod || '파드: Node.js');
+    [[112, '커널'], [198, o.hw || (F.small ? '하드웨어' : '하드웨어: 코어 6개, 코어마다 vCPU 2개')]].forEach(([y, label]) => {
+      ctx.save(); ctx.setLineDash([4, 4]); C.line(ctx, [[F.ix, y], [w - 8, y]], '#ced4da', 1); ctx.restore();
+      C.text(ctx, label, F.ix + 2, y + 15, { size: 10, weight: 600, color: o.hwColor && y > 112 ? o.hwColor : U.muted });
+    });
+    F.cores.forEach((c, i) => C.group(ctx, c.x, c.y, c.w, c.h, o.coreLabel?.(i, v) || `코어 ${i}`, c.y + c.h - 8));
+    ctx.save(); ctx.setLineDash([4, 3]);
+    C.line(ctx, [[kx, KUB.y + KUB.h], [kx, T.y]], U.muted, 1);
+    C.line(ctx, [[kx, 104], [cxOf(S), 104], [cxOf(S), S.y]], U.muted, 1);
+    ctx.restore();
+    C.arrow(ctx, HELP.x + 10 <= qr ? [[HELP.x + 10, 92], [HELP.x + 10, Q.y]] : [[HELP.x + 14, 92], [HELP.x + 14, 104], [qr, 104], [qr, Q.y]], 1, '#adb5bd', { width: 1.2 });
+    const req = [
+      [1, [[RQ.x + RQ.w, cyOf(MAIN)], [MAIN.x, cyOf(MAIN)]], [(RQ.x + RQ.w + MAIN.x) / 2, cyOf(MAIN) - 14]],
+      [2, [[xq, MAIN.y + MAIN.h], [xq, Q.y]], [xq - 14, 104]],
+      [3, [[Q.x + Q.w, cyOf(Q)], [S.x, cyOf(Q)]], [(Q.x + Q.w + S.x) / 2, Q.y - 10]],
+      [4, [[S.x + S.w, cyOf(Q)], [T.x, cyOf(Q)]], [(S.x + S.w + T.x) / 2, Q.y - 10]],
+      [5, [[cxOf(v), (o.skip4 ? S : T).y + 44], [cxOf(v), v.y]], [cxOf(v) - 14, 208]],
+    ].filter(([n]) => !(o.skip4 && n === 4));
+    req.forEach(([, p]) => C.arrow(ctx, p, 1, U.blue, { width: 2 }));
+    C.card(ctx, RQ);
+    C.card(ctx, { ...MAIN, ...o.main }, { fill: JSFILL, stroke: o.mainStroke || JSLINE });
+    C.card(ctx, { ...HELP, ...o.help }, { stroke: o.helpStroke });
+    C.card(ctx, KUB);
+    C.card(ctx, Q, { fill: U.cell });
+    C.card(ctx, S, { fill: U.cell });
+    C.card(ctx, { ...T, ...(typeof o.quota === 'function' ? o.quota(F) : o.quota) }, { fill: o.quota ? '#fff' : U.cell, dash: o.quota ? [4, 3] : null, dim: !!o.quota });
+    const lit = o.lit ? o.lit(v, F) : [v];
+    F.vcpus.forEach((c) => C.card(ctx, c, { lit: lit.includes(c), dim: !!o.dimOthers && !lit.includes(c) }));
+    req.forEach(([n, , [x, y]]) => stepNum(ctx, x, y, n));
+  };
+  const frameFig = (id, o, aria) => document.querySelectorAll(`[data-figure="${id}"]`).forEach((root) => {
+    hwa.scene(root, { height: 284, fixed: true, frame: (ctx, w, h, time, say) => { drawFrame(ctx, w, frameOf(w), o); say(aria); } });
+  });
+
+  frameFig('cpu-overview', {}, '요청이 vCPU에 오르는 다섯 단계: 1 요청이 메인 스레드를 깨움, 2 실행 대기열에 섬, 3 스케줄러가 weight로 고름, 4 쿼터 확인, 5 vCPU에서 실행. 점선은 kubelet이 cgroup 파일에 값을 적는 경로.');
+  frameFig('cpu-nolimit', {
+    skip4: true, quota: (F) => ({ t: '쿼터 없음', s: F.small ? 'max' : 'cpu.max = max' }),
+    help: { s: '워커 12개' }, helpStroke: U.red,
+  }, 'limit을 빼면 쿼터 단계가 사라져 스케줄러가 고른 스레드가 바로 vCPU에 오른다. 대신 런타임이 노드의 vCPU 12개를 보고 워커를 12개 띄운다.');
+  frameFig('cpu-pinned', {
+    pod: '파드: request = limit = 2',
+    lit: (v, F) => F.vcpus.filter((c) => c.core === v.core), dimOthers: true,
+    coreLabel: (i, v) => (i === v.core ? `코어 ${i}: 전용` : `코어 ${i}`),
+  }, 'request와 limit을 같은 정수 2로 두고 CPU Manager static 정책을 켜면 이 파드는 코어 하나의 vCPU 2개를 통째로 받는다.');
+  frameFig('cpu-elu-hpa', {
+    main: { s: 'ELU 0.90' }, mainStroke: U.red,
+    hw: '하드웨어: CPU 사용률 8%', hwColor: U.strong,
+  }, '메인 스레드의 ELU는 0.90인데 vCPU 12개 노드의 CPU 사용률은 8%다. HPA가 보는 값을 CPU 사용률에서 ELU로 바꾼다.');
 })();

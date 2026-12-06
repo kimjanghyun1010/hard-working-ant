@@ -1,4 +1,5 @@
-// Elasticsearch cluster post: node layout, master overload, routing, write path, copies, write queue, relocation.
+// Elasticsearch cluster post: per-step figures (routing, write path, copies, write queue, relocation, master, layout)
+// and one shared frame for the overview map, the coordinator and refresh steps and the alternatives.
 (() => {
   const U = hwa.ui, C = hwa.cv, TAU = Math.PI * 2;
   const ease = (t, a, b) => hwa.smooth((t - a) / (b - a));
@@ -455,6 +456,203 @@
         const st = [['원본이 계속 요청을 받는다', 'info'], ['쓰기는 두 곳에, 밀린 작업은 재생', 'info'], ['요청 끊김 없이 전환', 'ok']][i];
         C.stamp(ctx, (gx + w) / 2, h - 14, st[0], st[1], (t - 4.6) / 0.4);
         say(notes[i]);
+      },
+    });
+  });
+
+  // ---- One frame for the whole path: client, node-1 (coordinator, master), node-2 (write queue, P0), node-3 (R0).
+  const cx = (b) => b.x + b.w / 2, cy = (b) => b.y + b.h / 2;
+  const NUM = '①②③④⑤⑥';
+  const topo = (w, { roles = false, four = false } = {}) => {
+    const small = w < 480, g = small ? 18 : 36;
+    const CL = { x: 0, y: 111, w: small ? 50 : 84, h: 48 };
+    const N1 = { x: CL.w + g, y: 14, w: small ? 74 : 150, h: 242 };
+    const CO = { x: N1.x + 8, y: 111, w: N1.w - 16, h: 48 }, MA = { x: N1.x + 8, y: 40, w: N1.w - 16, h: 40 };
+    const x2 = N1.x + N1.w + g, nw = w - x2, rows = four ? 3 : 2, gap = four ? 10 : 18, gh = (242 - gap * (rows - 1)) / rows;
+    const G = [...Array(rows)].map((_, j) => ({ x: x2, y: 14 + j * (gh + gap), w: nw, h: gh }));
+    const cg = small ? 14 : 28, colW = (nw - 16 - 2 * cg) / 3, ch = four ? 40 : 52;
+    const card = (j, k) => ({ x: x2 + 8 + k * (colW + cg), y: G[j].y + 26 + (gh - 26 - ch) / 2, w: colW, h: ch });
+    return { small, roles, four, CL, N1, CO, MA, G, QU: card(0, 0), P0: card(0, 1), S2: card(0, 2), R0: card(1, 1), S3: card(1, 2),
+      R4: four ? card(2, 1) : null, S4: four ? card(2, 2) : null, mx: N1.x + N1.w + g / 2 };
+  };
+  const paths = (T) => {
+    const { CL, CO, QU, P0, S2, R0, S3, R4, mx } = T, toCopy = (b) => [[CO.x + CO.w, cy(CO) + 6], [mx, cy(CO) + 6], [mx, cy(b)], [b.x, cy(b)]];
+    return {
+      1: [[CL.x + CL.w, cy(CO)], [CO.x, cy(CO)]],
+      2: [[CO.x + CO.w, cy(CO) - 6], [mx, cy(CO) - 6], [mx, cy(QU)], [QU.x, cy(QU)]],
+      3: [[QU.x + QU.w, cy(QU)], [P0.x, cy(QU)]],
+      4: [[cx(P0), P0.y + P0.h], [cx(P0), R0.y]],
+      5: [[P0.x + P0.w, cy(P0)], [S2.x, cy(P0)]],
+      r: [[R0.x + R0.w, cy(R0)], [S3.x, cy(R0)]],
+      6: toCopy(R0),
+      ...(R4 ? { m: [[cx(R0) + 10, R0.y + R0.h], [cx(R0) + 10, R4.y]], 6.4: toCopy(R4) } : {}),
+    };
+  };
+  // Groups go under the paths, cards over them.
+  const drawGroups = (ctx, T, { n4 = 1 } = {}) => {
+    const { N1, CO } = T;
+    if (T.roles) {
+      C.group(ctx, N1.x, 14, N1.w, 78, '마스터 후보');
+      C.group(ctx, N1.x, 100, N1.w, 156, '조정 전용', CO.y + CO.h + 20);
+    } else C.group(ctx, N1.x, N1.y, N1.w, N1.h, 'node-1');
+    T.G.forEach((g, j) => fade(ctx, j === 2 ? n4 : 1, () => C.group(ctx, g.x, g.y, g.w, g.h, j === 2 && !T.small ? 'node-4 (새 노드)' : `node-${j + 2}`)));
+  };
+  // A card with a label on top and a row of six cells: queue slots or segments.
+  const cells = (ctx, b, name, n, { col = ORANGE, lit, text, fresh } = {}) => {
+    C.box(ctx, b.x, b.y, b.w, b.h, { r: 8 });
+    if (lit) { ctx.beginPath(); ctx.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 7); ctx.strokeStyle = U.accent; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1; }
+    C.text(ctx, name, cx(b), b.y + 13, { size: 10, weight: 600, color: U.text, align: 'center', base: 'middle' });
+    if (text) { C.text(ctx, text, cx(b), b.y + b.h - 13, { size: 10, weight: 700, color: U.accent, align: 'center', base: 'middle' }); return; }
+    const cw = (b.w - 12 - 5 * 2) / 6;
+    for (let k = 0; k < 6; k++) {
+      const on = k < n, hot = fresh && k === n - 1;
+      C.box(ctx, b.x + 6 + k * (cw + 2), b.y + b.h - 17, cw, 9, { fill: hot ? BLUE[2] : on ? col[2] : '#fff', stroke: hot ? BLUE[2] : on ? col[2] : U.grid, r: 2 });
+    }
+  };
+  const SEG = ['#e2e8f0', U.text, '#cbd5e1'];
+  // s: lit card keys, q queue cells, seg [node-2, node-3, node-4], buf sub text for P0/R0, r0 'gone', r4 alpha.
+  const drawTopo = (ctx, T, s = {}) => {
+    const sz = T.small ? 10 : 12, on = (k) => (s.lit || []).includes(k), seg = s.seg || [3, 3, 0];
+    C.card(ctx, { ...T.CL, t: '클라이언트', size: T.small ? 9 : 12 });
+    C.card(ctx, { ...T.CO, t: T.small ? '조정' : '조정 노드', s: T.roles ? 'roles: [ ]' : null, size: sz }, { lit: on('CO') });
+    C.card(ctx, { ...T.MA, t: T.roles ? (T.small ? '3대' : 'm-1  m-2  m-3') : '마스터', s: T.roles || T.small ? null : '클러스터 상태', size: sz }, { lit: on('MA') });
+    cells(ctx, T.QU, 'write 큐', s.q ?? 2, { lit: on('QU') });
+    C.card(ctx, { ...T.P0, t: 'P0', s: s.buf ?? (T.small ? null : '프라이머리'), size: sz }, { lit: on('P0') });
+    cells(ctx, T.S2, '세그먼트', seg[0], { col: SEG, lit: on('S2'), text: s.segText, fresh: s.fresh });
+    if (s.r0 === 'gone') C.box(ctx, T.R0.x, T.R0.y, T.R0.w, T.R0.h, { dash: [3, 3], r: 8 });
+    else C.card(ctx, { ...T.R0, t: 'R0', s: s.buf ?? (T.small ? null : '레플리카'), size: sz }, { lit: on('R0') });
+    cells(ctx, T.S3, '세그먼트', seg[1], { col: SEG, lit: on('S3'), text: s.segText, fresh: s.fresh });
+    if (T.R4) fade(ctx, s.r4 ?? 1, () => {
+      C.card(ctx, { ...T.R4, t: 'R0', s: T.small ? null : s.r4note, size: sz }, { lit: on('R4'), dash: s.r4dash ? [3, 3] : null });
+      cells(ctx, T.S4, '세그먼트', seg[2], { col: SEG });
+    });
+  };
+  const num = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+
+  // Overview: the six steps as a numbered map. Writes blue, search purple.
+  each('overview', (root) => {
+    hwa.scene(root, {
+      height: 262, fixed: true,
+      frame: (ctx, w) => {
+        const T = topo(w), P = paths(T);
+        drawGroups(ctx, T);
+        ['1', '2', '3', '4', '5', 'r'].forEach((k) => C.arrow(ctx, P[k], 1, U.blue, { width: 1.8 }));
+        C.arrow(ctx, P[6], 1, U.purple, { width: 1.8 });
+        drawTopo(ctx, T);
+        num(ctx, [cx(T.CO) - T.CO.w / 2 - (T.small ? 9 : 18), cy(T.CO) - 12], 1, U.blue);
+        num(ctx, [T.mx, (cy(T.CO) + cy(T.QU)) / 2], 2, U.blue);
+        num(ctx, [cx(T.QU), T.QU.y], 3, U.blue);
+        num(ctx, [cx(T.P0) + 14, (T.P0.y + T.P0.h + T.R0.y) / 2], 4, U.blue);
+        num(ctx, [cx(T.S2), T.S2.y], 5, U.blue);
+        num(ctx, [T.mx, (cy(T.CO) + cy(T.R0)) / 2 + 4], 6, U.purple);
+      },
+    });
+  });
+
+  // Animated figures on the same frame. Each scene: moves [path, label, colour, t0, t1], state(t), after(ctx, T, t, w, h).
+  const flowFig = (id, { opts, height = 290, sec = 5.5, hold = 2, base = ['1', '2', '3', '4', '5', 'r', '6'], scenes }) => each(id, (root) => {
+    const n = scenes.length, S = n > 1 ? hwa.loopScenes(sec, hold, n) : null, notes = n > 1 ? scenes.map((s) => s.note) : null;
+    hwa.scene(root, {
+      height, still: (S ? S.at(n - 1) : 0) + sec, scenes: S, notes,
+      frame: (ctx, w, h, time, say) => {
+        const { i, t } = hwa.loop(time, sec, hold, n), sc = scenes[i], T = topo(w, opts), P = paths(T), st = sc.state ? sc.state(t, T) : {};
+        drawGroups(ctx, T, st);
+        (st.base || base).forEach((k) => C.line(ctx, P[k], LINE, 1));
+        (sc.moves || []).forEach(([k, , col, t0]) => { if (t >= t0) C.line(ctx, P[k], col === PURPLE ? PURPLE[2] : col === ORANGE ? ORANGE[2] : BLUE[2], 1.6); });
+        drawTopo(ctx, T, st);
+        (sc.moves || []).forEach(([k, s, col, t0, t1]) => {
+          if (t < t0 || t > t1 + 0.1) return;
+          const p = at(P[k], ease(t, t0, t1));
+          if (s) tag(ctx, s, ...p, col, { size: 9, h: 16 }); else dot(ctx, p, col[1], 4);
+        });
+        if (sc.after) sc.after(ctx, T, t, w, h);
+        say(sc.note);
+      },
+    });
+  });
+  const stampAt = (txt, tone, t0) => (ctx, T, t, w, h) => C.stamp(ctx, w / 2, h - 14, txt, tone, (t - t0) / 0.4);
+
+  flowFig('coord', {
+    scenes: [{
+      note: '클라이언트가 node-1에 bulk를 보낸다. 받은 node-1이 조정 노드가 되어 샤드 0의 문서를 P0가 있는 node-2로 넘긴다.',
+      moves: [['1', 'bulk 6건', BLUE, 0.3, 1.4], ['2', '샤드 0 2건', BLUE, 2.4, 3.6]],
+      state: (t) => ({ lit: t > 1.4 && t < 2.6 ? ['CO'] : t > 3.6 ? ['QU'] : [], q: t > 3.6 ? 3 : 2 }),
+      after: stampAt('받은 노드가 조정 노드', 'info', 3.9),
+    }],
+  });
+
+  flowFig('refresh', {
+    sec: 5, scenes: [
+      { note: '문서가 P0와 R0의 메모리 버퍼와 트랜스로그에 들어가고 응답이 나간다. 이때 검색하면 문서가 보이지 않는다.',
+        moves: [['3', '문서', BLUE, 0.3, 1.2], ['4', '문서', BLUE, 1.4, 2.2], ['6', '검색', PURPLE, 2.6, 3.6]],
+        state: (t) => ({ buf: t > 1.2 ? '버퍼 1건' : '버퍼 0건', lit: t > 3.6 ? ['R0'] : [] }),
+        after: stampAt('응답했지만 아직 안 보임', 'warn', 3.8) },
+      { note: 'refresh가 버퍼를 새 세그먼트로 만들어 연다. 기본 주기는 1초다.',
+        moves: [['5', null, BLUE, 0.5, 1.4], ['r', null, BLUE, 0.5, 1.4]],
+        state: (t) => ({ buf: t > 1.4 ? '버퍼 0건' : '버퍼 1건', seg: t > 1.4 ? [4, 4, 0] : [3, 3, 0], fresh: t > 1.4, lit: t > 1.4 ? ['S2', 'S3'] : [] }),
+        after: stampAt('refresh: 세그먼트 하나 추가', 'info', 2.2) },
+      { note: '같은 검색이 R0의 새 세그먼트에서 문서를 찾는다.',
+        moves: [['6', '검색', PURPLE, 0.3, 1.4]],
+        state: (t) => ({ buf: '버퍼 0건', seg: [4, 4, 0], fresh: true, lit: t > 1.4 ? ['S3'] : [] }),
+        after: stampAt('이제 검색에 보임', 'ok', 2.0) },
+    ],
+  });
+
+  flowFig('roles', {
+    opts: { roles: true }, sec: 5,
+    scenes: [{
+      note: '집계와 bulk는 조정 전용 노드와 데이터 노드 사이만 오간다. 마스터 후보는 검색과 색인을 받지 않는다.',
+      moves: [['6', '집계', ORANGE, 0.3, 1.6], ['2', 'bulk', BLUE, 0.9, 2.2], ['3', null, BLUE, 2.2, 2.8], ['4', null, BLUE, 2.8, 3.4]],
+      state: () => ({ q: 4 }),
+      after: stampAt('마스터 후보는 경로 밖', 'info', 3.6),
+    }],
+  });
+
+  flowFig('scaleout', {
+    opts: { four: true }, sec: 5.5, base: ['1', '2', '3', '4'],
+    scenes: [
+      { note: 'node-4가 클러스터에 합류하면 마스터가 균형을 다시 계산해 R0를 node-4로 옮기기로 한다.',
+        moves: [['6', '검색', PURPLE, 0.3, 1.5]],
+        state: (t) => ({ n4: ease(t, 1.6, 2.4), r4: 0, lit: t > 2.6 && t < 4.6 ? ['MA'] : [], base: ['1', '2', '3', '4', '6'] }),
+        after: stampAt('마스터가 균형 재계산', 'info', 3.0) },
+      { note: '피어 복구: node-3의 R0가 세그먼트 파일을 node-4로 보낸다. 그동안 검색은 node-3의 R0가 받는다.',
+        moves: [['m', '40MB/s', ORANGE, 0.4, 2.4], ['6', '검색', PURPLE, 2.0, 3.2]],
+        state: (t) => ({ r4: 1, r4dash: t < 3.6, r4note: t < 3.6 ? '복구 중' : 'in-sync', seg: [3, 3, Math.round(3 * ease(t, 0.4, 3.4))], base: ['1', '2', '3', '4', '6'] }),
+        after: stampAt('복사 중에도 요청을 받음', 'info', 3.8) },
+      { note: '전환: R0 위치가 node-4로 바뀌고 검색이 새 복사본으로 간다. node-3의 원본은 지운다.',
+        moves: [['6.4', '검색', PURPLE, 0.8, 2.2]],
+        state: () => ({ r4: 1, r4note: 'in-sync', seg: [3, 0, 3], r0: 'gone', base: ['1', '2', '3', '6.4'] }),
+        after: stampAt('요청 끊김 없이 전환', 'ok', 2.6) },
+    ],
+  });
+
+  // refresh 1 s against 30 s over the same 30 seconds of writes; one figure second is five real seconds.
+  each('interval', (root) => {
+    const SEC = 7, notes = ['refresh 1초: 30초 동안 세그먼트가 샤드마다 30개 생기고 병합이 이를 다시 읽어 합친다.', 'refresh 30초: 세그먼트는 30초에 하나다. 대신 새 문서는 최대 30초 늦게 검색된다.'];
+    hwa.scene(root, {
+      height: 322, still: SEC, notes, demo: { modes: ['refresh 1초', 'refresh 30초'], sec: SEC, hold: 2.5 },
+      frame: (ctx, w, h, time, say, ui) => {
+        const m = ui.mode, run = time - ui.runAt, T = topo(w), P = paths(T), s = Math.min(30, run * 5), every = m ? 30 : 1;
+        const made = Math.floor(s / every + 1e-9);
+        drawGroups(ctx, T);
+        ['1', '2', '3', '4', '6'].forEach((k) => C.line(ctx, P[k], LINE, 1));
+        ['5', 'r'].forEach((k) => C.line(ctx, P[k], BLUE[2], 1.6));
+        drawTopo(ctx, T, { segText: `새 ${made}개`, q: 3 });
+        const ph = (time % 0.6) / 0.6;
+        if (s < 30) { dot(ctx, at(P[2], ph), U.blue, 3.5); dot(ctx, at(P[3], ph), U.blue, 3.5); }
+        // Timeline of 30 s with one tick per refresh.
+        const x0 = T.N1.x, x1 = w - 4, ty = 276, X = (v) => x0 + (x1 - x0) * v / 30;
+        C.text(ctx, '0초', x0, ty + 14, { size: 9, base: 'middle' });
+        C.text(ctx, '30초', x1, ty + 14, { size: 9, align: 'right', base: 'middle' });
+        C.text(ctx, 'refresh', 0, ty, { size: 9, base: 'middle' });
+        C.line(ctx, [[x0, ty], [x1, ty]], LINE, 1);
+        ctx.fillStyle = '#94a3b8'; ctx.fillRect(x0, ty - 1.5, X(s) - x0, 3);
+        for (let k = 1; k <= made; k++) { const x = X(k * every); C.line(ctx, [[x, ty - 6], [x, ty + 6]], U.accent, 1.5); }
+        C.stamp(ctx, w / 2, h - 14, m ? '새 세그먼트 1개, 최대 30초 늦게 검색' : '30초 동안 새 세그먼트 30개', 'info', (run - 6.2) / 0.4);
+        say(notes[m]);
       },
     });
   });

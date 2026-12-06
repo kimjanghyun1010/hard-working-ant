@@ -1,4 +1,4 @@
-// Redis post: write path, resync, failover, single-thread queue demo, expiry, fork copy-on-write.
+// Redis post: overview map of the write path, per-step figures, and WAIT and min-replicas on the same frame.
 (() => {
   const U = hwa.ui, C = hwa.cv;
   const ease = (t, a, b) => hwa.smooth((t - a) / (b - a));
@@ -394,5 +394,114 @@
         say(`${cur + 1}단계: ${ST[cur]}. 메모리 ${pages} 페이지.`);
       },
     });
+  });
+
+  // ---- One frame for the whole write path: app, primary, replica, Sentinel. Overview, WAIT and min-replicas share it.
+  const cx = (b) => b.x + b.w / 2, cy = (b) => b.y + b.h / 2, NUM = '①②③④⑤⑥';
+  const topo = (w, top = 0) => {
+    const sm = w < 480, kw = sm ? 52 : 76, gx = kw + 14, gw = w - gx, gap = 18, bw = (gw - 20 - 2 * gap) / 3;
+    const y1 = top + 64, y2 = top + 132, y3 = top + 214;
+    const Q = { x: gx + 10, y: y1, w: bw, h: 44 }, T = { ...Q, x: Q.x + bw + gap }, M = { ...Q, x: Q.x + 2 * (bw + gap) };
+    return {
+      sm, top, Q, T, M, B: { ...T, y: y2, h: 36 }, F: { ...M, y: y2, h: 36 },
+      G: { x: gx, y: top + 20, w: gw, h: y2 + 50 - top - 20 },
+      A: { x: 0, y: y1, w: kw, h: 44 }, S: { x: 0, y: y3, w: Q.x + bw / 2, h: 40 }, R: { x: T.x, y: y3, w: w - T.x, h: 40 },
+    };
+  };
+  const paths = (K) => {
+    const { A, Q, T, M, B, F, R, S, G } = K, y = cy(A), up = K.top + 50;
+    return {
+      in: [[A.x + A.w, y], [Q.x, y]], pick: [[Q.x + Q.w, y], [T.x, y]], put: [[T.x + T.w, y], [M.x, y]],
+      log: [[cx(T), T.y + T.h], [cx(T), B.y]], ok: [[cx(T), T.y], [cx(T), up], [cx(A), up], [cx(A), A.y]],
+      stream: [[cx(B), B.y + B.h], [cx(B), R.y]], fork: [[cx(M), M.y + M.h], [cx(M), F.y]], rdb: [[cx(F), F.y + F.h], [cx(F), R.y]],
+      promote: [[S.x + S.w, cy(S)], [R.x, cy(S)]], ping: [[Q.x + 14, S.y], [Q.x + 14, G.y + G.h]], ask: [[cx(A), A.y + A.h], [cx(A), S.y]],
+    };
+  };
+  // Groups go under the paths, boxes over them.
+  const drawFrame = (ctx, K, { sub = {}, down = '' } = {}) => {
+    const o = { size: K.sm ? 10 : 11, subSize: 9 };
+    unit(ctx, K.A, '앱', sub.A || '', { ...o, subColor: ORANGE[1] });
+    unit(ctx, K.Q, '수신 버퍼', '소켓', o);
+    unit(ctx, K.T, '메인 스레드', '하나씩 실행', o);
+    unit(ctx, K.M, '키 공간', '메모리', o);
+    unit(ctx, K.B, '복제 백로그', K.sm ? '1MB' : '원형 버퍼 1MB', o);
+    unit(ctx, K.F, 'fork 자식', 'RDB 생성', o);
+    unit(ctx, K.S, 'Sentinel', '3대', o);
+    if (down) downUnit(ctx, K.R, '레플리카', down, o.size);
+    else unit(ctx, K.R, '레플리카', sub.R || '', o);
+  };
+  const num = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+
+  each('overview', (root) => {
+    hwa.scene(root, {
+      height: 262, fixed: true,
+      frame: (ctx, w) => {
+        const K = topo(w), P = paths(K), mid = (p) => at(p, 0.5);
+        C.group(ctx, K.G.x, K.G.y, K.G.w, K.G.h, '프라이머리');
+        ['in', 'pick', 'put', 'log', 'stream'].forEach((k) => C.arrow(ctx, P[k], 1, U.blue, { width: 1.8 }));
+        C.arrow(ctx, P.ok, 1, U.purple, { width: 1.8 });
+        ['fork', 'rdb'].forEach((k) => C.arrow(ctx, P[k], 1, ORANGE[1], { width: 1.8 }));
+        C.arrow(ctx, P.promote, 1, U.strong, { width: 1.8 });
+        C.arrow(ctx, P.ping, 1, U.muted, { width: 1.2, dash: [3, 3] });
+        C.arrow(ctx, P.ask, 1, U.muted, { width: 1.2, dash: [3, 3] });
+        drawFrame(ctx, K);
+        const [px, py] = mid(P.ping), [ax, ay] = mid(P.ask);
+        C.text(ctx, 'PING', px + 5, py, { size: 9, base: 'middle' });
+        if (!K.sm) C.text(ctx, '주소 묻기', ax + 5, ay, { size: 9, base: 'middle' });
+        const off = ([x, y], dx, dy) => [x + dx, y + dy];
+        num(ctx, off(mid(P.in), 0, -12), 1, U.blue);
+        num(ctx, off(mid(P.put), 0, -12), 2, U.blue);
+        num(ctx, mid(P.ok), 3, U.purple);
+        num(ctx, off(mid(P.stream), 14, 0), 4, U.blue);
+        num(ctx, off(mid(P.rdb), 14, 0), 5, ORANGE[1]);
+        num(ctx, off(mid(P.promote), 0, -12), 6, U.strong);
+      },
+    });
+  });
+
+  // WAIT and min-replicas replay one write on the same frame. beats = [path, chip, colour, from, to, reversed].
+  const altFig = (id, { sec, pill, beats, metric, sub = () => ({}), down = '', stamp, say: line }) => each(id, (root) => {
+    const HOLD = 2.5;
+    hwa.scene(root, {
+      height: 290, still: sec,
+      frame: (ctx, w, h, time, say) => {
+        const t = Math.min(sec, time % (sec + HOLD)), K = topo(w, 26), P = paths(K);
+        C.pill(ctx, 0, 0, pill);
+        C.text(ctx, metric(t), w, 11.5, { size: 10, weight: 700, color: U.text, align: 'right', base: 'middle' });
+        C.group(ctx, K.G.x, K.G.y, K.G.w, K.G.h, '프라이머리');
+        Object.values(P).forEach((p) => C.line(ctx, p, LINE, 1));
+        drawFrame(ctx, K, { sub: sub(t), down });
+        beats.forEach(([k, s, col, a, b, rev]) => {
+          if (t <= a || t >= b) return;
+          const p = rev ? P[k].slice().reverse() : P[k];
+          tag(ctx, s, ...at(p, ease(t, a, b)), col, { size: 9, h: 16 });
+        });
+        C.stamp(ctx, w / 2, K.G.y + K.G.h + 16, stamp[0], stamp[1], ease(t, sec - 0.6, sec - 0.2));
+        say(line(t));
+      },
+    });
+  });
+  altFig('wait', {
+    sec: 7.8, pill: 'WAIT 1 100',
+    beats: [
+      ['in', 'SET', BLUE, 0, 0.8], ['pick', 'SET', BLUE, 0.8, 1.3], ['put', 'SET', BLUE, 1.3, 1.8], ['log', 'SET', BLUE, 1.8, 2.3],
+      ['ok', '+OK', PURPLE, 2.3, 3.2], ['in', 'WAIT', BLUE, 3.4, 4.2], ['pick', 'WAIT', BLUE, 4.2, 4.7],
+      ['stream', 'SET', BLUE, 4.8, 5.6], ['stream', 'ACK', PURPLE, 5.7, 6.4, true], ['ok', '1', PURPLE, 6.5, 7.3],
+    ],
+    metric: (t) => `레플리카 확인 ${t > 6.4 ? 1 : 0}대`,
+    sub: (t) => ({ A: t > 4.2 && t < 7.3 ? '응답 대기' : '', R: `offset ${t > 5.6 ? 1024 : 1000}` }),
+    stamp: ['레플리카 1대 확인', 'info'],
+    say: (t) => (t < 3.4 ? 'SET은 레플리카를 기다리지 않고 +OK로 응답된다.' : '앱이 WAIT을 보내고 레플리카 1대가 확인할 때까지 최대 100ms 기다린다.'),
+  });
+  altFig('minrep', {
+    sec: 4.6, pill: 'min-replicas-to-write 1',
+    beats: [['in', 'SET', BLUE, 0, 0.8], ['pick', 'SET', BLUE, 0.8, 1.4], ['ok', '오류', RED, 1.8, 2.8]],
+    metric: () => '10초 안에 확인한 레플리카 0대',
+    down: '확인 없음',
+    stamp: ['쓰기 거절', 'bad'],
+    say: () => '10초 안에 확인을 보낸 레플리카가 없어 프라이머리가 SET을 실행하지 않고 오류로 거절한다.',
   });
 })();

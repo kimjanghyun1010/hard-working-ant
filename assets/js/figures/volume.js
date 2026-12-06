@@ -1,4 +1,5 @@
-// Volume post: storage stack, Kubernetes hostPath, CSI steps, zonal disks, Longhorn, HDD vs SSD reads, SATA vs NVMe queues, DAS/iSCSI/VM volume paths, RAID layouts, rebuild time, LVM linear vs striped.
+// Volume post: overview map and alternatives on one frame, storage stack, pod volumes, CSI, zones, Longhorn, NFS, S3,
+// HDD vs SSD reads, SATA vs NVMe queues, DAS/iSCSI/VM volumes, RAID layouts, LVM linear vs striped.
 (() => {
   const U = hwa.ui, C = hwa.cv, TAU = Math.PI * 2;
   const ease = (t, a, b) => hwa.smooth((t - a) / (b - a));
@@ -770,5 +771,127 @@
         say(notes[i]);
       },
     });
+  });
+
+  // ---- One frame for the whole write path: pod, kernel layers, cable, disk shelf. Overview and alternatives share it.
+  const NUMS = '①②③④⑤⑥⑦⑧';
+  const midX = (b) => b.x + b.w / 2, midY = (b) => b.y + b.h / 2;
+  const topo = (w) => {
+    const small = w < 480, cl = small ? 72 : 118, cm = small ? 84 : 140, gc = small ? 28 : 72;
+    const mx = 10 + cl + (small ? 20 : 56), row = (k) => 40 + k * 66, card = (x, k, bw) => ({ x, y: row(k), w: bw, h: 44 });
+    const N = { x: 0, y: 0, w: mx + cm + 10, h: 236 }, R = { x: mx + cm + 10 + gc, y: 0, w: w - mx - cm - 10 - gc, h: 236 };
+    return { small, N, R, row, gx: N.w + gc / 2, P: card(10, 0, cl), K: card(10, 2, cl), FS: card(mx, 0, cm), LV: card(mx, 1, cm), RD: card(mx, 2, cm), Q: card(R.x + 8, 2, R.w - 16) };
+  };
+  // Shelf cards: four disks in a 2x2 grid above the queue, one tall card, or a column of three.
+  const slots = (T, n) => {
+    const { R, row } = T, dw = (R.w - 22) / 2;
+    if (n === 4) return [0, 1, 2, 3].map((k) => ({ x: R.x + 8 + (k % 2) * (dw + 6), y: row(k >> 1), w: dw, h: 44 }));
+    if (n === 1) return [{ x: R.x + 8, y: row(0), w: R.w - 16, h: row(1) + 44 - row(0) }];
+    return [...Array(n)].map((_, k) => ({ x: R.x + 8, y: row(k), w: R.w - 16, h: 44 }));
+  };
+  // Groups go under the paths, cards over them.
+  const drawGroups = (ctx, T, shelf = '디스크 선반', node = '노드') => {
+    C.group(ctx, T.N.x, T.N.y, T.N.w, T.N.h, node);
+    C.group(ctx, T.R.x, T.R.y, T.R.w, T.R.h, shelf);
+  };
+  const drawTopo = (ctx, T, { names = {}, dim = [], hide = [], disks = ['HDD 1', 'HDD 2', 'HDD 3', 'HDD 4'], lit = [], heads = true } = {}) => {
+    const s = T.small, def = {
+      P: ['파드', '/data'], K: [s ? 'CSI' : 'CSI 플러그인', s ? '마운트' : '포맷, 마운트'], FS: ['파일시스템', 'ext4, XFS'],
+      LV: ['LVM', s ? 'linear' : 'LV, VG, PV'], RD: ['RAID', s ? 'RAID 10' : 'md, RAID 카드'], Q: ['명령 큐', 'SATA, NVMe'],
+    };
+    if (heads) { C.text(ctx, '사용자 공간', T.P.x, 31, { size: 9, base: 'middle' }); C.text(ctx, '커널', T.FS.x, 31, { size: 9, base: 'middle' }); }
+    Object.keys(def).forEach((k) => {
+      if (hide.includes(k)) return;
+      const [n, sub] = names[k] || def[k], b = T[k];
+      if (!dim.includes(k)) return unit(ctx, b, n, sub, { size: 10, subSize: 9, lit: lit.includes(k) });
+      C.box(ctx, b.x, b.y, b.w, b.h, { fill: 'transparent', dash: [3, 3], r: 7 });
+      C.text(ctx, n, midX(b), midY(b), { size: 10, color: '#adb5bd', align: 'center', base: 'middle' });
+    });
+    slots(T, disks.length).forEach((b, k) => unit(ctx, b, disks[k], null, { size: 9, lit: lit.includes(k) }));
+  };
+  const badge = (ctx, [x, y], n) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = U.blue; ctx.fill();
+    C.text(ctx, NUMS[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+
+  // Overview: the eight steps of one 4KB write as a numbered map.
+  each('overview', (root) => {
+    hwa.scene(root, {
+      height: 244, fixed: true,
+      frame: (ctx, w, h, time, say) => {
+        const T = topo(w), { P, K, FS, LV, RD, Q } = T, D = slots(T, 4);
+        drawGroups(ctx, T);
+        const p1 = [[P.x + P.w, midY(P)], [FS.x, midY(FS)]], p2 = [[midX(K), K.y], [midX(K), P.y + P.h]];
+        const down = (a, b) => [[midX(a), a.y + a.h], [midX(a), b.y]];
+        [p1, p2, down(FS, LV), down(LV, RD), [[RD.x + RD.w, midY(RD)], [Q.x, midY(Q)]], ...[2, 3].map((k) => [[midX(D[k]), Q.y], [midX(D[k]), D[k].y + D[k].h]])]
+          .forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        drawTopo(ctx, T, { lit: [2, 3] });
+        C.text(ctx, T.small ? 'SAS' : 'SAS, iSCSI', T.gx, midY(RD) + 12, { size: 9, align: 'center', base: 'middle' });
+        const corner = (b) => [b.x + b.w - 2, b.y - 2];
+        [[midX({ x: p1[0][0], w: p1[1][0] - p1[0][0] }), midY(P) - 12], [midX(K) + 12, (K.y + P.y + P.h) / 2], corner(FS), corner(LV), corner(RD), [T.gx, midY(RD) - 12], corner(Q), corner(D[3])]
+          .forEach((p, i) => badge(ctx, p, i + 1));
+        say('파드가 /data에 쓴 4KB가 파일시스템, LVM, RAID를 지나 SAS 케이블로 디스크 선반의 명령 큐에 들어가고 디스크 두 장에 기록된다.');
+      },
+    });
+  });
+
+  // Alternatives replay one write on the overview frame. paths(T) -> [[points, colour, chip label]].
+  const altFig = (id, { height = 248, shelf, node, opts, paths, extra, note }) => each(id, (root) => {
+    const SEC = 5, HOLD = 2;
+    hwa.scene(root, {
+      height, still: SEC,
+      frame: (ctx, w, h, time, say) => {
+        const T = topo(w), k = hwa.smooth(Math.min(1, (time % (SEC + HOLD)) / SEC)), list = paths(T);
+        drawGroups(ctx, T, shelf(T), node);
+        if (extra) extra(ctx, T);
+        list.forEach(([p, c]) => C.line(ctx, p, c[2], 1.5));
+        drawTopo(ctx, T, opts(T));
+        // The chip stops 20px short of the card so it never covers the card's name.
+        const span = (p) => p.slice(1).reduce((a, q, i) => a + Math.hypot(q[0] - p[i][0], q[1] - p[i][1]), 0);
+        list.forEach(([p, c, s]) => tag(ctx, s, ...at(p, k * (1 - 20 / span(p))), c, { size: 9 }));
+        say(note);
+      },
+    });
+  });
+  const pod2 = (T) => ({ x: T.FS.x, y: 256, w: T.FS.w, h: 32 });
+  altFig('shared', {
+    height: 300, node: '노드 1', shelf: () => 'NFS 서버',
+    extra: (ctx, T) => { C.group(ctx, 0, 248, T.N.w, 48, '노드 2', 276); unit(ctx, pod2(T), '파드', null, { size: 10 }); },
+    opts: (T) => ({ names: { FS: [T.small ? 'NFS' : 'NFS 클라이언트', null], Q: ['/export', T.small ? null : 'PVC마다 하위 디렉터리'] }, dim: ['LV', 'RD'], lit: ['Q'], heads: false }),
+    paths: (T) => {
+      const { P, FS, Q, gx } = T, b = pod2(T);
+      return [
+        [[[P.x + P.w, midY(P)], [FS.x, midY(FS)], [FS.x + FS.w, midY(FS)], [gx, midY(FS)], [gx, midY(Q)], [Q.x, midY(Q)]], BLUE, '4KB'],
+        [[[b.x + b.w, midY(b)], [midX(Q), midY(b)], [midX(Q), Q.y + Q.h]], PURPLE, '4KB'],
+      ];
+    },
+    note: '공유 스토리지: 노드 1과 노드 2의 파드가 네트워크 너머 NFS 서버의 같은 디렉터리에 쓴다.',
+  });
+  altFig('replicated', {
+    node: '노드 1', shelf: (T) => (T.small ? '노드 디스크' : '노드마다 디스크'),
+    opts: (T) => ({ names: { RD: [T.small ? '엔진' : 'Longhorn 엔진', T.small ? null : 'RAID 자리'] }, hide: ['Q'], disks: ['R1 노드 1', 'R2 노드 2', 'R3 노드 3'], lit: ['RD'], heads: false }),
+    paths: (T) => {
+      const { P, FS, RD, gx } = T, base = [[P.x + P.w, midY(P)], [FS.x, midY(FS)], [midX(FS), midY(FS)], [midX(FS), midY(RD)], [RD.x + RD.w, midY(RD)], [gx, midY(RD)]];
+      return slots(T, 3).map((d) => [[...base, [gx, midY(d)], [d.x, midY(d)]], BLUE, '4KB']);
+    },
+    note: '분산 스토리지: RAID 자리의 Longhorn 엔진이 쓰기를 서로 다른 노드의 레플리카 3개에 보낸다.',
+  });
+  altFig('s3', {
+    shelf: (T) => (T.small ? '버킷' : '버킷 logs-archive'),
+    opts: (T) => ({ names: { P: ['파드', T.small ? 'SDK' : 'SDK로 HTTP'] }, dim: ['K', 'FS', 'LV', 'RD'], hide: ['Q'], disks: [10, 11, 12].map((x) => (T.small ? `T${x}.log.gz` : `app-2026-12-03T${x}.log.gz`)), lit: [2], heads: false }),
+    paths: (T) => {
+      const { P, gx } = T, d = slots(T, 3)[2];
+      return [[[[midX(P), P.y], [midX(P), 26], [gx, 26], [gx, midY(d)], [d.x, midY(d)]], BLUE, 'PUT']];
+    },
+    note: '오브젝트 스토리지: 앱이 볼륨과 파일시스템을 거치지 않고 HTTP PUT으로 한 시간 묶음 객체를 통째로 올린다.',
+  });
+  altFig('cloud', {
+    shelf: () => '존 a',
+    opts: (T) => ({ names: { Q: ['IOPS 상한', T.small ? '3,000부터' : 'gp3 3,000부터'] }, dim: ['RD'], disks: [T.small ? 'EBS gp3' : 'EBS gp3 100Gi'], lit: [0] }),
+    paths: (T) => {
+      const { P, FS, LV, Q, gx } = T, d = slots(T, 1)[0];
+      return [[[[P.x + P.w, midY(P)], [FS.x, midY(FS)], [midX(FS), midY(FS)], [midX(FS), midY(LV)], [LV.x + LV.w, midY(LV)], [gx, midY(LV)], [gx, midY(Q)], [midX(Q), midY(Q)], [midX(Q), d.y + d.h]], BLUE, '4KB']];
+    },
+    note: '클라우드 볼륨: RAID와 디스크 선반 대신 존 a의 EBS 볼륨을 네트워크로 붙인다. 쓰기는 볼륨의 IOPS 상한을 지난다.',
   });
 })();

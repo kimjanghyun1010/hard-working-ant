@@ -1,4 +1,4 @@
-// Container post figures, in post order: VM and container, root switch, namespaces, cgroup, image layers, OverlayFS, copy-up.
+// Container post figures: per-step animations, then one shared frame (topo) for the overview map and the alternatives.
 (() => {
   const U = hwa.ui, C = hwa.cv, TAU = Math.PI * 2;
   const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -56,7 +56,7 @@
   };
   const tl = (id, scenes, { SEC = 7, HOLD = 1.8, LH = 46, demo } = {}) => each(id, (root) => {
     const maxL = Math.max(...scenes.map((s) => s.lanes.length)), n = scenes.length;
-    const D = demo && { ...demo, sec: SEC + 0.5, hold: 2.5 }, still = D ? (n - 1) * (D.sec + D.hold) + D.sec : (n - 1) * (SEC + HOLD) + SEC;
+    const D = demo && { ...demo, sec: SEC + 0.5, hold: 2.5 }, still = D ? (n - 1) * (D.sec + D.hold) + D.sec : (n - 1) * (SEC + HOLD) + SEC + 0.5;
     hwa.scene(root, {
       height: 44 + maxL * LH + 30, still,
       scenes: n > 1 && !demo ? hwa.loopScenes(SEC, HOLD, n) : undefined,
@@ -404,5 +404,135 @@
     { pill: '설정 파일 4KB', tone: 'ok', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 1, 'copy', ''], [1, 1, 6, 'write', '']], event: [0, 'open()'], stamp: ['1ms 안에 끝남', 'ok'], say: '4KB 파일은 복사가 1ms도 안 걸려 바로 쓴다.' },
     { pill: 'DB 파일 2GB', tone: 'bad', span: 2400, lanes: ['복사', '앱의 쓰기'], ticks: [[1000, '1초'], [2000, '2초']], segs: [[0, 0, 2000, 'copy', '2GB copy-up'], [1, 2000, 2010, 'write', '']], arcs: [[1, 0, 2000, 'late', '쓰기 대기']], event: [0, 'open()'], stamp: ['첫 쓰기 2초 대기', 'bad'], say: '2GB 파일은 한 바이트를 고쳐도 2GB를 upperdir에 복사하는 약 2초 동안 쓰기가 기다린다.' },
   ], { SEC: 5, demo: { modes: ['설정 파일 4KB', 'DB 파일 2GB'] } });
+
+  // A PID 1 without a SIGTERM handler: docker stop waits its default 10 s, then SIGKILL.
+  tl('container-pid1', [
+    { pill: 'docker stop', tone: 'bad', span: 12000, lanes: ['앱 (PID 1)', 'docker stop'], ticks: [[5000, '5초'], [10000, '10초 SIGKILL']], segs: [[0, 0, 10000, 'a', 'SIGTERM 무시, 계속 실행']], arcs: [[1, 0, 10000, 'late', '10초 대기']], event: [0, 'SIGTERM'], stamp: ['10초 뒤 SIGKILL로 끝남', 'bad'], say: '핸들러 없는 PID 1에는 SIGTERM이 닿지 않는다. docker stop은 10초를 기다린 뒤 SIGKILL로 끝낸다.' },
+  ], { SEC: 6 });
+
+  // ---- One frame for the whole setup: runtime, host kernel, container and disk. Overview and alternatives share it.
+  const NUM = '①②③④⑤⑥', LINK = '#cbd5e1', bx = (b) => b.x + b.w / 2, by = (b) => b.y + b.h / 2;
+  const topo = (w) => {
+    const small = w < 480, g = small ? 22 : 48, rw = small ? 56 : 112, kx = rw + g;
+    const kw = Math.round((w - kx - g) * 0.55), ox = kx + kw + g, ow = w - ox, cw = ow - (small ? 22 : 30), row = (j) => 42 + j * 52;
+    const kc = (j) => ({ x: kx + 10, y: row(j), w: kw - 20, h: 40 }), oc = (j) => ({ x: ox + 10, y: row(j), w: cw, h: 40 });
+    return {
+      w, small, top: 8, gapY: 202,
+      RT: { x: 0, y: row(0), w: rw, h: row(1) + 40 - row(0) },
+      K: { x: kx, y: 18, w: kw, h: 178 }, CT: { x: ox, y: 18, w: ow, h: 178 }, D: { x: 0, y: 208, w, h: 60 },
+      NS: kc(0), CG: kc(1), OV: kc(2), APP: oc(0), MID: oc(1), ROOT: oc(2),
+      LY: { x: kx + 10, y: 218, w: kw - 20, h: 40 }, UP: { x: ox + 10, y: 218, w: cw, h: 40 },
+    };
+  };
+  // Groups go under the paths, cards over them.
+  const drawGroups = (ctx, T, ct = '컨테이너') => {
+    C.group(ctx, T.K.x, T.K.y, T.K.w, T.K.h, '호스트 커널');
+    C.group(ctx, T.CT.x, T.CT.y, T.CT.w, T.CT.h, ct);
+    C.group(ctx, T.D.x, T.D.y, T.D.w, T.D.h, '디스크');
+  };
+  const LABEL = (s) => ({
+    RT: ['런타임', 'runc'], NS: ['namespace', s ? null : '보이는 범위'], CG: ['cgroup', s ? null : '쓰는 양'], OV: ['OverlayFS', s ? null : '레이어 겹치기'],
+    APP: ['앱', 'PID 1'], ROOT: ['/', 'merged'], LY: ['이미지 레이어', 'lowerdir'], UP: ['upperdir', s ? null : '쓰기 레이어'],
+  });
+  const drawCards = (ctx, T, over = {}, { lit = [], dim = [] } = {}) => Object.entries({ ...LABEL(T.small), ...over }).forEach(([id, [t, s]]) =>
+    C.card(ctx, { ...T[id], t, s, size: T.small ? 11 : 12 }, { lit: lit.includes(id), dim: dim.includes(id) }));
+  const steps = (T) => {
+    const { RT, NS, CG, OV, APP, ROOT, LY } = T, rx = RT.x + RT.w;
+    return [
+      [[rx, by(NS)], [NS.x, by(NS)]],
+      [[rx, by(CG)], [CG.x, by(CG)]],
+      [[bx(LY), LY.y], [bx(OV), OV.y + OV.h]],
+      [[OV.x + OV.w, by(OV)], [ROOT.x, by(ROOT)]],
+      [[bx(ROOT), ROOT.y], [bx(APP), APP.y + APP.h]],
+      [[bx(RT), RT.y], [bx(RT), T.top], [APP.x + APP.w - 14, T.top], [APP.x + APP.w - 14, APP.y]],
+    ];
+  };
+  const upPath = (T, to = T.OV) => [[bx(T.UP), T.UP.y], [bx(T.UP), T.gapY], [to.x + to.w - 16, T.gapY], [to.x + to.w - 16, to.y + to.h]];
+  const num = (ctx, [x, y], n) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = U.blue; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  const end = (pts, k) => C.pathAt(pts, k).slice(-1)[0];
+  // Moving chip with its label above the dot, or below it near the top edge.
+  const chip = (ctx, pts, k, s, color = U.blue) => {
+    if (k <= 0 || k >= 1) return;
+    const [x, y] = end(pts, k), right = x > ctx.canvas.clientWidth - 70;
+    ball(ctx, [x, y], color);
+    C.text(ctx, s, right ? x - 8 : x + 8, y < 24 ? y + 14 : y - 11, { size: 10, weight: 700, color, align: right ? 'right' : 'left', base: 'middle' });
+  };
+
+  each('container-overview', (root) => hwa.scene(root, {
+    height: 272, fixed: true,
+    frame: (ctx, w) => {
+      const T = topo(w), P = steps(T);
+      drawGroups(ctx, T);
+      C.arrow(ctx, upPath(T), 1, '#94a3b8', { width: 1.4 });
+      P.forEach((p) => C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+      drawCards(ctx, T);
+      [[0, -12], [0, -12], [-13, 0], [0, -12], [13, 0]].forEach(([dx, dy], j) => { const [x, y] = end(P[j], 0.5); num(ctx, [x + dx, y + dy], j + 1); });
+      num(ctx, end(P[5], 0.5), 6);
+    },
+  }));
+
+  // Alternatives replay one action on the same frame; demo plays the default and the alternative as two modes.
+  const alt = (id, { sec = 5, hold = 2.5, modes, notes, draw }) => each(id, (root) => hwa.scene(root, {
+    height: 304, still: (modes ? (modes.length - 1) * (sec + hold) : 0) + sec + 0.5, notes,
+    demo: modes && { modes, sec, hold },
+    frame: (ctx, w, h, time, say, ui) => {
+      const run = modes ? time - ui.runAt : time % (sec + hold), m = modes ? ui.mode : 0;
+      draw(ctx, topo(w), clamp(run / sec), m, (run - sec) / 0.4);
+      if (notes) say(notes[m]);
+    },
+  }));
+  alt('container-volume', {
+    modes: ['upperdir에 쓰기', '볼륨에 쓰기'],
+    notes: ['앱이 쓴 파일은 merged와 OverlayFS를 지나 upperdir에 쌓인다. docker rm 하면 함께 지워진다.', '볼륨 경로에 쓴 파일은 OverlayFS를 거치지 않고 호스트 디렉터리에 바로 간다. 컨테이너를 지워도 남는다.'],
+    draw: (ctx, T, k, m, sk) => {
+      const { APP, ROOT, OV, UP, CT } = T, ox = OV.x + OV.w - 16, ex = CT.x + CT.w - 6;
+      const p = m ? [[APP.x + APP.w, by(APP)], [ex, by(APP)], [ex, T.gapY], [bx(UP), T.gapY], [bx(UP), UP.y]]
+        : [[bx(APP), APP.y + APP.h], [bx(ROOT), ROOT.y], [ROOT.x, by(ROOT)], [OV.x + OV.w, by(OV)], [ox, by(OV)], ...upPath(T).reverse().slice(1)];
+      drawGroups(ctx, T);
+      C.line(ctx, p, LINK, 1.4);
+      drawCards(ctx, T, m ? { UP: ['볼륨', T.small ? null : '호스트 디렉터리'] } : {}, { lit: k >= 0.85 ? ['UP'] : [], dim: m ? ['OV', 'ROOT'] : [] });
+      chip(ctx, p, mv(k, 0.05, 0.85), 'write()');
+      C.stamp(ctx, T.w / 2, 287, m ? 'OverlayFS를 거치지 않고 남음' : 'docker rm 하면 함께 지워짐', m ? 'ok' : 'warn', sk);
+    },
+  });
+  alt('container-init', {
+    notes: ['docker stop의 SIGTERM이 PID 1인 tini에 닿는다. tini가 신호를 자식인 앱에 넘기고 앱은 바로 끝난다.'],
+    draw: (ctx, T, k, m, sk) => {
+      const { RT, APP, MID } = T, f1 = mv(k, 0.05, 0.5), f2 = mv(k, 0.55, 0.8), done = k >= 0.82;
+      const p1 = steps(T)[5], p2 = [[bx(APP), APP.y + APP.h], [bx(MID), MID.y]];
+      drawGroups(ctx, T);
+      C.line(ctx, p1, LINK, 1.4); C.line(ctx, p2, LINK, 1.4);
+      drawCards(ctx, T, { APP: ['tini', 'PID 1'], MID: ['앱', done ? '종료' : '자식'] }, { lit: f1 >= 1 && !done ? ['APP'] : [], dim: done ? ['MID'] : [] });
+      C.text(ctx, 'docker stop', 0, RT.y + RT.h + 14, { size: 9, weight: 600 });
+      chip(ctx, p1, f1, 'SIGTERM', U.red);
+      chip(ctx, p2, f2, 'SIGTERM', U.red);
+      C.stamp(ctx, T.w / 2, 287, '앱이 SIGTERM으로 바로 끝남', 'ok', sk);
+    },
+  });
+  alt('container-userns', {
+    notes: ['컨테이너 안의 UID 0이 user namespace를 지나 호스트에서는 권한 없는 UID 100000이 된다.'],
+    draw: (ctx, T, k, m, sk) => {
+      const { APP, NS } = T, f = mv(k, 0.1, 0.6), p = [[APP.x, by(APP)], [NS.x + NS.w, by(NS)]];
+      drawGroups(ctx, T);
+      C.line(ctx, p, LINK, 1.4);
+      drawCards(ctx, T, { APP: ['앱', 'root, UID 0'], NS: ['namespace', k >= 0.6 ? 'UID 0 → 100000' : 'user'] }, { lit: k >= 0.6 ? ['NS'] : [] });
+      chip(ctx, p, f, 'UID 0');
+      C.stamp(ctx, T.w / 2, 287, '호스트에서는 UID 100000', 'ok', sk);
+    },
+  });
+  alt('container-vm', {
+    notes: ['경량 VM 안의 앱이 부른 시스템 콜은 컨테이너마다 둔 게스트 커널이 먼저 받는다.'],
+    draw: (ctx, T, k, m, sk) => {
+      const { APP, MID } = T, f = mv(k, 0.1, 0.6), p = [[bx(APP), APP.y + APP.h], [bx(MID), MID.y]];
+      drawGroups(ctx, T, '경량 VM');
+      C.line(ctx, p, LINK, 1.4);
+      drawCards(ctx, T, { MID: ['게스트 커널', null] }, { lit: k >= 0.6 ? ['MID'] : [] });
+      chip(ctx, p, f, 'read()');
+      C.stamp(ctx, T.w / 2, 287, '게스트 커널이 먼저 받음', 'ok', sk);
+    },
+  });
 
 })();

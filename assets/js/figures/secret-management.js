@@ -287,4 +287,100 @@
         stamp: ['재시작 전까지 v1', 'warn'], say: 'Secret은 2분 뒤 바뀌지만 환경 변수는 파드가 시작할 때 정해져서 재시작 전까지 옛 값이다.' },
     ], { demo: { modes: ['파일로 읽기', '환경 변수로 읽기'] } });
   }
+
+  // ---- One frame for the whole path: git, Argo CD, ESO, the store, API server, etcd, kubelet and the pod.
+  const topo = (w) => {
+    const small = w < 480, gw = small ? 62 : 84, x0 = gw + (small ? 12 : 40), iw = w - x0 - 20;
+    const cw = Math.min(140, (iw - 2 * (small ? 12 : 28)) / 3), g = (iw - 3 * cw) / 2, col = (c) => x0 + 10 + c * (cw + g);
+    const b = (x, y, bw, h) => ({ x, y, w: bw, h }), c3 = col(2);
+    return {
+      CL: b(x0, 52, w - x0, 254), NODE: b(col(1) - 6, 136, c3 + cw - col(1) + 12, 162), POD: b(c3, 160, cw, 130),
+      store: b(col(1), 0, cw, 40), git: b(0, 80, gw, 40), argo: b(col(0), 80, cw, 40), eso: b(col(1), 80, cw, 40),
+      api: b(col(0), 186, cw, 36), etcd: b(col(0), 246, cw, 36), kube: b(col(1), 186, cw, 36),
+      file: b(c3 + 6, 186, cw - 12, 36), app: b(c3 + 6, 246, cw - 12, 36), kms: b(0, 186, gw, 36),
+    };
+  };
+  const mx = (b) => b.x + b.w / 2, my = (b) => b.y + b.h / 2;
+  // Edge -> points. The overview's six numbered steps carry n and a badge spot clear of the cards.
+  const edges = (T) => {
+    const { git, argo, eso, store, api, etcd, kube, file, app, kms } = T, ey = my(argo), ay = my(api);
+    return {
+      gitArgo: { p: [[git.w, ey], [argo.x, ey]], n: 1, at: [(git.w + argo.x) / 2, 68] },
+      argoEso: { p: [[argo.x + argo.w, ey], [eso.x, ey]], n: 2, at: [(argo.x + argo.w + eso.x) / 2, 68] },
+      esoStore: { p: [[mx(eso) - 6, eso.y], [mx(eso) - 6, store.y + store.h]], n: 3, at: [mx(eso) + 22, 60] },
+      storeEso: { p: [[mx(eso) + 6, store.y + store.h], [mx(eso) + 6, eso.y]] },
+      esoApi: { p: [[eso.x + 14, eso.y + eso.h], [eso.x + 14, 130], [mx(api), 130], [mx(api), api.y]], n: 4, at: [mx(api) + 14, 158] },
+      apiEtcd: { p: [[mx(api), api.y + api.h], [mx(api), etcd.y]] },
+      apiKube: { p: [[api.x + api.w, ay], [kube.x, ay]], n: 5, at: [(api.x + api.w + kube.x) / 2, 172] },
+      kubeFile: { p: [[kube.x + kube.w, ay], [file.x, ay]] },
+      fileApp: { p: [[mx(file), file.y + file.h], [mx(file), app.y]], n: 6, at: [mx(file) + 14, 234] },
+      argoStore: { p: [[argo.x + argo.w - 22, argo.y], [argo.x + argo.w - 22, 14], [store.x, 14]] },
+      storeArgo: { p: [[store.x, 26], [argo.x + argo.w - 10, 26], [argo.x + argo.w - 10, argo.y]] },
+      argoApi: { p: [[mx(argo), argo.y + argo.h], [mx(argo), api.y]] },
+      storeKube: { p: [[mx(store), store.y + store.h], [mx(kube), kube.y]] },
+      storeFile: { p: [[store.x + store.w, 20], [mx(file), 20], [mx(file), file.y]] },
+      apiKms: { p: [[api.x, ay - 6], [kms.x + kms.w, ay - 6]] },
+      kmsApi: { p: [[kms.x + kms.w, ay + 6], [api.x, ay + 6]] },
+    };
+  };
+  const BASE = { store: ['외부 저장소', 'company/dev'], git: ['git', 'ExternalSecret'], argo: ['Argo CD', 'repo-server'], eso: ['ESO', '컨트롤러'], api: ['API 서버', ''], etcd: ['etcd', ''], kube: ['kubelet', ''], file: ['볼륨 파일', '/etc/db'], app: ['앱', 'DB 접속'] };
+  const MAIN = [['gitArgo', 'ref'], ['argoEso', 'ref'], ['esoStore', 'ref'], ['storeEso', 'plain'], ['esoApi', 'plain'], ['apiEtcd', 'plain'], ['apiKube', 'plain'], ['kubeFile', 'plain'], ['fileApp', 'plain']];
+  const num = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, String(n), x, y + 0.5, { size: 10, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  // ghost draws the main path faintly under a step; nums lists the edges whose step number shows.
+  const mapFig = (id, { cards = {}, lines, nums = [], ghost = false, say }) => document.querySelectorAll(`[data-figure="${id}"]`).forEach((root) => {
+    hwa.scene(root, {
+      height: 310, fixed: true,
+      frame: (ctx, w, h, t, tell) => {
+        const T = topo(w), E = edges(T), cs = { ...BASE, ...cards };
+        C.group(ctx, T.CL.x, T.CL.y, T.CL.w, T.CL.h, '클러스터');
+        C.box(ctx, T.NODE.x, T.NODE.y, T.NODE.w, T.NODE.h, { fill: '#fff', dash: [4, 3] });
+        C.text(ctx, '노드', T.NODE.x + 8, T.NODE.y + 14, { size: 10, weight: 600 });
+        C.box(ctx, T.POD.x, T.POD.y, T.POD.w, T.POD.h, { fill: U.plot });
+        C.text(ctx, '파드', T.POD.x + 8, T.POD.y + 16, { size: 10, weight: 600 });
+        if (ghost) MAIN.forEach(([e]) => C.line(ctx, E[e].p, '#e2e8f0', 1.2));
+        lines.forEach(([e, k]) => C.arrow(ctx, E[e].p, 1, KIND[k][2], { width: 1.8 }));
+        Object.entries(cs).forEach(([key, c]) => c && node(ctx, { ...T[key], t: c[0], s: c[1] }, c[2] ? [c[1], c[2]] : null, false));
+        lines.forEach(([e, k]) => nums.includes(e) && E[e].n && num(ctx, E[e].at, E[e].n, KIND[k][2]));
+        const used = [...new Set([...lines.map((l) => l[1]), ...Object.values(cs).map((c) => c && c[2])])].filter((k) => NAME[k]);
+        used.forEach((k, i) => C.legend(ctx, 0, 300 - (used.length - 1 - i) * 16, [[NAME[k], KIND[k][2]]]));
+        tell(say);
+      },
+    });
+  });
+
+  mapFig('secret-management-overview', { lines: MAIN, nums: MAIN.map((l) => l[0]), say: 'git의 참조가 외부 저장소에서 평문이 되어 etcd, kubelet, 파드 볼륨을 거쳐 앱까지 가는 여섯 단계' });
+  mapFig('secret-management-step-1', { ghost: true, lines: [['gitArgo', 'ref']], nums: ['gitArgo'], cards: { git: ['git', 'ExternalSecret', 'ref'], argo: ['Argo CD', '참조', 'ref'] }, say: 'git에는 값 대신 참조만 있고 Argo CD가 그것을 읽는다' });
+  mapFig('secret-management-step-2', { ghost: true, lines: [['argoEso', 'ref']], nums: ['argoEso'], cards: { argo: ['Argo CD', '참조', 'ref'], eso: ['ESO', 'ExternalSecret', 'ref'] }, say: 'Argo CD가 ExternalSecret을 클러스터에 적용하고 ESO가 받는다' });
+  mapFig('secret-management-step-5', { ghost: true, lines: [['apiKube', 'plain'], ['kubeFile', 'plain']], nums: ['apiKube'], cards: { etcd: ['etcd', '평문', 'plain'], file: ['볼륨 파일', '평문', 'plain'] }, say: 'kubelet이 watch로 받은 Secret을 파드 볼륨 파일로 쓴다' });
+  mapFig('secret-management-step-6', { ghost: true, lines: [['fileApp', 'plain']], nums: ['fileApp'], cards: { file: ['볼륨 파일', '평문', 'plain'], app: ['앱', '평문', 'plain'] }, say: '앱이 볼륨 파일에서 비밀번호를 읽는다' });
+
+  const PLAIN_TAIL = [['apiEtcd', 'plain'], ['apiKube', 'plain'], ['kubeFile', 'plain'], ['fileApp', 'plain']];
+  mapFig('secret-management-alt-avp', {
+    lines: [['gitArgo', 'ref'], ['argoStore', 'ref'], ['storeArgo', 'plain'], ['argoApi', 'plain'], ...PLAIN_TAIL],
+    cards: { eso: null, git: ['git', 'values.yaml', 'ref'], argo: ['Argo CD', '평문, Redis', 'plain'], etcd: ['etcd', '평문', 'plain'] },
+    say: 'AVP는 repo-server가 저장소에서 값을 받아 Argo CD부터 평문을 쥔다',
+  });
+  mapFig('secret-management-alt-sealed', {
+    lines: [['gitArgo', 'enc'], ['argoEso', 'enc'], ['esoApi', 'plain'], ...PLAIN_TAIL],
+    cards: { store: null, git: ['git', 'SealedSecret', 'enc'], argo: ['Argo CD', '암호문', 'enc'], eso: ['Sealed Secrets', '개인키로 풂'], etcd: ['etcd', '평문', 'plain'] },
+    say: 'Sealed Secrets는 외부 저장소 없이 컨트롤러가 개인키로 암호문을 푼다',
+  });
+  mapFig('secret-management-alt-kms', {
+    lines: [...MAIN, ['apiKms', 'info'], ['kmsApi', 'enc']],
+    cards: { kms: ['KMS', 'KEK'], etcd: ['etcd', '암호문', 'enc'] },
+    say: 'KMS v2를 켜면 API 서버가 etcd에 쓰기 직전에 암호화하고 KEK는 클러스터 밖 KMS에 있다',
+  });
+  mapFig('secret-management-alt-csi', {
+    lines: [['gitArgo', 'ref'], ['storeKube', 'plain'], ['kubeFile', 'plain'], ['fileApp', 'plain']],
+    cards: { eso: null, file: ['볼륨 파일', '평문', 'plain'], etcd: ['etcd', '평문 없음'] },
+    say: 'CSI Driver는 kubelet이 파드 시작 때 저장소에서 값을 받아 파드 볼륨에만 둔다',
+  });
+  mapFig('secret-management-alt-vault', {
+    lines: [['storeFile', 'plain'], ['fileApp', 'plain']],
+    cards: { eso: null, store: ['Vault', '동적 계정'], file: ['Vault Agent', '메모리 볼륨', 'plain'], app: ['앱', '평문', 'plain'] },
+    say: 'Vault Agent가 파드 안에서 Vault의 동적 계정을 받아 메모리 볼륨에 파일로 쓴다',
+  });
 })();

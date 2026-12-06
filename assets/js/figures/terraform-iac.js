@@ -327,4 +327,109 @@
     });
   });
 
+  // ---- One frame for the whole run: tools on the left, backend in the middle, the cloud on the right.
+  const NUM = '①②③④⑤⑥', LINK = '#cbd5e1', READ = [1, 2];
+  const topo = (w) => {
+    const small = w < 480, LW = small ? 78 : 128, BW = small ? 72 : 130, g = small ? 14 : 44;
+    const P = { x: 0, y: 20, w: LW, h: 40 }, TF = { x: 0, y: 136, w: LW, h: 54 }, A = { x: 0, y: 214, w: LW, h: 40 };
+    const B = { x: LW + g, y: 70, w: BW, h: 54 }, S = { x: LW + g + 6, y: 92, w: BW - 12, h: 26 };
+    const G = { x: B.x + BW + g, y: 0, h: 266 };
+    G.w = w - G.x;
+    const IM = { x: G.x + 10, y: 24, w: G.w - 20, h: 32 }, VM = { x: G.x + 10, y: 106, w: G.w - 20, h: 152 };
+    const rw = (IM.w - 12) / 3, RES = ['VPC', '서브넷', '방화벽'].map((t, j) => ({ x: IM.x + j * (rw + 6), y: 66, w: rw, h: 30, t, size: 11 }));
+    const OS = { x: VM.x + 10, y: VM.y + 26, w: VM.w - 20, h: 34 }, CF = { x: VM.x + 10, y: 217, w: VM.w - 20, h: 34 };
+    return { small, P, TF, A, B, S, G, IM, VM, RES, OS, CF, rx: B.x + BW / 2 - 8, wx: B.x + BW / 2 + 8 };
+  };
+  // ① Packer, ② state read, ③ refresh, ④ apply, ⑤ state write, ⑥ Ansible.
+  const paths = (T) => {
+    const { P, TF, A, B, IM, VM, CF, rx, wx } = T, r = TF.x + TF.w, bb = B.y + B.h, py = P.y + P.h / 2, ay = A.y + A.h / 2;
+    return [
+      [[P.x + P.w, py], [IM.x, py]],
+      [[rx, bb], [rx, TF.y + 10], [r, TF.y + 10]],
+      [[VM.x, TF.y + 30], [r, TF.y + 30]],
+      [[r, TF.y + 42], [VM.x, TF.y + 42]],
+      [[r, TF.y + 20], [wx, TF.y + 20], [wx, bb]],
+      [[A.x + A.w, ay], [CF.x, ay]],
+    ];
+  };
+  const badges = (T) => {
+    const { P, TF, A, B, IM, VM, rx, wx } = T, bb = B.y + B.h, mx = (wx + VM.x) / 2;
+    return [
+      [(P.x + P.w + IM.x) / 2, P.y + P.h / 2 - 12], [rx - 12, (bb + TF.y + 10) / 2], [mx, TF.y + 18],
+      [mx, TF.y + 54], [wx + 12, bb + 8], [(A.x + A.w + VM.x) / 2, A.y + A.h / 2 - 12],
+    ];
+  };
+  const num = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  // Groups go under the paths, cards over them. on[j] is how far path j is drawn in colour; skip hides it.
+  const drawFrame = (ctx, T, { on = [], skip = [], lit = [], dim = [], img = '이미지', vm } = {}) => {
+    C.group(ctx, T.G.x, T.G.y, T.G.w, T.G.h, '클라우드');
+    C.group(ctx, T.B.x, T.B.y, T.B.w, T.B.h, 'backend');
+    C.box(ctx, T.VM.x, T.VM.y, T.VM.w, T.VM.h, { fill: '#fff' });
+    C.text(ctx, 'VM', T.VM.x + 10, T.VM.y + 17, { weight: 600, color: U.text });
+    paths(T).forEach((p, j) => {
+      if (skip.includes(j)) return;
+      const k = on[j] || 0;
+      C.line(ctx, p, LINK, 1.2);
+      if (k > 0) C.arrow(ctx, p, k, READ.includes(j) ? U.purple : U.blue, { width: 1.8 });
+    });
+    const card = (key, b) => C.card(ctx, b, { lit: lit.includes(key), dim: dim.includes(key) });
+    card('P', { ...T.P, t: 'Packer', s: '이미지 빌드' });
+    card('TF', { ...T.TF, t: 'Terraform', s: T.small ? '코드 .tf' : '코드 .tf, provider' });
+    card('A', { ...T.A, t: 'Ansible', s: '플레이북' });
+    card('S', { ...T.S, t: 'state', size: 11 });
+    card('IM', { ...T.IM, t: img, size: 11 });
+    T.RES.forEach((b) => C.card(ctx, b));
+    if (vm) vm(ctx, T);
+    else { C.card(ctx, { ...T.OS, t: 'OS, 패키지' }); C.card(ctx, { ...T.CF, t: '설정 파일, 서비스' }); }
+  };
+
+  // Overview: the six steps of one run as a numbered map.
+  all('overview', (root) => {
+    hwa.scene(root, {
+      height: 266, fixed: true,
+      frame: (ctx, w) => {
+        const T = topo(w);
+        drawFrame(ctx, T, { on: [1, 1, 1, 1, 1, 1] });
+        badges(T).forEach((p, j) => num(ctx, p, j, READ.includes(j) ? U.purple : U.blue));
+      },
+    });
+  });
+
+  // Replacing a VM inside the same frame: old card hatched red once deleted, new card lit while it comes up.
+  const twoVMs = (oldS, newS, gone, born) => (ctx, T) => {
+    const { VM } = T, gw = (VM.w - 30) / 2, y = VM.y + 26, h = 80;
+    const del = gone > 0.5;
+    C.card(ctx, { x: VM.x + 10, y, w: gw, h, t: '옛 VM', s: del ? '삭제' : oldS }, { fill: del ? C.hatch(ctx, '#fee2e2') : '#fff', stroke: del ? U.red : U.grid });
+    if (born <= 0) return;
+    ctx.globalAlpha = Math.min(1, born);
+    C.card(ctx, { x: VM.x + 20 + gw, y, w: gw, h, t: '새 VM', s: newS }, { lit: true });
+    ctx.globalAlpha = 1;
+  };
+  const altFig = (id, notes, draw) => all(id, (root) => {
+    const STEP = 1.8, HOLD = 2.6, n = notes.length;
+    hwa.scene(root, {
+      height: 266, still: n * STEP + 1, scenes: hwa.stepScenes(n, STEP, HOLD), notes,
+      frame: (ctx, w, h, time, say) => {
+        const s = hwa.steps(time, n, STEP, HOLD), cur = s.done ? n - 1 : s.active;
+        draw(ctx, topo(w), s, cur);
+        say(notes[cur]);
+      },
+    });
+  });
+  altFig('cbd', ['apply가 옛 VM을 둔 채 새 VM부터 만든다. 두 대가 잠시 함께 있다.', '새 VM이 뜬 뒤 옛 VM을 지운다. 서비스는 끊기지 않는다.', 'state의 web이 새 VM의 ID를 가리킨다.'], (ctx, T, s, cur) => {
+    const on = []; on[3] = s.k(0); on[4] = cur >= 2 ? s.k(2) : 0;
+    drawFrame(ctx, T, { on, skip: [5], lit: cur >= 2 ? ['S'] : [], vm: twoVMs('ID 4721', 'ID 5803', cur >= 1 ? s.k(1) : 0, s.k(0)) });
+    if (cur >= 2) tag(ctx, T.small ? 'ID 5803' : 'web → ID 5803', T.B.x + T.B.w / 2, T.B.y - 12, 'info', s.k(2));
+  });
+  altFig('image', ['Packer가 패키지를 새로 넣은 이미지 v2를 굽는다.', '코드의 image를 v2로 바꾸면 plan에 교체(-/+)가 나온다.', 'v2로 새 VM을 만들고 옛 VM을 지운다. ⑥의 Ansible을 거치지 않는다.'], (ctx, T, s, cur) => {
+    const on = []; on[0] = s.k(0); on[3] = cur >= 2 ? s.k(2) : 0;
+    const v2 = s.k(0) > 0.5;
+    drawFrame(ctx, T, { on, skip: [5], lit: [cur === 0 && 'IM', cur === 1 && 'TF'].filter(Boolean), dim: ['A'], img: v2 ? '이미지 v2' : '이미지 v1',
+      vm: twoVMs('v1', 'v2', cur >= 2 ? s.k(2) : 0, cur >= 2 ? s.k(2) : 0) });
+    if (cur >= 1) tag(ctx, '-/+ 교체', T.TF.x + T.TF.w / 2, T.TF.y + T.TF.h + 12, 'chg', s.k(1));
+  });
+
 })();
