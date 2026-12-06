@@ -134,19 +134,45 @@ $ cat /proc/loadavg
 
 보통 떠 있는 스레드가 많으면 CPU가 바쁘다고 생각하지만 CPU를 두고 다투는 것은 실행 대기열에 선 스레드뿐이다. ①에서 본 것처럼 스레드는 대부분의 시간을 기다리며 보낸다.
 
-스레드 717개는 vCPU 12개를 시간으로 나눠 쓴다. vCPU 하나는 한 순간에 스레드 하나의 명령만 실행한다. 코어를 반으로 쪼개 두 스레드에 나눠 주는 회로는 없다.
-
-커널은 일정 간격으로 오는 타이머 신호나 스레드가 대기에 들어가는 순간에 다음 스레드를 고른다. 바꿀 때는 지금 스레드의 상태를 메모리에 저장하고 다음 스레드의 상태를 불러온다. 이 교체를 컨텍스트 스위칭(context switching)이라 하고 한 번에 수 µs가 걸린다.
-
 ```flow
 요청 → 스레드 → 실행 대기열 → 스케줄러 → vCPU
 ```
 
-<figure class="fig" data-figure="cpu-runqueue">
-  <figcaption>vCPU 하나에서 스레드가 차례로 오르내리는 모습</figcaption>
+<figure class="fig" data-figure="cpu-runqueue" data-scene="1">
+  <figcaption>스레드 1이 vCPU에서 돌고 나머지는 대기열에서 기다린다</figcaption>
 </figure>
 
-API 서버는 대개 요청의 십여 ms 계산 구간에 CPU를 바로 받지 못하고 이 대기열에서 기다릴 때 CPU 때문에 느려진다. 대기열에서 누가 먼저 나갈지는 다음 단계의 스케줄러가 정한다.
+스레드 717개는 vCPU 12개를 시간으로 나눠 쓴다. vCPU 하나는 한 순간에 스레드 하나의 명령만 실행한다. 코어를 반으로 쪼개 두 스레드에 나눠 주는 회로는 없다.
+
+<figure class="fig" data-figure="cpu-runqueue" data-scene="2">
+  <figcaption>스레드 1이 받은 시간을 다 쓰고 대기열 끝으로 가고 2가 오른다</figcaption>
+</figure>
+
+커널은 일정 간격으로 오는 타이머 신호에 맞춰 다음 스레드를 고른다. 바꿀 때는 지금 스레드의 상태를 메모리에 저장하고 다음 스레드의 상태를 불러온다. 이 교체를 컨텍스트 스위칭(context switching)이라 하고 한 번에 수 µs가 걸린다.
+
+<figure class="fig" data-figure="cpu-runqueue" data-scene="3">
+  <figcaption>스레드 2가 DB 응답을 기다리러 내려가고 3이 오른다</figcaption>
+</figure>
+
+스레드가 대기에 들어가는 순간에도 커널은 다음 스레드를 고른다. 응답을 기다리는 스레드는 대기열에도 서지 않아서 CPU를 두고 다투지 않는다.
+
+<figure class="fig" data-figure="cpu-runqueue" data-scene="4">
+  <figcaption>스레드 5가 기다리던 응답이 와서 대기열 끝에 선다</figcaption>
+</figure>
+
+기다리던 응답이 와도 스레드는 바로 vCPU에 오르지 않는다. 대기열 끝에 서서 앞의 스레드들이 차례를 쓸 때까지 기다린다.
+
+<figure class="fig" data-figure="cpu-runqueue" data-scene="5">
+  <figcaption>스레드 3이 받은 시간을 다 쓰고 대기열 끝으로 가고 4가 오른다</figcaption>
+</figure>
+
+API 서버는 대개 요청의 십여 ms 계산 구간에 CPU를 바로 받지 못하고 이 대기열에서 기다릴 때 CPU 때문에 느려진다. 앞에 선 스레드가 많을수록 그 기다림이 길어진다.
+
+<figure class="fig" data-figure="cpu-runqueue" data-scene="6">
+  <figcaption>스레드 2의 응답도 와서 대기열 끝에 선다</figcaption>
+</figure>
+
+응답이 돌아온 스레드가 쌓이면 대기열이 길어진다. 대기열에서 누가 먼저 나갈지는 다음 단계의 스케줄러가 정한다.
 
 ## ③ 스케줄러와 request
 
@@ -353,11 +379,23 @@ setInterval(() => {
 9ms          0.90   96%                 8.0%
 ```
 
-ELU 0.9면 10ms 중 9ms 동안 루프가 다른 콜백을 돌고 있다. 새 요청은 루프가 비는 1ms 안에서만 시작할 수 있어서 1에 가까워질수록 대기가 쌓이고 응답 시간이 급격히 는다. 같은 순간 서버 전체 CPU 사용률은 8%다.
-
-<figure class="fig" data-figure="cpu-elu">
-  <figcaption>요청당 계산이 늘 때 ELU와 서버 CPU 사용률</figcaption>
+<figure class="fig" data-figure="cpu-elu" data-scene="1">
+  <figcaption>요청마다 1ms 계산: ELU 0.11, 서버 CPU 1.0%</figcaption>
 </figure>
+
+요청마다 1ms를 계산하면 ELU는 0.11이다. 10ms 중 약 1ms만 루프가 콜백을 돌고 나머지는 새 요청을 바로 받을 수 있다.
+
+<figure class="fig" data-figure="cpu-elu" data-scene="2">
+  <figcaption>요청마다 5ms 계산: ELU 0.51, 서버 CPU 4.5%</figcaption>
+</figure>
+
+5ms로 늘리면 ELU는 0.51로 루프가 절반쯤 찬다. 코어 1개 기준 CPU는 54%지만 vCPU 12개 기준으로는 4.5%에 그친다.
+
+<figure class="fig" data-figure="cpu-elu" data-scene="3">
+  <figcaption>요청마다 9ms 계산: ELU 0.90, 서버 CPU 8.0%</figcaption>
+</figure>
+
+ELU 0.9면 10ms 중 9ms 동안 루프가 다른 콜백을 돌고 있다. 새 요청은 루프가 비는 1ms 안에서만 시작할 수 있어서 1에 가까워질수록 대기가 쌓이고 응답 시간이 급격히 는다. 같은 순간 서버 전체 CPU 사용률은 8%다.
 
 쿠버네티스에서도 같은 일이 생긴다. HPA(Horizontal Pod Autoscaler)는 파드 수를 자동으로 늘리고 줄이는 기능이다. HPA가 보는 CPU 사용률은 request 대비 값이다. request 2000m인 Node.js 파드는 메인 스레드가 꽉 차도 사용률이 약 50%라서 목표를 70%로 둔 HPA는 파드를 늘리지 않는다.
 

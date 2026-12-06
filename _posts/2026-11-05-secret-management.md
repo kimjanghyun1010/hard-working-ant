@@ -156,15 +156,25 @@ etcd에 평문으로 있는 Secret을 읽는 경로는 넓다.
 
 대안은 평문이 생기는 시점과 자리를 옮긴다. 평문을 만들 수 있는 곳은 ESO 같은 컨트롤러 말고 둘이 더 있다. Argo CD의 repo-server와 kubelet이다.
 
-- 렌더링 때: Argo CD 플러그인(argocd-vault-plugin, AVP)이 외부 저장소에서 값을 끌어와 repo-server 안에서 채운다.
-- 컨트롤러가 받을 때: Sealed Secrets나 ESO가 Secret을 만든다.
-- 파드가 시작할 때: kubelet이 볼륨을 붙이며 Secrets Store CSI Driver로 값을 가져온다.
-
-<figure class="fig" data-figure="secret-management-timing">
-  <figcaption>방식마다 평문이 되는 단계</figcaption>
+<figure class="fig" data-figure="secret-management-timing" data-scene="1">
+  <figcaption>Sealed Secrets: 클러스터 안 컨트롤러가 받은 뒤 평문이 된다</figcaption>
 </figure>
 
-그림처럼 평문이 늦게 생길수록 평문이 거쳐 가는 곳이 줄어든다.
+컨트롤러가 받을 때 평문이 되는 방식은 Sealed Secrets와 ESO다. git에는 암호문이나 참조만 있고 클러스터 안 컨트롤러가 Secret을 만들 때 값이 풀린다.
+
+<figure class="fig" data-figure="secret-management-timing" data-scene="2">
+  <figcaption>AVP: 렌더링 때부터 평문이 된다</figcaption>
+</figure>
+
+Argo CD 플러그인(argocd-vault-plugin, AVP)은 렌더링 때 외부 저장소에서 값을 끌어와 repo-server 안에서 채운다. 그 뒤 클러스터와 파드까지 모든 단계가 평문을 쥔다.
+
+<figure class="fig" data-figure="secret-management-timing" data-scene="3">
+  <figcaption>CSI 드라이버: 파드가 시작할 때만 평문이 된다</figcaption>
+</figure>
+
+Secrets Store CSI Driver는 파드가 시작할 때 kubelet이 볼륨을 붙이며 값을 가져온다. 값은 파드 안 파일로만 있다.
+
+평문이 늦게 생길수록 평문이 거쳐 가는 곳이 줄어든다.
 
 ### argocd-vault-plugin
 
@@ -217,13 +227,19 @@ resources:
 - `resources: [secrets]`: Secret을 암호화 대상으로 잡는다.
 - `kms`: 새로 쓰는 Secret을 KMS v2로 암호화한다. `endpoint`는 KMS 플러그인의 소켓이다.
 
-KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화한다. DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 그림은 같은 Secret이 암호화 없음과 KMS v2에서 백업 파일에 어떤 모양으로 남는지 비교한다.
+KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화한다. DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 두 그림은 같은 Secret이 암호화 없음과 KMS v2에서 백업 파일에 어떤 모양으로 남는지 견준다.
 
-<figure class="fig" data-figure="secret-management-etcd">
-  <figcaption>암호화 없음과 KMS v2에서 etcd 백업에 남는 값</figcaption>
+<figure class="fig" data-figure="secret-management-etcd" data-scene="1">
+  <figcaption>암호화 없음: etcd와 백업에 값이 그대로 남는다</figcaption>
 </figure>
 
-암호화가 없으면 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. KMS v2에서는 `k8s:enc:kms:v2:` 접두어가 붙은 암호문으로 남는다. KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
+암호화가 없으면 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. 백업 파일 하나만 손에 넣으면 클러스터에 들어오지 않고도 Secret을 읽는다.
+
+<figure class="fig" data-figure="secret-management-etcd" data-scene="2">
+  <figcaption>KMS v2: etcd와 백업에는 암호문만 남는다</figcaption>
+</figure>
+
+KMS v2에서는 API 서버가 기동 때 한 번 DEK를 KMS로 감싸 두고, Secret을 쓸 때는 KMS를 부르지 않고 메모리의 DEK로 암호화한다. etcd와 백업에는 `k8s:enc:kms:v2:` 접두어가 붙은 암호문으로 남는다. KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
 
 대신 암호화는 etcd에 쓰는 한 단계만 바꾼다. API로 읽으면 여전히 평문이 나온다. 켜기 전에 쓴 Secret은 다시 써야 암호화된다.
 
@@ -235,13 +251,19 @@ KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 �
 
 kubelet은 Secrets Store CSI Driver라는 플러그인으로 저장소의 값을 볼륨으로 바로 붙이기도 한다. 같은 틀에서 보면 ②부터 ④까지가 빠진다. kubelet이 저장소에서 값을 직접 받고 값은 파드 안 파일로만 있다.
 
-대신 CSI 볼륨은 드라이버가 저장소를 다시 읽어야 바뀐다. 교체 감지(rotation)는 기본으로 꺼져 있고 켜면 2분마다 다시 읽는다. 아래 그림은 Key Vault 값을 바꾼 뒤 두 앱이 언제 새 값을 쓰는지 비교한다. 한 앱은 파일로 읽고 다른 앱은 환경 변수로 읽는다.
+대신 CSI 볼륨은 드라이버가 저장소를 다시 읽어야 바뀐다. 교체 감지(rotation)는 기본으로 꺼져 있고 켜면 2분마다 다시 읽는다. 아래 두 그림은 Key Vault 값을 바꾼 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱이 언제 새 값을 쓰는지 견준다.
 
-<figure class="fig" data-figure="secret-management-rotation">
-  <figcaption>값 교체 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱</figcaption>
+<figure class="fig" data-figure="secret-management-rotation" data-scene="1">
+  <figcaption>파일로 읽는 앱: 다음 폴링에서 새 값을 쓴다</figcaption>
 </figure>
 
-파일로 읽는 앱은 다음 폴링에서 2분 안에 새 값을 본다. 환경 변수로 읽는 앱은 ⑥과 같은 이유로 재시작 전까지 옛 값을 쓴다.
+파일로 읽는 앱은 다음 폴링에서 2분 안에 새 값을 본다. 드라이버가 파일을 바꾸면 파일을 다시 읽는 앱은 바로 새 값을 쓴다.
+
+<figure class="fig" data-figure="secret-management-rotation" data-scene="2">
+  <figcaption>환경 변수로 읽는 앱: 재시작 전까지 옛 값을 쓴다</figcaption>
+</figure>
+
+환경 변수로 읽는 앱은 ⑥과 같은 이유로 재시작 전까지 옛 값을 쓴다. Secret은 2분 뒤 바뀌어도 환경 변수는 파드가 시작할 때 정해진다.
 
 ### Vault 동적 시크릿
 
@@ -264,11 +286,17 @@ vault read database/creds/app     # 읽을 때마다 새 계정과 lease_id
 - `default_ttl=1h`, `max_ttl=24h`: 계정의 기본 수명과 연장할 수 있는 최대 수명.
 - `creation_statements`: 계정을 만드는 SQL. `{{name}}`, `{{password}}`, `{{expiration}}`을 Vault가 채운다.
 
-<figure class="fig" data-figure="secret-management-lease">
-  <figcaption>TTL 1시간 동적 계정의 리스 만료와 연장</figcaption>
+<figure class="fig" data-figure="secret-management-lease" data-scene="1">
+  <figcaption>한 번 읽고 끝: TTL 1시간이 지나면 계정과 접속이 함께 끊긴다</figcaption>
 </figure>
 
-계정은 TTL과 함께 사라진다. 평문이 어딘가에 새도 쓸 수 있는 시간이 TTL로 묶인다. 서비스마다 계정이 달라 DB 감사 로그에서 접속자도 구분된다. 대신 앱이 한 번 읽은 값을 계속 쓰면 만료 순간 접속이 끊긴다.
+계정은 TTL과 함께 사라진다. 평문이 어딘가에 새도 쓸 수 있는 시간이 TTL로 묶이고, 서비스마다 계정이 달라 DB 감사 로그에서 접속자도 구분된다.
+
+대신 앱이 한 번 읽은 값을 계속 쓰면 만료 순간 접속이 끊긴다. 리스가 끝나면 Vault가 그 DB 계정을 지우기 때문이다.
+
+<figure class="fig" data-figure="secret-management-lease" data-scene="2">
+  <figcaption>Vault Agent: TTL의 2/3에서 리스를 연장해 계정이 유지된다</figcaption>
+</figure>
 
 그래서 동적 시크릿은 갱신을 대신 해 주는 Vault Agent 사이드카(같은 파드에서 함께 도는 보조 컨테이너)와 함께 쓴다. Agent는 값을 `/vault/secrets` 아래 메모리 볼륨에 파일로 쓰고 리스를 다음 기준으로 관리한다.
 

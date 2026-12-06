@@ -40,18 +40,30 @@ VM도 서버 안에 서버를 만들지만 VM마다 커널을 따로 부팅한�
 
 리눅스에는 마운트 목록(어느 디스크나 디렉터리가 어느 경로에 붙어 있는지, mnt), 호스트 이름(uts), 프로세스 번호(pid), 네트워크(net), 사용자 번호 UID(user) 등 8가지가 있다. 런타임은 컨테이너 프로세스를 띄우기 전에 이 울타리부터 친다.
 
-런타임은 새 프로세스를 만드는 시스템 콜 `clone(2)`에 `CLONE_NEWPID`, `CLONE_NEWNET` 같은 플래그를 붙여 새 namespace 안에 프로세스를 낳는다. 이미 있는 namespace에는 `setns(2)`로 들어간다. 아래 그림처럼 같은 프로세스, 같은 패킷, 같은 사용자가 호스트와 컨테이너 안에서 다른 번호와 장치로 보인다.
+런타임은 새 프로세스를 만드는 시스템 콜 `clone(2)`에 `CLONE_NEWPID`, `CLONE_NEWNET` 같은 플래그를 붙여 새 namespace 안에 프로세스를 낳는다. 이미 있는 namespace에는 `setns(2)`로 들어간다. 같은 프로세스, 같은 패킷, 같은 사용자가 호스트와 컨테이너 안에서 다른 번호와 장치로 보인다.
 
-<figure class="fig" data-figure="container-ns">
-  <figcaption>호스트와 컨테이너가 같은 것을 다르게 보는 모습</figcaption>
+<figure class="fig" data-figure="container-ns" data-scene="1">
+  <figcaption>PID namespace: 호스트의 PID 4321이 컨테이너 안에서는 PID 1</figcaption>
 </figure>
 
 보통 컨테이너 안의 프로세스는 호스트에서 안 보인다고 생각하지만 호스트에서는 같은 프로세스가 PID 4321로 보인다. namespace는 프로세스를 옮기지 않고 번호와 장치만 따로 붙인다. 그래서 호스트에서 컨테이너 안을 들여다볼 수 있다.
+
+<figure class="fig" data-figure="container-ns" data-scene="2">
+  <figcaption>network namespace: 패킷이 브리지와 veth를 지나 컨테이너의 eth0에 닿는다</figcaption>
+</figure>
+
+컨테이너는 자기만의 eth0과 IP, 포트를 갖는다. 장치도 프로세스와 같아서 호스트에서 그 namespace에 들어가 호스트의 명령으로 볼 수 있다.
 
 ```bash
 lsns                           # 호스트의 namespace 목록과 첫 프로세스
 nsenter -t 4321 -n ip addr     # 4321의 network namespace에서 호스트의 ip 명령 실행
 ```
+
+<figure class="fig" data-figure="container-ns" data-scene="3">
+  <figcaption>user namespace: 컨테이너 안의 root가 호스트에서는 UID 100000</figcaption>
+</figure>
+
+user namespace는 사용자 번호를 옮겨 적는다. 컨테이너 안의 root가 호스트에서는 권한 없는 UID라서 빠져나와도 호스트 파일을 고치지 못한다. 다만 Docker와 쿠버네티스는 이 namespace를 기본으로 만들지 않는다.
 
 namespace는 나눠 갖기도 한다. 쿠버네티스 파드(함께 뜨는 컨테이너 묶음) 안의 컨테이너는 network namespace를 같이 써서 사이드카(sidecar) 컨테이너가 앱에 `localhost:8080`으로 붙는다.
 
@@ -73,15 +85,31 @@ echo $$ > /sys/fs/cgroup/demo/cgroup.procs            # 지금 셸을 넣는다
 
 이후 fork(프로세스가 자기를 복제해 자식을 만드는 호출)한 자식은 부모의 cgroup에서 태어난다. 그래서 런타임이 첫 프로세스 하나만 넣어도 컨테이너 안에서 생기는 프로세스가 모두 같은 상한을 받는다.
 
-쿠버네티스의 limit도 이 파일에 적힌다. 파드 cgroup은 kubelet(쿠버네티스 노드, 즉 서버마다 돌며 파드를 띄우는 에이전트)이 만든다. 컨테이너 cgroup은 containerd가 부른 runc가 만든다. containerd는 kubelet의 요청을 받아 runc를 부르는 런타임이다. 아래 그림처럼 runc는 PID를 먼저 넣고 상한을 쓴 뒤에 앱을 시작한다.
+쿠버네티스의 limit도 이 파일에 적힌다. 파드 cgroup은 kubelet(쿠버네티스 노드, 즉 서버마다 돌며 파드를 띄우는 에이전트)이 만든다. 컨테이너 cgroup은 containerd가 부른 runc가 만든다. containerd는 kubelet의 요청을 받아 runc를 부르는 런타임이다. runc는 PID를 먼저 넣고 상한을 쓴 뒤에 앱을 시작한다.
 
-<figure class="fig" data-figure="container-cgroup">
-  <figcaption>kubelet과 런타임이 컨테이너 하나에 cgroup을 만드는 순서</figcaption>
+<figure class="fig" data-figure="container-cgroup" data-scene="1">
+  <figcaption>디렉터리 하나가 cgroup 하나: 파드 cgroup과 컨테이너 cgroup</figcaption>
 </figure>
 
-보통 상한은 앱이 뜬 뒤에 걸린다고 생각하지만 runc는 앱을 시작하기 전에 PID를 넣고 상한부터 쓴다. PID를 넣은 때부터 커널이 그 프로세스의 사용량을 그 cgroup에 합산한다. 즉, 앱이 처음 쓰는 메모리부터 상한 안에서 잰다.
-
 노드에는 `kubepods.slice` 아래 파드 cgroup, 그 아래 컨테이너 cgroup이 생긴다. 부모의 상한은 자식 전체에 걸려서 파드 cgroup의 상한이 컨테이너들의 합을 한 번 더 막는다.
+
+<figure class="fig" data-figure="container-cgroup" data-scene="2">
+  <figcaption>runc가 컨테이너 PID를 cgroup.procs에 먼저 넣는다</figcaption>
+</figure>
+
+보통 상한은 앱이 뜬 뒤에 걸린다고 생각하지만 runc는 앱을 시작하기 전에 PID부터 넣는다. PID를 넣은 때부터 커널이 그 프로세스의 사용량을 그 cgroup에 합산한다.
+
+<figure class="fig" data-figure="container-cgroup" data-scene="3">
+  <figcaption>runc가 memory.max와 cpu.max에 상한을 쓰고 앱을 시작한다</figcaption>
+</figure>
+
+limit이 memory 1Gi, cpu 1이면 `memory.max`에 `1073741824`, `cpu.max`에 `100000 100000`이 적힌다. 상한을 다 쓴 다음에야 앱이 시작된다.
+
+<figure class="fig" data-figure="container-cgroup" data-scene="4">
+  <figcaption>커널이 그 cgroup의 사용량을 잰다</figcaption>
+</figure>
+
+순서가 이렇기 때문에 앱이 처음 쓰는 메모리부터 상한 안에서 잰다.
 
 `pids.max`는 자기를 끝없이 복제하는 fork 폭탄이 노드의 PID를 바닥내는 것을 막는다. CPU 상한의 쓰로틀링은 [CPU 이해하기]({{ site.baseurl }}{% post_url 2026-10-25-k8s-cpu-request-limit %}), 메모리 상한의 OOM은 [메모리 이해하기]({{ site.baseurl }}{% post_url 2026-10-26-memory %})에 정리했다.
 
@@ -93,7 +121,7 @@ echo $$ > /sys/fs/cgroup/demo/cgroup.procs            # 지금 셸을 넣는다
 
 **이미지 레이어**: 파일 시스템 변경분을 하나로 묶은 읽기 전용 tar 파일. 여러 컨테이너와 이미지가 같이 읽는다.
 
-Dockerfile에서는 `RUN`, `COPY`, `ADD`가 레이어를 하나씩 만든다. 아래 그림처럼 베이스가 같은 이미지 둘은 베이스 레이어를 디스크에 한 벌만 둔다. 디스크의 레이어는 ④에서 OverlayFS의 lowerdir가 된다.
+Dockerfile에서는 `RUN`, `COPY`, `ADD`가 레이어를 하나씩 만든다.
 
 ```dockerfile
 FROM node:22-slim
@@ -103,9 +131,17 @@ COPY . /app/
 CMD node /app/server.js
 ```
 
-<figure class="fig" data-figure="container-layers">
-  <figcaption>Dockerfile 명령마다 쌓이는 레이어</figcaption>
+<figure class="fig" data-figure="container-layers" data-scene="1">
+  <figcaption>파일 시스템을 바꾸는 명령마다 레이어가 하나씩 쌓인다</figcaption>
 </figure>
+
+`CMD`는 파일을 바꾸지 않고 실행할 명령이라는 설정만 바꾸므로 레이어를 만들지 않는다. 디스크의 레이어는 ④에서 OverlayFS의 lowerdir가 된다.
+
+<figure class="fig" data-figure="container-layers" data-scene="2">
+  <figcaption>베이스가 같은 이미지 둘이 베이스 레이어 한 벌을 같이 쓴다</figcaption>
+</figure>
+
+레이어는 읽기 전용이라 여러 이미지가 같이 읽어도 된다. 그래서 베이스가 같은 이미지 둘은 베이스 레이어를 디스크에 한 벌만 둔다.
 
 빌드 캐시도 레이어 단위다. 어떤 명령의 입력이 바뀌면 그 레이어와 위의 레이어를 전부 다시 만든다. 위처럼 `package.json`을 먼저 복사해 `npm ci`를 돌리면 소스만 고쳤을 때 의존성 설치를 건너뛴다.
 
@@ -121,13 +157,25 @@ OverlayFS는 디렉터리 세 개를 겹쳐 동작한다.
 - upperdir: 컨테이너마다 하나씩 올리는 빈 쓰기 레이어. 고친 파일이 여기에 쌓인다.
 - merged: 겹쳐 보이는 결과. 컨테이너의 /가 여기다.
 
-같은 이름이 여러 레이어에 있으면 위 레이어의 파일이 보인다. 읽을 때는 upperdir부터 찾아 내려간다. 고치면 파일을 upperdir로 복사(copy-up)한 뒤 바꾼다. 지우면 upperdir에 화이트아웃을 만든다.
+같은 이름이 여러 레이어에 있으면 위 레이어의 파일이 보인다.
 
-<figure class="fig" data-figure="container-overlay">
-  <figcaption>읽기, 고치기, 지우기에서 OverlayFS가 파일을 찾는 순서</figcaption>
+<figure class="fig" data-figure="container-overlay" data-scene="1">
+  <figcaption>읽기: upperdir에 없는 nginx.conf는 lowerdir 파일을 그대로 읽는다</figcaption>
 </figure>
 
-보통 컨테이너 안에서 파일을 고치면 이미지가 바뀐다고 생각하지만 lowerdir는 고치거나 지울 때도 바뀌지 않는다. 그래서 컨테이너 백 개가 레이어 한 벌을 같이 읽는다. 바뀐 것은 모두 upperdir에 있고 그 목록은 바로 볼 수 있다.
+읽을 때는 upperdir부터 찾아 내려간다. 고친 적 없는 파일은 upperdir에 없으므로 이미지 레이어의 파일을 복사 없이 그대로 읽는다.
+
+<figure class="fig" data-figure="container-overlay" data-scene="2">
+  <figcaption>고치기: nginx.conf를 upperdir로 복사(copy-up)한 뒤 바꾼다</figcaption>
+</figure>
+
+고치면 파일을 upperdir로 복사(copy-up)한 뒤 바꾼다. 그 뒤로 merged에는 upperdir의 사본이 보이고 아래 원본은 가려진다.
+
+<figure class="fig" data-figure="container-overlay" data-scene="3">
+  <figcaption>지우기: upperdir의 화이트아웃이 old.log를 가린다</figcaption>
+</figure>
+
+지우면 upperdir에 화이트아웃을 만든다. 보통 컨테이너 안에서 파일을 고치면 이미지가 바뀐다고 생각하지만 lowerdir는 고치거나 지울 때도 바뀌지 않는다. 그래서 컨테이너 백 개가 레이어 한 벌을 같이 읽는다. 바뀐 것은 모두 upperdir에 있고 그 목록은 바로 볼 수 있다.
 
 ```bash
 docker diff <컨테이너>    # upperdir의 변경 목록
@@ -137,7 +185,13 @@ docker diff <컨테이너>    # upperdir의 변경 목록
 
 프로세스의 /는 merged가 준비된 뒤에도 호스트의 /를 그대로 가리킨다. 런타임은 앱을 실행하기 전에 프로세스의 루트를 merged로 바꾼다.
 
-가장 단순한 `chroot(2)`는 `/`로 시작하는 경로를 풀 때의 출발점 하나만 바꾼다. 보통 chroot로 루트를 바꾸면 그 안에 갇힌다고 생각하지만 매뉴얼은 보안 목적으로 쓰지 말라고 경고한다. chroot가 현재 디렉터리(cwd)를 바꾸지 않아서 안쪽 디렉터리로 chroot를 한 번 더 하면 지금 있는 디렉터리가 새 루트 바깥에 남는다. 거기서 `..`를 따라 올라가면 진짜 /에 닿는다.
+가장 단순한 `chroot(2)`는 `/`로 시작하는 경로를 풀 때의 출발점 하나만 바꾼다. chroot가 현재 디렉터리(cwd)를 바꾸지 않아서 안쪽 디렉터리로 chroot를 한 번 더 하면 지금 있는 디렉터리가 새 루트 바깥에 남는다.
+
+<figure class="fig" data-figure="container-root" data-scene="1">
+  <figcaption>chroot: 안쪽으로 한 번 더 chroot하면 위로 가는 길이 남는다</figcaption>
+</figure>
+
+바깥에 남은 cwd에서 `..`를 따라 올라가면 진짜 /에 닿는다. 보통 chroot로 루트를 바꾸면 그 안에 갇힌다고 생각하지만 매뉴얼은 보안 목적으로 쓰지 말라고 경고한다.
 
 ```c
 mkdir(".out", 0755);
@@ -147,11 +201,13 @@ chroot(".");
 execl("/bin/sh", "sh", NULL);
 ```
 
-`pivot_root(2)`는 경로의 출발점이 아니라 mount namespace의 루트 마운트 자체를 바꾼다. 새 루트를 /로 올리고 옛 루트를 그 아래로 내린 뒤 떼어 내면 위로 올라갈 마운트가 남지 않는다. runc도 `pivot_root`로 옮긴 뒤 옛 루트를 떼어 낸다.
+`pivot_root(2)`는 경로의 출발점이 아니라 mount namespace의 루트 마운트 자체를 바꾼다. 새 루트를 /로 올리고 옛 루트를 그 아래로 내린다.
 
-<figure class="fig" data-figure="container-root">
-  <figcaption>chroot와 pivot_root 뒤 위로 올라가는 경로</figcaption>
+<figure class="fig" data-figure="container-root" data-scene="2">
+  <figcaption>pivot_root: 옛 루트를 떼어 내면 / 위로 가는 길이 없다</figcaption>
 </figure>
+
+옛 루트를 떼어 내면 위로 올라갈 마운트가 남지 않는다. runc도 `pivot_root`로 옮긴 뒤 옛 루트를 떼어 낸다.
 
 ## PID 1
 
@@ -180,13 +236,19 @@ execl("/bin/sh", "sh", NULL);
 
 ### 커널 공유
 
-아래 그림처럼 파일 읽기 한 번이 VM에서는 VM 안의 커널을 한 번 더 거치고 컨테이너에서는 서버의 커널로 바로 간다.
+파일 읽기 한 번이 디스크까지 가는 경로를 VM과 컨테이너에서 견준다.
 
-<figure class="fig" data-figure="container-stack">
-  <figcaption>파일 읽기 요청이 디스크까지 가는 경로</figcaption>
+<figure class="fig" data-figure="container-stack" data-scene="1">
+  <figcaption>VM: 파일 읽기가 게스트 커널과 하이퍼바이저를 거쳐 디스크에 닿는다</figcaption>
 </figure>
 
-경로가 짧은 대신 컨테이너와 서버의 커널 사이에 게스트 커널이 없다. 울타리를 모두 친 컨테이너들도 서버의 커널 하나를 같이 쓴다. 그래서 VM보다 격리가 약하고 커널 취약점 하나가 그 서버의 모든 컨테이너에 닿는다.
+VM에서는 파일 읽기가 VM 안의 커널을 한 번 더 거친다. 커널이 VM마다 따로 있어서 VM 하나가 커널 메모리를 따로 쓴다.
+
+<figure class="fig" data-figure="container-stack" data-scene="2">
+  <figcaption>컨테이너: 파일 읽기가 호스트 커널로 바로 간다</figcaption>
+</figure>
+
+컨테이너에서는 서버의 커널로 바로 간다. 경로가 짧은 대신 컨테이너와 서버의 커널 사이에 게스트 커널이 없다. 울타리를 모두 친 컨테이너들도 서버의 커널 하나를 같이 쓴다. 그래서 VM보다 격리가 약하고 커널 취약점 하나가 그 서버의 모든 컨테이너에 닿는다.
 
 ### root 권한
 
@@ -200,11 +262,19 @@ user namespace는 안의 root(UID 0)를 호스트의 권한 없는 UID로 옮겨
 
 4KB 설정 파일과 2GB DB 파일을 한 줄씩 고친다. 두 경우에 쓰기가 시작되기까지 걸리는 시간을 비교한다.
 
-<figure class="fig" data-figure="container-cow">
-  <figcaption>이미지 안의 파일을 처음 고칠 때</figcaption>
+<figure class="fig" data-figure="container-cow" data-scene="1">
+  <figcaption>설정 파일 4KB: 복사가 1ms 안에 끝나고 바로 쓴다</figcaption>
 </figure>
 
-4KB 파일은 복사가 1ms 안에 끝나 차이가 없다. 2GB 파일은 디스크가 초당 약 1GB를 쓴다고 보면 2초쯤 복사하는 동안 첫 쓰기가 기다리고 디스크도 2GB를 더 차지한다. 단 블록 공유(reflink)를 지원하는 XFS나 Btrfs에서는 커널이 복사 대신 블록을 공유해서 곧바로 끝난다.
+4KB 파일은 복사가 1ms 안에 끝나 copy-up이 없을 때와 차이가 없다.
+
+<figure class="fig" data-figure="container-cow" data-scene="2">
+  <figcaption>DB 파일 2GB: 2GB를 복사하는 약 2초 동안 첫 쓰기가 기다린다</figcaption>
+</figure>
+
+2GB 파일은 디스크가 초당 약 1GB를 쓴다고 보면 2초쯤 복사하는 동안 첫 쓰기가 기다리고 디스크도 2GB를 더 차지한다. 고친 양은 한 줄로 같아도 복사할 양이 파일 크기를 따라가서 대기가 생긴다.
+
+단 블록 공유(reflink)를 지원하는 XFS나 Btrfs에서는 커널이 복사 대신 블록을 공유해서 곧바로 끝난다.
 
 ### upperdir 수명
 
@@ -216,10 +286,16 @@ upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다.
 
 **볼륨(volume)**: 호스트의 디렉터리나 디스크를 컨테이너 경로에 직접 마운트한 것.
 
-아래 그림은 같은 틀에서 앱이 upperdir에 쓸 때와 볼륨 경로에 쓸 때를 비교한다.
+같은 틀에서 앱이 upperdir에 쓸 때와 볼륨 경로에 쓸 때를 견준다.
 
-<figure class="fig" data-figure="container-volume">
-  <figcaption>upperdir에 쓰기와 볼륨에 쓰기</figcaption>
+<figure class="fig" data-figure="container-volume" data-scene="1">
+  <figcaption>upperdir에 쓰기: OverlayFS를 지나 쌓이고 docker rm 하면 함께 지워진다</figcaption>
+</figure>
+
+기본 경로에 쓴 파일은 merged와 OverlayFS를 지나 upperdir에 쌓인다. 이미지 안의 파일이면 copy-up을 거치고 컨테이너와 수명이 같다.
+
+<figure class="fig" data-figure="container-volume" data-scene="2">
+  <figcaption>볼륨에 쓰기: OverlayFS를 거치지 않고 호스트 디렉터리에 바로 간다</figcaption>
 </figure>
 
 볼륨은 OverlayFS를 거치지 않으니 copy-up이 없고 컨테이너를 지워도 남는다. 한계의 copy-up 비용과 upperdir 수명이 함께 빠진다.

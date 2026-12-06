@@ -66,9 +66,20 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo, fixed }) => 
   const ui = { mode: 0, runAt: null };
   const len = demo ? (demo.sec ?? 8) + (demo.hold ?? 2) : 0;
   if (demo) scenes = hwa.loopScenes(len, 0, demo.modes.length);
+  // data-scene="k" on the figure shows scene (or demo mode) k alone, on repeat, with no buttons.
+  // A multi-scene figure is split into one <figure> per scene, each followed by its own paragraph.
+  const only = scenes && root.dataset.scene ? Math.min(scenes.n, Number(root.dataset.scene)) - 1 : null;
+  let start = 0, span = 0;
+  if (only !== null) {
+    start = scenes.at(only);
+    let end = start + 0.05;
+    while (end < start + 300 && scenes.of(end) === only) end += 0.05;
+    span = end - start;
+    if (hwa.reduced) t = Math.max(0, Math.min(span - 0.05, still - start > 0 && still - start < span ? still - start : span * 0.9));
+  }
   const cap = root.querySelector('figcaption');
   if (cap) { cap.classList.add('cv-note'); box.append(cap); }
-  const nav = scenes && scenes.n > 1 ? document.createElement('div') : null;
+  const nav = scenes && scenes.n > 1 && only === null ? document.createElement('div') : null;
   if (nav) {
     nav.className = 'cv-scenes';
     nav.setAttribute('aria-label', '장면');
@@ -85,10 +96,17 @@ hwa.scene = (root, { height, frame, still = 0, scenes, notes, demo, fixed }) => 
   }
   const render = () => {
     ctx.clearRect(0, 0, w, height);
-    if (demo) { ui.mode = scenes.of(t); ui.runAt = t - (t % len); }
-    frame(ctx, w, height, t, say, ui);
-    const cur = nav ? scenes.of(t) : -1;
-    if (cur !== shown) { shown = cur; nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', i === cur)); }
+    // A split scene plays once, holds its last frame for 1.6s, then repeats; short step scenes stay readable.
+    const tt = only !== null ? start + Math.min(t % (span + 1.6), span - 0.01) : t;
+    if (demo) { ui.mode = scenes.of(tt); ui.runAt = tt - (tt % len); }
+    frame(ctx, w, height, tt, say, ui);
+    const cur = nav ? scenes.of(tt) : -1;
+    if (nav && cur !== shown) { shown = cur; nav.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-current', i === cur)); }
+    if (only !== null) {
+      // A split figure keeps the caption written in the post; the scene's note fills it only when it is empty.
+      if (cap && notes && !cap.textContent.trim() && noted !== only) { noted = only; cap.textContent = notes[only] ?? notes[0]; }
+      return;
+    }
     const ni = Math.max(0, cur);
     if (cap && notes && ni !== noted) { noted = ni; cap.textContent = notes.length > 1 ? `${NUM[ni]} ${notes[ni]}` : notes[0]; }
   };

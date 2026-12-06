@@ -34,10 +34,6 @@ hero_figure: k8s-best-practices-overview
 
 ## ① 새 파드 생성
 
-<figure class="fig" data-figure="k8s-best-practices-rolling">
-  <figcaption>replicas 4의 롤링 업데이트와 준비된 파드 수</figcaption>
-</figure>
-
 Deployment는 버전마다 ReplicaSet을 둔다. ReplicaSet은 정해진 수의 파드를 유지하는 객체다. 새 버전을 배포하면 Deployment는 새 ReplicaSet을 늘리고 옛 것을 줄인다. 한 번에 몇 개를 더 띄우고 몇 개를 비워 둘지는 두 값이 정한다.
 
 - `maxSurge`: replicas보다 더 띄울 수 있는 파드 수. 기본 25%, 올림.
@@ -51,7 +47,17 @@ replicas 4:  maxSurge 1.0  → 1, maxUnavailable 1.0  → 1   3개까지 줄어�
 replicas 10: maxSurge 2.5  → 3, maxUnavailable 2.5  → 2   8개까지 줄고 최대 13개
 ```
 
-보통 replicas를 늘리면 배포도 더 안전해진다고 생각하지만 replicas 4에서는 이 내림 때문에 사용 가능한 파드가 3개로 준다. 그래서 replicas 3에서 문제없던 서비스가 4로 늘린 뒤에는 배포 중에만 느려진다. 위 그림처럼 maxUnavailable을 0으로 두면 새 파드가 준비된 뒤에야 옛 파드를 내린다.
+<figure class="fig" data-figure="k8s-best-practices-rolling" data-scene="1">
+  <figcaption>기본값 25%, 25%: 옛 파드도 함께 내려 준비된 파드가 3개로 준다</figcaption>
+</figure>
+
+보통 replicas를 늘리면 배포도 더 안전해진다고 생각하지만 replicas 4에서는 이 내림 때문에 사용 가능한 파드가 3개로 준다. 기본값은 새 파드를 띄우면서 옛 파드도 내리기 때문이다. 그래서 replicas 3에서 문제없던 서비스가 4로 늘린 뒤에는 배포 중에만 느려진다.
+
+<figure class="fig" data-figure="k8s-best-practices-rolling" data-scene="2">
+  <figcaption>maxUnavailable 0: 새 파드가 준비된 뒤에 옛 파드를 내려 4개를 유지한다</figcaption>
+</figure>
+
+maxUnavailable을 0으로 두면 새 파드가 준비된 뒤에야 옛 파드를 내린다. 준비된 파드는 배포 내내 4개다.
 
 ```yaml
   replicas: 4
@@ -68,10 +74,6 @@ Deployment가 만든 새 파드는 스케줄러가 노드를 골라 그 노드�
 
 ## ② 컨테이너 기동
 
-<figure class="fig" data-figure="k8s-best-practices-startup">
-  <figcaption>60초 걸리는 기동과 probe 검사</figcaption>
-</figure>
-
 노드 1의 kubelet이 C의 컨테이너를 띄운다. 그 뒤로 kubelet은 probe로 앱의 상태를 주기적으로 묻는다. liveness probe는 그중 멈춘 컨테이너를 다시 띄우는 검사다. 실패가 이어지면 kubelet이 컨테이너를 재시작한다. 값을 적지 않으면 이렇게 돈다.
 
 ```text
@@ -79,9 +81,17 @@ periodSeconds 10, timeoutSeconds 1, failureThreshold 3
 → 10초마다 묻고 1초 안에 답이 없으면 실패, 3번 연속이면 재시작
 ```
 
-보통 liveness가 기동이 끝날 때까지 기다려 준다고 생각하지만 liveness는 기동 시간을 모른다. 기본값이면 컨테이너가 뜬 뒤 3번 × 10초, 30초 안에 응답하지 못하면 재시작된다. 기동에 60초가 걸리는 JVM 앱은 기동을 끝내지 못하고 재시작을 되풀이하다 CrashLoopBackOff(재시작 대기가 점점 늘어나는 상태)에 빠진다.
+<figure class="fig" data-figure="k8s-best-practices-startup" data-scene="1">
+  <figcaption>startupProbe 없음: 60초 기동을 끝내기 전에 liveness가 재시작시킨다</figcaption>
+</figure>
 
-kubelet은 startup probe가 한 번 성공할 때까지 liveness와 readiness를 돌리지 않는다. 위 그림처럼 60초 기동이 끝난 뒤에야 liveness가 원래 주기로 돈다.
+보통 liveness가 기동이 끝날 때까지 기다려 준다고 생각하지만 liveness는 기동 시간을 모른다. 기본값이면 컨테이너가 뜬 뒤 3번 × 10초, 30초 안에 응답하지 못하면 재시작된다. 기동에 60초가 걸리는 JVM 앱은 기동을 끝내지 못하고 재시작을 되풀이하다 CrashLoopBackOff(재시작 대기가 10초, 20초로 점점 늘어나는 상태)에 빠진다.
+
+<figure class="fig" data-figure="k8s-best-practices-startup" data-scene="2">
+  <figcaption>startupProbe 있음: startup이 성공할 때까지 liveness가 돌지 않는다</figcaption>
+</figure>
+
+kubelet은 startup probe가 한 번 성공할 때까지 liveness와 readiness를 돌리지 않는다. 그래서 60초 기동이 끝난 뒤에야 liveness가 원래 주기로 돈다.
 
 ```yaml
 startupProbe:
@@ -92,10 +102,6 @@ startupProbe:
 
 ## ③ readiness 확인
 
-<figure class="fig" data-figure="k8s-best-practices-readiness">
-  <figcaption>새 파드 C가 요청을 받기 시작하는 시점</figcaption>
-</figure>
-
 새 파드가 뜨고 곧바로 요청을 받으면 설정 로드가 덜 끝난 앱은 이 요청에 connection refused를 낸다. 요청은 Service를 거쳐 파드로 간다. Service는 같은 앱 파드 여럿 앞에 세운 고정 주소 하나다. 받은 요청을 준비된(Ready) 파드 중 하나에 넘긴다.
 
 ```flow
@@ -104,7 +110,17 @@ startupProbe:
 
 **readiness probe**: kubelet이 주기적으로 앱에 "요청을 받을 수 있는가"를 묻는 검사.
 
-이 검사가 없는 컨테이너는 시작하자마자 Ready로 친다. 위 그림처럼 readiness probe를 두면 새 파드는 검사를 통과한 뒤에야 요청을 받는다.
+<figure class="fig" data-figure="k8s-best-practices-readiness" data-scene="1">
+  <figcaption>readiness 없음: C가 Running이 되자마자 요청을 받아 실패한다</figcaption>
+</figure>
+
+이 검사가 없는 컨테이너는 시작하자마자 Ready로 친다. 새 파드 C는 Running이 되자마자 엔드포인트에 들어가고 기동이 끝날 때까지 받은 요청이 실패한다.
+
+<figure class="fig" data-figure="k8s-best-practices-readiness" data-scene="2">
+  <figcaption>readiness 있음: C는 검사를 통과한 뒤에 요청을 받는다</figcaption>
+</figure>
+
+readiness probe를 두면 새 파드는 검사를 통과한 뒤에야 요청을 받는다. 그동안 요청은 기존 파드 A와 B로만 간다.
 
 ```yaml
 readinessProbe:
@@ -141,18 +157,24 @@ kube-proxy는 규칙 갱신을 최소 1초 간격으로 묶는다. 그래서 파
 
 ## ⑤ 옛 파드 종료
 
-<figure class="fig" data-figure="k8s-best-practices-prestop">
-  <figcaption>파드 A를 지울 때 규칙에서 빠지는 시점과 SIGTERM</figcaption>
-</figure>
-
 C가 사용 가능해지면 Deployment가 옛 파드 A를 지운다. 내리는 파드에도 마지막 순간까지 요청이 온다. 파드 삭제는 API 서버가 파드에 삭제 시각과 유예 시간(기본 30초)을 적는 데서 시작한다. 그 뒤 kubelet과 컨트롤 플레인이 동시에 움직인다.
 
 - kubelet: preStop 훅(종료 직전에 실행할 명령이나 대기)을 실행하고 끝나면 컨테이너의 첫 프로세스(PID 1)에 정상 종료를 청하는 SIGTERM을 보낸다. 유예 시간이 지나면 강제 종료 신호 SIGKILL로 끝낸다.
 - 컨트롤 플레인: EndpointSlice에서 그 파드를 `ready: false`로 바꾸고 각 노드의 kube-proxy와 로드밸런서가 규칙에서 뺀다.
 
-보통 파드가 규칙에서 먼저 빠진 뒤 종료된다고 생각하지만 둘은 서로를 기다리지 않는다. 앱이 SIGTERM을 받자마자 내려가면 ④의 시차 동안 들어온 요청이 실패한다. 위 그림은 파드 A를 지울 때 'preStop 없음'과 'preStop sleep 5'의 실패한 요청 수를 비교한다.
+보통 파드가 규칙에서 먼저 빠진 뒤 종료된다고 생각하지만 둘은 서로를 기다리지 않는다. 앱이 SIGTERM을 받자마자 내려가면 ④의 시차 동안 들어온 요청이 실패한다. 아래 두 그림은 파드 A를 지울 때 preStop이 없는 경우와 preStop에서 5초 기다리는 경우다.
 
-preStop이 없으면 규칙에서 빠지는 2초 동안 A로 간 요청이 실패한다. preStop에서 5초를 기다리면 규칙에서 먼저 빠진 뒤에 SIGTERM이 와서 실패가 없다.
+<figure class="fig" data-figure="k8s-best-practices-prestop" data-scene="1">
+  <figcaption>preStop 없음: 규칙에서 빠지기 전 2초 동안 A로 간 요청이 실패한다</figcaption>
+</figure>
+
+preStop이 없으면 A는 삭제 직후 내려가지만 규칙에서는 2초 뒤에 빠진다. 그 2초 동안 A로 간 요청이 실패한다.
+
+<figure class="fig" data-figure="k8s-best-practices-prestop" data-scene="2">
+  <figcaption>preStop sleep 5: 규칙에서 먼저 빠진 뒤에 SIGTERM이 온다</figcaption>
+</figure>
+
+preStop에서 5초를 기다리면 규칙에서 먼저 빠진 뒤에 SIGTERM이 와서 실패가 없다. 기다리는 동안에도 A는 들어온 요청을 처리한다.
 
 ```yaml
       lifecycle:
@@ -178,13 +200,19 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
 
 ### liveness 연쇄 재시작
 
-②의 liveness 기본값은 멈춘 컨테이너를 30초 안팎에 다시 띄우지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 그림은 부하가 몰릴 때 두 liveness의 서비스 중인 파드 수를 비교한다. 하나는 느린 응답도 실패로 보고 다른 하나는 멈춤만 실패로 본다.
+②의 liveness 기본값은 멈춘 컨테이너를 30초 안팎에 다시 띄우지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 두 그림은 부하가 몰릴 때 느린 응답도 실패로 보는 liveness와 멈춤만 실패로 보는 liveness의 서비스 중인 파드 수다.
 
-<figure class="fig" data-figure="k8s-best-practices-liveness">
-  <figcaption>부하가 몰릴 때 liveness 기준에 따른 재시작</figcaption>
+<figure class="fig" data-figure="k8s-best-practices-liveness" data-scene="1">
+  <figcaption>느리면 재시작: A의 재시작이 B와 C로 번진다</figcaption>
 </figure>
 
-느린 응답도 실패로 보면 A가 재시작되는 동안 A가 받던 요청이 B와 C로 몰려 둘도 차례로 재시작된다. 재시작은 부하를 없애지 못하고 남은 파드로 옮길 뿐이다. 그래서 도미노처럼 재시작 하나가 다음 재시작을 부른다. 멈출 때만 재시작하면 세 파드가 느려지기만 하고 부하가 지나가면 돌아온다.
+느린 응답도 실패로 보면 A가 재시작되는 동안 A가 받던 요청이 B와 C로 몰려 둘도 차례로 재시작된다. 재시작은 부하를 없애지 못하고 남은 파드로 옮길 뿐이다.
+
+<figure class="fig" data-figure="k8s-best-practices-liveness" data-scene="2">
+  <figcaption>멈추면 재시작: 느려지기만 하고 부하가 지나가면 돌아온다</figcaption>
+</figure>
+
+멈출 때만 재시작하면 세 파드가 느려지기만 하고 부하가 지나가면 돌아온다. 두 기준의 차이는 재시작이 부하를 다른 파드로 옮기느냐에 있다. 느린 응답에 재시작하면 도미노처럼 재시작 하나가 다음 재시작을 부른다.
 
 liveness 검사는 앱 프로세스 안에서 끝내고 readiness보다 `failureThreshold`를 크게 둔다. 그러면 트래픽에서 먼저 빠지고 그래도 회복하지 못할 때만 재시작된다.
 
@@ -227,10 +255,16 @@ spec:
 3. 스케줄러가 대체 파드 A1'을 노드 1에 놓는다.
 4. A2의 eviction은 429로 거부된다. A1'이 Ready가 된 뒤에 다시 요청하면 내려간다.
 
-아래 그림은 replicas 3 중 둘이 노드 1에 있을 때 PDB 없이 drain하는 경우와 minAvailable 2로 drain하는 경우를 비교한다.
+아래 두 그림은 replicas 3 중 둘이 노드 1에 있을 때 PDB 없이 drain하는 경우와 minAvailable 2로 drain하는 경우의 준비된 파드 수다.
 
-<figure class="fig" data-figure="k8s-best-practices-pdb">
-  <figcaption>replicas 3에서 노드 1을 drain할 때 준비된 파드 수</figcaption>
+<figure class="fig" data-figure="k8s-best-practices-pdb" data-scene="1">
+  <figcaption>PDB 없음: A1과 A2가 같이 내려가 1개로 버틴다</figcaption>
+</figure>
+
+PDB가 없으면 A1과 A2가 같이 내려간다. 새 파드가 준비될 때까지 준비된 파드는 1개다.
+
+<figure class="fig" data-figure="k8s-best-practices-pdb" data-scene="2">
+  <figcaption>minAvailable 2: A1의 대체 파드가 준비된 뒤에 A2가 내려간다</figcaption>
 </figure>
 
 minAvailable 2를 두면 A2의 eviction이 429로 거부되고 A1의 대체 파드가 Ready가 된 뒤에야 A2가 내려간다. 대신 drain은 그 기동 시간만큼 더 걸린다. 파드를 직접 지우면 Eviction API를 거치지 않아 PDB를 건너뛴다. 롤링 업데이트의 개수도 PDB가 아니라 maxUnavailable이 정한다. 노드 장애는 운영 작업이 아니라서 PDB가 막지 못한다.
@@ -262,13 +296,19 @@ topologySpreadConstraints:
 2. 존 a의 노드 1이 멈춘다.
 3. 존 b의 A2가 남아 대체 파드가 뜰 때까지 버틴다.
 
-아래 그림은 같은 일을 노드 기준으로 비교한다. 분산 규칙이 없을 때와 노드마다 하나씩 둘 때다.
+아래 두 그림은 같은 일을 노드 기준으로 본 것이다. 분산 규칙이 없을 때와 노드마다 하나씩 둘 때다.
 
-<figure class="fig" data-figure="k8s-best-practices-spread">
-  <figcaption>replicas 3에서 노드 1이 멈출 때 (B는 다른 앱)</figcaption>
+<figure class="fig" data-figure="k8s-best-practices-spread" data-scene="1">
+  <figcaption>분산 규칙 없음: 세 파드가 노드 1에 몰려 하나도 남지 않는다 (B는 다른 앱)</figcaption>
 </figure>
 
-대신 분산은 스케줄할 때만 맞춘다. 나중에 쏠려도 스케줄러는 파드를 옮기지 않는다.
+분산 규칙이 없으면 세 파드가 노드 1에 몰릴 수 있다. 노드 1이 멈추면 이 앱의 파드는 하나도 남지 않는다.
+
+<figure class="fig" data-figure="k8s-best-practices-spread" data-scene="2">
+  <figcaption>topology spread: 노드마다 하나씩 두어 노드 1이 멈춰도 둘이 남는다</figcaption>
+</figure>
+
+topology spread로 노드마다 하나씩 두면 노드 1이 멈춰도 둘이 남는다. 대신 분산은 스케줄할 때만 맞춘다. 나중에 쏠려도 스케줄러는 파드를 옮기지 않는다.
 
 ## 정리
 

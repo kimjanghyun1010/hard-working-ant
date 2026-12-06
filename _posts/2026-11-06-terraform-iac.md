@@ -64,13 +64,19 @@ Packer는 임시 VM을 띄워 그 안에서 스크립트를 실행한 뒤 디스
 
 apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 함께 쓰면 state를 한 사람의 노트북에 두지 않고 backend에 둬야 같은 기록을 본다. Terraform은 state를 쓰는 명령마다 읽기 전에 자동으로 잠금을 건다.
 
-보통 두 사람이 서로 다른 VM을 추가하면 부딪힐 일이 없다고 생각하지만 state는 파일 하나다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 그림은 잠금이 없을 때와 있을 때 맨 아래 state 줄에 무엇이 남는지 비교한다.
+보통 두 사람이 서로 다른 VM을 추가하면 부딪힐 일이 없다고 생각하지만 state는 파일 하나다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 두 그림은 잠금이 없을 때와 있을 때 맨 아래 state 줄에 무엇이 남는지 견준다.
 
-<figure class="fig" data-figure="terraform-iac-lock">
-  <figcaption>두 사람이 같은 state에 동시에 apply할 때</figcaption>
+<figure class="fig" data-figure="terraform-iac-lock" data-scene="1">
+  <figcaption>잠금 없음: B가 덮어써 VM a가 state에서 사라진다</figcaption>
 </figure>
 
-잠금이 없으면 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다. 잠금이 있으면 B의 apply가 25초 늦어지는 대신 두 VM이 모두 state에 남는다.
+잠금이 없으면 B는 A보다 먼저 읽은 state에 자기 결과만 쓴다. 그래서 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다.
+
+<figure class="fig" data-figure="terraform-iac-lock" data-scene="2">
+  <figcaption>잠금 있음: B가 잠금 해제를 기다렸다가 시작한다</figcaption>
+</figure>
+
+잠금이 있으면 B는 A가 잠금을 풀 때까지 기다렸다가 A가 쓴 state를 읽고 시작한다. B의 apply가 25초 늦어지는 대신 두 VM이 모두 state에 남는다.
 
 잠금을 얻지 못했을 때 기다리는 시간은 `-lock-timeout`으로 정한다.
 
@@ -93,26 +99,44 @@ apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 팀이 
 2. 비교: 코드와 refresh한 state를 주소별로 비교한다.
 3. 제안: 실제 자원을 코드에 맞추는 변경 목록을 낸다.
 
-아래 그림의 세 장면은 바뀐 곳이 각각 코드, 클라우드, 코드의 삭제인 경우다.
+아래 세 그림은 바뀐 곳이 각각 코드, 클라우드, 코드의 삭제인 경우다.
 
-<figure class="fig" data-figure="terraform-iac-plan">
-  <figcaption>plan이 코드, state, 클라우드를 비교하는 방식</figcaption>
+<figure class="fig" data-figure="terraform-iac-plan" data-scene="1">
+  <figcaption>코드 수정: 바꾼 만큼 change가 나온다</figcaption>
 </figure>
 
-보통 refresh가 콘솔에서 바꾼 값을 state에 받아들이니 그 값이 유지된다고 생각하지만 plan은 코드 쪽으로 되돌린다. refresh한 state가 코드와 다르기 때문이다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다.
+코드에서 web의 크기를 e2-small에서 e2-medium으로 고치면 코드와 state가 달라진다. plan은 그 차이만큼 바꾸는 `~ web` 한 줄, 1 to change를 낸다.
+
+<figure class="fig" data-figure="terraform-iac-plan" data-scene="2">
+  <figcaption>콘솔 변경: refresh가 받아들이고 plan이 되돌린다</figcaption>
+</figure>
+
+콘솔에서 ssh 방화벽을 0.0.0.0/0으로 열면 refresh가 state를 그 실제 값으로 고친다. 보통 이 값이 유지된다고 생각하지만 refresh한 state가 코드와 다르므로 plan은 코드 쪽으로 되돌린다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다.
+
+<figure class="fig" data-figure="terraform-iac-plan" data-scene="3">
+  <figcaption>코드 삭제: state에만 남은 자원을 지운다</figcaption>
+</figure>
+
+코드에서 logs 블록을 지우면 logs는 state에만 남는다. plan은 이 자원을 지우는 `- logs` 한 줄, 1 to destroy를 낸다.
 
 주소가 같으면 같은 자원으로 보고 속성을 비교한다. 코드에만 있으면 create, state에만 있으면 destroy다. 같은 모양의 자원 여러 개는 주소를 붙이는 방식이 둘이다.
 
 - `count`: 순번으로 부른다. `user[0]`, `user[1]`, `user[2]`
 - `for_each`: map(키와 값을 짝지은 묶음)의 키로 부른다. `user["a"]`, `user["b"]`, `user["c"]`
 
-아래 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 보여 준다.
+아래 두 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 견준다.
 
-<figure class="fig" data-figure="terraform-iac-foreach">
-  <figcaption>목록에서 b를 뺄 때 count와 for_each의 plan</figcaption>
+<figure class="fig" data-figure="terraform-iac-foreach" data-scene="1">
+  <figcaption>count: c가 1번으로 당겨져 자원 2개가 바뀐다</figcaption>
 </figure>
 
-보통 목록에서 하나를 빼면 자원도 하나만 지워진다고 생각하지만 count에서는 b가 빠지면 c가 1번으로 당겨진다. 그래서 1번을 c로 바꾸고 2번을 지우는 plan이 나온다. for_each는 키로 짝지으니 `user["b"]` 하나만 지운다. count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다.
+보통 목록에서 하나를 빼면 자원도 하나만 지워진다고 생각하지만 count에서는 b가 빠지면 c가 1번으로 당겨진다. 그래서 1번을 c로 바꾸고 2번을 지우는 plan이 나온다.
+
+<figure class="fig" data-figure="terraform-iac-foreach" data-scene="2">
+  <figcaption>for_each: 키로 찾아 b 하나만 지운다</figcaption>
+</figure>
+
+for_each는 키로 짝지으니 `user["b"]` 하나만 지우고 a와 c는 그대로 둔다. count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다.
 
 이미 count로 만든 자원은 `moved` 블록으로 state 안의 주소만 옮기고 실제 자원은 지우지 않는다.
 
@@ -153,11 +177,25 @@ DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어�
 
 ## ⑤ state 기록
 
-`google_compute_instance.web`은 Terraform 안에서만 쓰는 주소다. 클라우드는 자원을 만들 때 자기 ID를 따로 붙인다. 아래 그림처럼 apply가 VM을 만들면 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다.
+`google_compute_instance.web`은 Terraform 안에서만 쓰는 주소다. 클라우드는 자원을 만들 때 자기 ID를 따로 붙인다. 아래 네 그림은 apply 한 번으로 코드, state, 클라우드가 이어지는 순서다.
 
-<figure class="fig" data-figure="terraform-iac-state">
-  <figcaption>apply 한 번으로 코드, state, 클라우드가 이어지는 순서</figcaption>
+<figure class="fig" data-figure="terraform-iac-state" data-scene="1">
+  <figcaption>plan: 코드에 web이 있고 state는 비어 있다</figcaption>
 </figure>
+
+첫 plan에서는 코드에 web이 있고 state는 비어 있다. 코드에만 있는 주소라서 plan은 web을 새로 만드는 create를 낸다.
+
+<figure class="fig" data-figure="terraform-iac-state" data-scene="2">
+  <figcaption>apply: 클라우드 API로 VM을 만든다</figcaption>
+</figure>
+
+apply가 클라우드 API로 VM을 만든다. 클라우드는 이 VM에 자기 ID를 붙여 돌려준다.
+
+<figure class="fig" data-figure="terraform-iac-state" data-scene="3">
+  <figcaption>state 기록: 클라우드의 ID를 web과 짝지어 적는다</figcaption>
+</figure>
+
+apply는 클라우드가 돌려준 ID를 주소와 짝지어 state에 적는다. 실제 state 파일에는 이렇게 남는다.
 
 ```json
 "resources": [{
@@ -171,7 +209,11 @@ DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어�
 
 `type`과 `name`이 코드의 주소고 `id`가 클라우드의 ID다. `dependencies`에는 ④의 그래프에서 이 VM이 기댄 서브넷이 남는 것을 알 수 있다.
 
-보통 Terraform이 이름 web으로 VM을 찾는다고 생각하지만 다음 실행은 state에 적힌 ID로 실제 VM을 찾아간다. 두 번째 실행에서 web이 이미 있다는 것을 아는 것도 이 기록 덕분이다. state를 다 쓰면 잠금을 푼다. ②에서 기다리던 다른 apply는 이때 새 state를 읽고 시작한다.
+<figure class="fig" data-figure="terraform-iac-state" data-scene="4">
+  <figcaption>다음 plan: state의 ID로 실제 VM을 읽어 온다</figcaption>
+</figure>
+
+보통 Terraform이 이름 web으로 VM을 찾는다고 생각하지만 다음 실행은 state에 적힌 ID로 실제 VM을 읽어 온다(refresh). 두 번째 실행에서 web이 이미 있다는 것을 아는 것도 이 기록 덕분이다. state를 다 쓰면 잠금을 푼다. ②에서 기다리던 다른 apply는 이때 새 state를 읽고 시작한다.
 
 ## ⑥ Ansible 설정
 
@@ -186,11 +228,19 @@ DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어�
 
 첫 작업은 nginx 패키지가 깔려 있어야 한다는 뜻이고 둘째 작업은 nginx 서비스가 떠 있어야 한다는 뜻이다.
 
-보통 같은 플레이북을 두 번 돌리면 설치도 두 번 한다고 생각하지만 Ansible은 실행할 때 서버의 지금 상태와 맞춰 본다. 이미 같으면 ok, 바꿨으면 changed를 낸다. 여러 번 돌려도 결과가 같은 이 성질을 멱등성(idempotency)이라 한다. 아래 그림은 같은 플레이북을 두 번 돌린 결과다.
+보통 같은 플레이북을 두 번 돌리면 설치도 두 번 한다고 생각하지만 Ansible은 실행할 때 서버의 지금 상태와 맞춰 본다. 이미 같으면 ok, 바꿨으면 changed를 낸다.
 
-<figure class="fig" data-figure="terraform-iac-ansible">
-  <figcaption>같은 플레이북을 두 번 실행한 결과</figcaption>
+<figure class="fig" data-figure="terraform-iac-ansible" data-scene="1">
+  <figcaption>첫 실행: 세 대 모두 changed</figcaption>
 </figure>
+
+첫 실행에서는 web-1부터 web-3까지 세 대 모두 설치, 설정, 시작 작업이 서버를 바꿔 changed가 나온다.
+
+<figure class="fig" data-figure="terraform-iac-ansible" data-scene="2">
+  <figcaption>두 번째 실행: 전부 ok</figcaption>
+</figure>
+
+같은 플레이북을 다시 돌리면 서버가 이미 그 상태라 전부 ok이고 바뀌는 것이 없다. 여러 번 돌려도 결과가 같은 이 성질을 멱등성(idempotency)이라 한다.
 
 ## 한계
 
@@ -230,29 +280,63 @@ lifecycle {
 }
 ```
 
-아래 그림은 같은 틀에서 VM을 교체하는 순서다.
+아래 세 그림은 같은 틀에서 VM을 교체하는 순서다.
 
-<figure class="fig" data-figure="terraform-iac-cbd">
-  <figcaption>create_before_destroy: 새 VM을 먼저 만들고 옛 VM을 지운다</figcaption>
+<figure class="fig" data-figure="terraform-iac-cbd" data-scene="1">
+  <figcaption>옛 VM을 둔 채 새 VM부터 만든다</figcaption>
 </figure>
 
-④에서 옛 VM을 지우는 일이 새 VM이 뜬 뒤로 밀리고 ⑤의 state에는 새 VM의 ID가 남는 것을 알 수 있다. 아래 그림은 기본 순서와 시간축으로 비교한다.
+apply가 ④에서 옛 VM을 그대로 둔 채 새 VM부터 만든다. 두 대가 잠시 함께 있다.
 
-<figure class="fig" data-figure="terraform-iac-replace">
-  <figcaption>VM 교체의 두 순서</figcaption>
+<figure class="fig" data-figure="terraform-iac-cbd" data-scene="2">
+  <figcaption>새 VM이 뜬 뒤 옛 VM을 지운다</figcaption>
 </figure>
 
-기본 순서는 새 VM이 뜰 때까지 서비스가 끊기고 create_before_destroy는 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로 이름에 접미사를 붙인 뒤에 켠다.
+옛 VM을 지우는 일은 새 VM이 뜬 뒤로 밀린다. 그래서 서비스가 끊기지 않는다.
+
+<figure class="fig" data-figure="terraform-iac-cbd" data-scene="3">
+  <figcaption>state의 web이 새 VM의 ID를 가리킨다</figcaption>
+</figure>
+
+⑤의 state에는 새 VM의 ID가 남는다. 주소 web은 그대로고 짝지은 ID만 바뀐다.
+
+아래 두 그림은 기본 순서와 create_before_destroy를 시간축에 놓고 견준다.
+
+<figure class="fig" data-figure="terraform-iac-replace" data-scene="1">
+  <figcaption>기본 순서: 옛 VM을 먼저 지워 서비스가 끊긴다</figcaption>
+</figure>
+
+기본 순서는 옛 VM을 먼저 지우고 새 VM을 만든다. 새 VM이 뜰 때까지 서비스가 끊기고 그림의 예시에서는 11초다.
+
+<figure class="fig" data-figure="terraform-iac-replace" data-scene="2">
+  <figcaption>create_before_destroy: 중단 없이 바뀐다</figcaption>
+</figure>
+
+create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지워서 서비스가 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로 이름에 접미사를 붙인 뒤에 켠다.
 
 ### 이미지 교체
 
-서버 안쪽을 ⑥의 Ansible로 고치지 않고 ①의 이미지에 구워 VM을 통째로 갈아 끼운다. 구운 이미지는 서버 안쪽의 변경을 Terraform이 볼 수 있는 값으로 바꾼다. 부트 디스크의 `image`가 새 버전을 가리키면 plan에 교체로 나오고 create_before_destroy로 중단 없이 갈아 끼운다.
+서버 안쪽을 ⑥의 Ansible로 고치지 않고 ①의 이미지에 구워 VM을 통째로 갈아 끼운다.
 
-<figure class="fig" data-figure="terraform-iac-image">
-  <figcaption>이미지 교체: 서버 안쪽의 변경이 plan에 교체로 나온다</figcaption>
+<figure class="fig" data-figure="terraform-iac-image" data-scene="1">
+  <figcaption>Packer가 새 이미지 v2를 굽는다</figcaption>
 </figure>
 
-⑥이 빠지고 서버 안쪽의 변경이 ③의 plan에 `-/+`로 보이는 것을 알 수 있다. VM을 새 이미지로 다시 만들므로 플레이북에서 지운 작업이 서버에 남는 일도 없다. 대신 설정 한 줄을 바꿔도 이미지 빌드와 VM 교체를 다시 거친다.
+Packer가 패키지를 새로 넣은 이미지 v2를 굽는다. 구운 이미지는 서버 안쪽의 변경을 Terraform이 볼 수 있는 값으로 바꾼다.
+
+<figure class="fig" data-figure="terraform-iac-image" data-scene="2">
+  <figcaption>image를 v2로 바꾸면 plan에 교체가 나온다</figcaption>
+</figure>
+
+코드에서 부트 디스크의 `image`가 v2를 가리키면 ③의 plan에 `-/+` 교체로 나온다. 서버 안쪽의 변경이 plan에서 보이게 된다.
+
+<figure class="fig" data-figure="terraform-iac-image" data-scene="3">
+  <figcaption>v2로 새 VM을 만들고 옛 VM을 지운다</figcaption>
+</figure>
+
+create_before_destroy로 v2의 새 VM을 먼저 만들고 옛 VM을 지워 중단 없이 갈아 끼운다. ⑥의 Ansible은 거치지 않는다.
+
+VM을 새 이미지로 다시 만들므로 플레이북에서 지운 작업이 서버에 남는 일도 없다. 대신 설정 한 줄을 바꿔도 이미지 빌드와 VM 교체를 다시 거친다.
 
 ## 정리
 
