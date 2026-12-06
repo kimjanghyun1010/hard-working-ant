@@ -70,7 +70,7 @@
             C.stamp(ctx, w / 2, w < 480 ? zy + zh + 22 : zy + zh / 2, 'CPU 14ms', 'info');
             ctx.restore();
           }
-          say('100ms 걸린 요청에서 스레드가 CPU를 쓴 시간은 처음 6ms와 마지막 8ms뿐이고, 가운데 86ms는 DB 응답을 기다린다.');
+          say('100ms 걸린 요청에서 스레드가 CPU를 쓴 시간은 처음 6ms와 마지막 8ms뿐이다. 가운데 86ms는 DB 응답을 기다린다.');
         },
       });
     });
@@ -113,12 +113,12 @@
     // Run queue on one vCPU: slices end, threads leave to wait for I/O and come back to the tail of the queue.
     document.querySelectorAll('[data-figure="cpu-runqueue"]').forEach((root) => {
       const STATES = [
-        { run: 1, q: [2, 3, 4], io: [5], note: '스레드 1이 vCPU에서 돈다. 나머지는 줄에서 차례를 기다린다.' },
-        { run: 2, q: [3, 4, 1], io: [5], ev: 'slice', note: '1이 받은 시간을 다 써서 줄 끝으로 가고, 2가 오른다. 교체에 수 µs가 든다.' },
-        { run: 3, q: [4, 1], io: [5, 2], ev: 'io', note: '2가 DB 응답을 기다리러 CPU에서 내려가고, 3이 오른다.' },
-        { run: 3, q: [4, 1, 5], io: [2], ev: 'wake', note: '5가 기다리던 응답이 와서 줄 끝에 선다.' },
-        { run: 4, q: [1, 5, 3], io: [2], ev: 'slice', note: '3이 받은 시간을 다 써서 줄 끝으로 가고, 4가 오른다.' },
-        { run: 4, q: [1, 5, 3, 2], io: [], ev: 'wake', note: '2의 응답도 와서 줄 끝에 선다.' },
+        { run: 1, q: [2, 3, 4], io: [5], note: '스레드 1이 vCPU에서 돈다. 나머지는 대기열에서 차례를 기다린다.' },
+        { run: 2, q: [3, 4, 1], io: [5], ev: 'slice', note: '1이 받은 시간을 다 쓰고 대기열 끝으로 간다. 2가 오른다. 교체에 수 µs가 든다.' },
+        { run: 3, q: [4, 1], io: [5, 2], ev: 'io', note: '2가 DB 응답을 기다리러 CPU에서 내려가고 3이 오른다.' },
+        { run: 3, q: [4, 1, 5], io: [2], ev: 'wake', note: '5가 기다리던 응답이 와서 대기열 끝에 선다.' },
+        { run: 4, q: [1, 5, 3], io: [2], ev: 'slice', note: '3이 받은 시간을 다 쓰고 대기열 끝으로 간다. 4가 오른다.' },
+        { run: 4, q: [1, 5, 3, 2], io: [], ev: 'wake', note: '2의 응답도 와서 대기열 끝에 선다.' },
       ];
       const STEP = 2.2, MOVE = 0.6;
       hwa.scene(root, {
@@ -230,7 +230,7 @@
           for (let p = 0; p < N; p++) if (t >= p * PER + Q + 8) C.text(ctx, '쓰로틀', X(p * PER + Q + (PER - Q) / 2), 50, { size: 10, weight: 700, color: U.red, align: 'center' });
           C.dashed(ctx, X(t), 54, X(t), 114, U.now);
           C.text(ctx, '주기가 바뀌면 쿼터가 다시 찬다', w, 152, { size: 10, align: 'right' });
-          say(`limit 500m: 100ms마다 쿼터 50ms를 쓰고, 바닥나면 주기가 끝날 때까지 멈춘다. 지금 ${Math.round(t)}ms, 남은 쿼터 ${Math.round(left)}ms.`);
+          say(`limit 500m: 100ms마다 쿼터 50ms를 쓰고 바닥나면 주기가 끝날 때까지 멈춘다. 지금 ${Math.round(t)}ms, 남은 쿼터 ${Math.round(left)}ms.`);
         },
       });
     });
@@ -288,7 +288,7 @@
             }
           });
           C.dashed(ctx, X(t), 18, X(t), 196, U.now);
-          say('통째로 계산하면 3ms에 온 B가 37ms를 기다리고, 5ms씩 쪼개면 2ms만 기다린다. A가 끝나는 시각은 거의 같다.');
+          say('통째로 계산하면 3ms에 온 B가 37ms를 기다린다. 5ms씩 쪼개면 2ms만 기다린다. A가 끝나는 시각은 거의 같다.');
         },
       });
     });
@@ -308,7 +308,7 @@
           C.text(ctx, '100ms', X(100), 136, { size: 9, align: 'right' });
           C.dashed(ctx, X(t), 46, X(t), 120, U.now);
           if (t >= SPAN) C.text(ctx, '두 스레드가 한 쿼터를 같이 써서 50ms 만에 바닥난다', w, 162, { size: 10, weight: 600, color: U.red, align: 'right' });
-          say('limit 1000m에서 JS 메인 스레드와 GC 헬퍼 스레드가 같이 돌아 50ms 만에 쿼터 100ms를 다 쓰고, 남은 50ms를 멈춘다.');
+          say('limit 1000m에서 JS 메인 스레드와 GC 헬퍼 스레드가 같이 돌아 50ms 만에 쿼터 100ms를 다 쓴다. 남은 50ms는 멈춘다.');
         },
       });
     });
@@ -465,7 +465,7 @@
     const acts = [[0, 108, 146, 'run'], [2, 120, 146], [3, 140, 256], [1, 168, 304, 'watch'], [0, 176, 296, 'sleep'], [2, 256, 286], [0, 312, 346, 'run']];
     const arrows = [[0, 2, 124, 'write(21, 쿼리)'], [2, 3, 140, '쿼리 전송'], [0, 1, 164, 'epoll_wait'], [3, 2, 256, '응답 패킷', 'dash'], [2, 1, 280, 'fd 21 준비됨'], [1, 0, 304, 'wake_up', 'wake']];
     const steps = [
-      ['① 보냄', 108, 160, '쿼리를 write(21)로 소켓에 쓰고, 기다리지 않고 바로 돌아온다.'],
+      ['① 보냄', 108, 160, '쿼리를 write(21)로 소켓에 쓴 뒤 기다리지 않고 바로 돌아온다.'],
       ['② 대기', 160, 256, 'epoll_wait를 부르고 대기한다. 대기하는 동안 CPU를 하나도 안 쓴다.'],
       ['③ 도착', 256, 296, '응답이 오면 커널이 수신 큐에 넣고 fd 21을 준비됨으로 올린다.'],
       ['④ 깨움', 296, 312, 'epoll이 대기 중인 메인 스레드를 깨운다.'],

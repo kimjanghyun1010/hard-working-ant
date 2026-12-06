@@ -54,7 +54,7 @@
   each('layout', (root) => {
     const SEC = 5.5, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
     const NODES = [['data-1', ['P0', 'R2']], ['data-2', ['P1', 'R0']], ['data-3', ['P2', 'R1']]];
-    const notes = ['검색: 조정 노드가 샤드마다 복사본 하나에 요청을 보내고, 샤드별 상위 결과를 받아 하나로 합친다.', '색인: 조정 노드가 bulk를 샤드별로 나눠 프라이머리에 보내고, 프라이머리가 레플리카에 복제한다.'];
+    const notes = ['검색: 조정 노드가 샤드마다 복사본 하나에 요청을 보내고 샤드별 상위 결과를 받아 하나로 합친다.', '색인: 조정 노드가 bulk를 샤드별로 나눠 프라이머리에 보내고 프라이머리가 레플리카에 복제한다.'];
     hwa.scene(root, {
       height: 268, still: S.at(1) + SEC, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
@@ -107,7 +107,7 @@
 
   each('master', (root) => {
     const P = 0.9, F0 = 2.4, OUT = F0 + 3 * P;
-    const notes = ['역할 겸용: 집계가 선출된 마스터의 힙까지 채워 leader check에 답하지 못하고, 세 번 실패하면 재선출이 일어난다.', '전용 마스터: 집계는 데이터 노드만 받는다. 데이터 노드가 바빠도 마스터는 확인에 계속 답한다.'];
+    const notes = ['역할 겸용: 집계가 선출된 마스터의 힙까지 채워 leader check에 답하지 못하고 세 번 실패하면 재선출이 일어난다.', '전용 마스터: 집계는 데이터 노드만 받는다. 데이터 노드가 바빠도 마스터는 확인에 계속 답한다.'];
     hwa.scene(root, {
       height: 262, still: OUT + 1.2, notes, demo: { modes: ['역할 겸용', '전용 마스터'], sec: OUT + 1.2, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
@@ -195,7 +195,7 @@
           tag(ctx, String(hv), ...mix([dx(d), dy], [tx, ty], k), move && k > 0.5 ? ORANGE : BLUE, { w: dw, size: 9, dash: move && k > 0.5 ? [3, 2] : null });
         });
         if (i === 1) C.text(ctx, `다른 샤드로 가야 할 문서 ${moved}개`, w, by + bh + 16, { size: 10, weight: 600, color: moved ? ORANGE[1] : U.muted, align: 'right', base: 'middle' });
-        const st = [['샤드 3개에 고르게 흩어짐', 'info'], ['12개 중 9개가 자리를 옮겨야 함', 'bad'], ['원래 샤드 안에서 둘로 나뉨', 'info']][i];
+        const st = [['샤드 3개에 고르게 흩어짐', 'info'], ['12개 중 9개가 샤드를 옮겨야 함', 'bad'], ['원래 샤드 안에서 둘로 나뉨', 'info']][i];
         C.stamp(ctx, w / 2, h - 14, st[0], st[1], (t - 3.3) / 0.4);
         say(notes[i]);
       },
@@ -262,7 +262,7 @@
   each('copies', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
     const QUEUE = [5, 2, 1], PICK = [2, 2, 0, 2, 2, 2];
-    const notes = ['샤드 0의 검색은 search 큐가 짧은 node-3의 R0로 더 많이 간다(적응형 복제본 선택).', 'node-1이 꺼지면 node-3의 R0가 프라이머리로 승격되고, 빠진 복사본은 다른 노드에 새로 만든다.'];
+    const notes = ['샤드 0의 검색은 search 큐가 짧은 node-3의 R0로 더 많이 간다(적응형 복제본 선택).', 'node-1이 꺼지면 node-3의 R0가 프라이머리로 승격되고 빠진 복사본은 다른 노드에 새로 만든다.'];
     hwa.scene(root, {
       height: 258, still: S.at(1) + SEC, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
@@ -345,7 +345,7 @@
 
   each('queue', (root) => {
     const SIMS = [simQueue(40, false), simQueue(6, true)], QS = [40, 6];
-    const notes = ['큐 키우기: 429는 없지만 큐가 길게 쌓여, 3초에 들어온 API 쓰기가 앞선 bulk 뒤에서 오래 대기한다.', '429 백오프: 큐가 차면 거절하고 클라이언트가 잠시 멈춘다. 큐가 짧아 API 쓰기가 금방 처리되고, 끝나는 시각은 같다.'];
+    const notes = ['큐 키우기: 429는 없지만 큐가 길게 쌓여 3초에 들어온 API 쓰기가 앞선 bulk 뒤에서 오래 대기한다.', '429 백오프: 큐가 차면 거절하고 클라이언트가 잠시 멈춘다. 큐가 짧아 API 쓰기가 금방 처리되고 끝나는 시각은 같다.'];
     const SEC = Math.max(...SIMS.map((x) => x.fin)) + 1.1;
     hwa.scene(root, {
       height: 286, still: SEC, notes, demo: { modes: ['큐 키우기', '429 받고 백오프'], sec: SEC, hold: 2.5 },
@@ -397,7 +397,7 @@
 
   each('relocate', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 3);
-    const notes = ['파일 복사: 새 노드가 세그먼트 파일을 40MB/s로 받는 동안, 요청은 원본 P0가 받고 새 쓰기는 순번으로 쌓인다.', '따라잡기: 새 복사본이 복제 그룹에 들어가 새 쓰기를 함께 받고, 복사 중 쌓인 작업 101~103을 재생한다.', '전환: 순번을 따라잡으면 마스터가 샤드 위치를 node-4로 바꾸고, 요청이 새 복사본으로 간 뒤 원본을 지운다.'];
+    const notes = ['파일 복사: 새 노드가 세그먼트 파일을 40MB/s로 받는 동안, 요청은 원본 P0가 받고 새 쓰기는 순번으로 쌓인다.', '따라잡기: 새 복사본이 복제 그룹에 들어가 새 쓰기를 함께 받고 복사 중 쌓인 작업 101~103을 재생한다.', '전환: 순번을 따라잡으면 마스터가 샤드 위치를 node-4로 바꾸고 요청이 새 복사본으로 간 뒤 원본을 지운다.'];
     hwa.scene(root, {
       height: 296, still: S.at(2) + SEC, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {

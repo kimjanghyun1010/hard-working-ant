@@ -116,7 +116,7 @@
   flow('secret-management-base64', {
     cols: 3, rows: 2,
     nodes: { raw: [0, 0, '원래 값', 's3cr3t'], yaml: [1, 0, 'Secret', 'data 필드'], etcd: [2, 0, 'etcd', '저장소'], get: [2, 1, 'kubectl get', '읽기 권한'], dec: [1, 1, 'base64 -d', '디코딩'], out: [0, 1, '읽은 값', ''] },
-    scenes: [{ pill: 'Secret의 data 필드', tone: 'warn', note: '값은 base64로 바뀌어 저장될 뿐이고, 읽는 쪽은 키 없이 원래 값으로 되돌린다.', steps: [
+    scenes: [{ pill: 'Secret의 data 필드', tone: 'warn', note: '값은 base64로 바뀌어 저장될 뿐이다. 읽는 쪽은 키 없이 원래 값으로 되돌린다.', steps: [
       ['raw', 'yaml', 's3cr3t', 'plain', 'base64로 바꿔 data에 적는다', ['yaml', 'czNjcjN0', 'plain']],
       ['yaml', 'etcd', 'czNjcjN0', 'plain', 'API 서버가 그대로 etcd에 쓴다', ['etcd', 'czNjcjN0', 'plain']],
       ['etcd', 'get', 'czNjcjN0', 'plain', '읽기 권한만 있으면 꺼낸다'],
@@ -130,13 +130,13 @@
     cols: 4, rows: 2,
     nodes: { user: [0, 0, 'kubectl', 'apply'], api: [1, 0, 'API 서버', ''], etcd: [2, 0, 'etcd', ''], bak: [3, 0, '백업 파일', ''], kms: [1, 1, 'KMS', '키 보관'], who: [3, 1, '외부인', '백업을 엶'] },
     scenes: [
-      { pill: '암호화 없음', tone: 'bad', nodes: { kms: null }, note: '암호화가 없으면 etcd와 백업에 값이 그대로 있어, 백업 파일만으로 읽힌다.', steps: [
+      { pill: '암호화 없음', tone: 'bad', nodes: { kms: null }, note: '암호화가 없으면 etcd와 백업에 값이 그대로 있어 백업 파일만으로 읽힌다.', steps: [
         ['user', 'api', 's3cr3t', 'plain', 'Secret을 만든다'],
         ['api', 'etcd', 's3cr3t', 'plain', '그대로 etcd에 쓴다', ['etcd', 's3cr3t', 'plain']],
         ['etcd', 'bak', 's3cr3t', 'plain', '백업 파일로 복사된다', ['bak', 's3cr3t', 'plain']],
         ['bak', 'who', 's3cr3t', 'plain', '백업만 있으면 읽힌다', ['who', '읽힘', 'plain']],
       ], stamp: ['백업만으로 읽힘', 'bad'] },
-      { pill: 'KMS v2', tone: 'ok', note: 'KMS v2를 켜면 etcd와 백업에는 암호문만 있고, 푸는 키는 클러스터 밖 KMS에 있다.', steps: [
+      { pill: 'KMS v2', tone: 'ok', note: 'KMS v2를 켜면 etcd와 백업에는 암호문만 있다. 푸는 키는 클러스터 밖 KMS에 있다.', steps: [
         ['api', 'kms', 'DEK', 'info', '기동 때 한 번 데이터 키(DEK)를 KMS로 감싼다'],
         ['kms', 'api', '감싼 DEK', 'enc', '감싼 키만 돌려받아 둔다'],
         ['user', 'api', 's3cr3t', 'plain', 'Secret을 만든다. KMS는 부르지 않는다'],
@@ -152,8 +152,8 @@
   document.querySelectorAll('[data-figure="secret-management-timing"]').forEach((root) => {
     const SEC = 5, HOLD = 2.2, S = hwa.loopScenes(SEC, HOLD, 3), STAGES = ['git', '렌더링', '클러스터', '파드 시작'];
     const R = [
-      { name: 'Sealed Secrets', short: 'Sealed', git: ['암호문', 'enc'], at: 2, stamp: ['클러스터에서 풀림', 'ok'], note: 'Sealed Secrets는 git에 암호문을 두고, 클러스터 안 컨트롤러가 받은 뒤에야 평문이 된다.' },
-      { name: 'argocd-vault-plugin', short: 'AVP', git: ['참조', 'ref'], at: 1, stamp: ['렌더링부터 평문', 'bad'], note: 'AVP는 Argo CD가 매니페스트를 렌더링할 때 값을 채워, 그 뒤 모든 단계가 평문을 쥔다.' },
+      { name: 'Sealed Secrets', short: 'Sealed', git: ['암호문', 'enc'], at: 2, stamp: ['클러스터에서 풀림', 'ok'], note: 'Sealed Secrets는 git에 암호문을 둔다. 클러스터 안 컨트롤러가 받은 뒤에야 평문이 된다.' },
+      { name: 'argocd-vault-plugin', short: 'AVP', git: ['참조', 'ref'], at: 1, stamp: ['렌더링부터 평문', 'bad'], note: 'AVP는 Argo CD가 매니페스트를 렌더링할 때 값을 채운다. 그 뒤 모든 단계가 평문을 쥔다.' },
       { name: 'CSI 드라이버', git: ['참조', 'ref'], at: 3, stamp: ['파드 시작 때만 평문', 'ok'], note: 'CSI 드라이버는 파드가 시작할 때 값을 가져와 파드 안 파일로만 둔다.' },
     ];
     hwa.scene(root, {
@@ -195,7 +195,7 @@
     cols: 4, rows: 3,
     nodes: { git: [0, 0, 'git', 'values.yaml'], helm: [1, 0, 'helm', 'template'], avp: [2, 0, 'AVP', 'generate'], asm: [3, 0, 'ASM', '시크릿 저장소'], redis: [2, 1, 'Redis', '캐시'], ctrl: [2, 2, '컨트롤러', '동기화'], k8s: [3, 2, '클러스터', 'Secret'] },
     groups: [['Argo CD', 1, 0, 2, 2]],
-    scenes: [{ pill: 'argocd-vault-plugin', tone: 'warn', note: '자리표시자는 repo-server 안에서 평문이 되고, 완성된 매니페스트는 Redis에 평문으로 캐시된다.', steps: [
+    scenes: [{ pill: 'argocd-vault-plugin', tone: 'warn', note: '자리표시자는 repo-server 안에서 평문이 된다. 완성된 매니페스트는 Redis에 평문으로 캐시된다.', steps: [
       ['git', 'helm', '<path:...#key>', 'ref', '자리표시자가 든 values를 읽는다'],
       ['helm', 'avp', '<path:...#key>', 'ref', 'helm template 결과를 AVP에 넘긴다'],
       ['avp', 'asm', 'company/dev', 'ref', '경로로 ASM에 값을 묻는다'],
@@ -210,7 +210,7 @@
   flow('secret-management-eso', {
     cols: 4, rows: 2,
     nodes: { git: [0, 0, 'git', 'ExternalSecret'], argo: [1, 0, 'Argo CD', ''], eso: [2, 0, 'ESO', '컨트롤러'], store: [3, 0, 'ASM', '시크릿 저장소'], sec: [2, 1, 'Secret', ''], pod: [3, 1, '파드', ''] },
-    scenes: [{ pill: 'External Secrets Operator', tone: 'ok', note: 'Argo CD는 참조만 동기화하고, 값은 ESO와 저장소 사이에서만 오간다.', steps: [
+    scenes: [{ pill: 'External Secrets Operator', tone: 'ok', note: 'Argo CD는 참조만 동기화한다. 값은 ESO와 저장소 사이에서만 오간다.', steps: [
       ['git', 'argo', 'ExternalSecret', 'ref', 'git에는 참조만 둔다'],
       ['argo', 'eso', 'ExternalSecret', 'ref', 'Argo CD는 참조를 클러스터에 적용한다'],
       ['eso', 'store', 'company/dev', 'ref', 'ESO가 저장소에 값을 묻는다'],
@@ -269,10 +269,10 @@
     tl('secret-management-lease', [
       { pill: '한 번 읽고 끝', tone: 'bad', span: 80, lanes: ['Vault 리스', 'DB 계정', '앱 접속'], ticks: leaseTk, events: [[60, 'TTL 만료', true]],
         segs: [[0, 0, 60, 'old', 'TTL 1h'], [1, 0, 60, 'old', 'v-app-x7k2'], [1, 60, 80, 'gone', '삭제'], [2, 0, 60, 'old', '접속'], [2, 60, 80, 'gone', '실패']],
-        stamp: ['만료와 함께 접속 끊김', 'bad'], say: '리스가 끝나면 Vault가 DB 계정을 지워서, 한 번 읽은 값을 계속 쓰는 앱은 접속이 끊긴다.' },
+        stamp: ['만료와 함께 접속 끊김', 'bad'], say: '리스가 끝나면 Vault가 DB 계정을 지워서 한 번 읽은 값을 계속 쓰는 앱은 접속이 끊긴다.' },
       { pill: 'Vault Agent', tone: 'ok', span: 80, lanes: ['Vault 리스', 'DB 계정', '앱 접속'], ticks: leaseTk, events: [[40, 'TTL 2/3에서 갱신']],
         segs: [[0, 0, 40, 'old', 'TTL 1h'], [0, 40, 80, 'new', '연장'], [1, 0, 80, 'old', 'v-app-x7k2'], [2, 0, 80, 'old', '접속']],
-        stamp: ['리스 연장, 계정 유지', 'ok'], say: 'Vault Agent는 TTL의 2/3가 지나면 리스를 연장해서, 계정과 접속이 끊기지 않는다.' },
+        stamp: ['리스 연장, 계정 유지', 'ok'], say: 'Vault Agent는 TTL의 2/3가 지나면 리스를 연장해서 계정과 접속이 끊기지 않는다.' },
     ], { legend: [['발급된 계정', FILL.old], ['연장된 리스', FILL.new], ['폐기', FILL.gone]] });
 
     // Demo: rotation polls Key Vault every 2 minutes; a file reader sees it, an env var waits for a restart.
@@ -281,10 +281,10 @@
     tl('secret-management-rotation', [
       { pill: '파일로 읽기', tone: 'ok', span: 240, lanes, ticks: tk, events: [[40, '값 변경'], [120, '폴링']],
         segs: [...kv, ...polled(1), ...polled(2)],
-        stamp: ['2분 안에 반영', 'ok'], say: '2분마다 폴링해 파일이 바뀌고, 파일을 다시 읽는 앱은 바로 새 값을 쓴다.' },
+        stamp: ['2분 안에 반영', 'ok'], say: '2분마다 폴링해 파일이 바뀐다. 파일을 다시 읽는 앱은 바로 새 값을 쓴다.' },
       { pill: '환경 변수로 읽기', tone: 'warn', span: 240, lanes, ticks: tk, events: [[40, '값 변경'], [120, '폴링'], [200, '재시작', true]],
         segs: [...kv, ...polled(1), [2, 0, 40, 'old', 'v1'], [2, 40, 200, 'stale', 'v1'], [2, 200, 240, 'new', 'v2']],
-        stamp: ['재시작 전까지 v1', 'warn'], say: 'Secret은 2분 뒤 바뀌지만 환경 변수는 파드가 시작할 때 정해져서, 재시작 전까지 옛 값이다.' },
+        stamp: ['재시작 전까지 v1', 'warn'], say: 'Secret은 2분 뒤 바뀌지만 환경 변수는 파드가 시작할 때 정해져서 재시작 전까지 옛 값이다.' },
     ], { demo: { modes: ['파일로 읽기', '환경 변수로 읽기'] } });
   }
 })();

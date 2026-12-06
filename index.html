@@ -1,25 +1,41 @@
 ---
 layout: default
 ---
+{%- assign posts = site.posts | where_exp: "p", "p.series" %}
+{%- assign feat = posts.first %}
 <div class="page wide">
-  <h2 class="ov-head">시리즈</h2>
-  <div class="ov-index">
-    {%- for s in site.series_order %}
-    {%- assign items = site.posts | where: "series", s | reverse %}
-    <section>
-      <h3><a href="{{ '/series/' | relative_url }}#{{ s | slugify }}">{{ s }}</a></h3>
-      <ol>
-        {%- for p in items %}
-        <li><a href="{{ p.url | relative_url }}">{{ p.title }}</a></li>
-        {%- endfor %}
-      </ol>
-    </section>
-    {%- endfor %}
-  </div>
+  <section class="hero">
+    <div class="hero-text">
+      <div class="hero-chips"><span class="chip chip-new">새 글</span><a class="chip" href="{{ '/series/' | relative_url }}#{{ feat.series | slugify }}">{{ feat.series }}</a></div>
+      <h1><a href="{{ feat.url | relative_url }}">{{ feat.title }}</a></h1>
+      <p>{{ feat.description }}</p>
+      <time datetime="{{ feat.date | date_to_xmlschema }}">{{ feat.date | date: "%Y-%m-%d" }}</time>
+      <a class="hero-btn" href="{{ feat.url | relative_url }}">읽기</a>
+    </div>
+    {%- if feat.hero_figure %}
+    <figure class="fig hero-fig" data-figure="{{ feat.hero_figure }}"></figure>
+    {%- endif %}
+  </section>
+
   <h2 class="ov-head">최근 글<a href="{{ '/posts/' | relative_url }}">모든 글</a></h2>
-  <ul class="ov-recent">
-    {%- for p in site.posts limit: 6 %}
-    <li><time datetime="{{ p.date | date_to_xmlschema }}">{{ p.date | date: "%Y-%m-%d" }}</time><a href="{{ p.url | relative_url }}">{{ p.title }}</a>{% if p.series %}<span>{{ p.series }}</span>{% endif %}</li>
+  <ul class="home-cards">
+    {%- for p in posts offset: 1 limit: 6 %}
+    <li><a href="{{ p.url | relative_url }}"><span class="card-series">{{ p.series }}</span><span class="card-title">{{ p.title }}</span><time datetime="{{ p.date | date_to_xmlschema }}">{{ p.date | date: "%Y-%m-%d" }}</time></a></li>
     {%- endfor %}
   </ul>
+
+  <h2 class="ov-head">시리즈</h2>
+  <div class="home-series">
+    {%- for s in site.series_order %}
+    {%- assign n = site.posts | where: "series", s | size %}
+    <a href="{{ '/series/' | relative_url }}#{{ s | slugify }}">{{ s }}<span>{{ n }}편</span></a>
+    {%- endfor %}
+  </div>
 </div>
+{%- if feat.hero_figure %}
+{%- assign v = site.time | date: '%s' %}
+<script src="{{ '/assets/js/figure.js' | relative_url }}?v={{ v }}" defer></script>
+{%- for s in feat.scripts %}
+<script src="{{ '/assets/js/' | append: s | relative_url }}?v={{ v }}" defer></script>
+{%- endfor %}
+{%- endif %}

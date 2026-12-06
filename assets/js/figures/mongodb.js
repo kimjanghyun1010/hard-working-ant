@@ -57,7 +57,7 @@
     const notes = [
       '프라이머리가 쓰기를 oplog에 한 줄 적으면 A와 B가 각자 그 줄을 동시에 당겨 간다.',
       'A가 늦어도 B는 프라이머리를 따라간다. 과반 2/3은 프라이머리와 B로 찬다.',
-      '프라이머리가 10초 넘게 응답하지 않으면 A가 term 2로 선거를 열고, B의 표까지 2표로 과반을 얻는다.',
+      '프라이머리가 10초 넘게 응답하지 않으면 A가 term 2로 선거를 열고 B의 표까지 2표로 과반을 얻는다.',
     ];
     // Member box with its oplog as a row of cells; n cells are filled, the newest eased in by fresh.
     const member = (ctx, b, name, role, n, { col = WHITE, lit = false, roleColor = U.muted, fresh = 1 } = {}) => {
@@ -203,7 +203,7 @@
   each('pool', (root) => {
     const MAX = [100, 10], TOP = [81, 10];
     const notes = [
-      'maxPoolSize 100: 몰릴 때 파드마다 연결을 80개 넘게 열고, 몰림이 지나도 닫지 않아 약 2만 5천 개가 남는다.',
+      'maxPoolSize 100: 몰릴 때 파드마다 연결을 80개 넘게 열고 몰림이 지나도 닫지 않아 약 2만 5천 개가 남는다.',
       'maxPoolSize 10: 파드마다 10개에서 멈춰 약 3천 6백 개에 그친다. 몰린 순간 넘친 요청은 앱의 풀 대기열에서 기다린다.',
     ];
     hwa.scene(root, {
@@ -303,7 +303,7 @@
   each('storage', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), ST = [1.4, 4.8];
     const notes = [
-      '프라이머리와 A의 볼륨이 같은 저장 노드 X에 있다. X가 멈추면 2대가 함께 멈춰 커밋 지점이 서고, majority 쓰기가 전부 기다린다.',
+      '프라이머리와 A의 볼륨이 같은 저장 노드 X에 있다. X가 멈추면 2대가 함께 멈춰 커밋 지점이 서고 majority 쓰기가 전부 기다린다.',
       'A를 다른 저장 노드 Z로 옮기면 Z가 멈춰도 A 하나만 늦는다. 프라이머리와 B로 과반이 서서 쓰기가 이어진다.',
     ];
     hwa.scene(root, {
@@ -358,7 +358,7 @@
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), KEY = [17, 42, 8, 91, 33, 64, 120, 5, 77];
     const notes = [
       '레플리카 셋: 세 API의 쓰기가 전부 프라이머리 한 대로 간다. 세컨더리는 같은 쓰기를 다시 실행할 뿐 나눠 받지 못한다.',
-      '샤드 클러스터: mongos가 계정 ID로 샤드를 골라 보내서, 샤드마다 프라이머리가 쓰기를 나눠 받는다.',
+      '샤드 클러스터: mongos가 계정 ID로 샤드를 골라 보내서 샤드마다 프라이머리가 쓰기를 나눠 받는다.',
     ];
     // Load bar; the part over the limit is hatched red.
     const load = (ctx, x, y, bw, v) => {

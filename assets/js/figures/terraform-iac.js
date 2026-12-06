@@ -146,7 +146,7 @@
         segs: [[0, 0, 4, 'inst', 'VPC'], [1, 4, 7, 'inst', ''], [2, 4, 6, 'inst', ''], [3, 7, 15, 'inst', 'VM 생성'], [4, 15, 16.5, 'inst', '']],
         arcs: [[1, 0, 4, 'wait', '대기'], [2, 0, 4, 'wait', '대기'], [3, 0, 7, 'wait', '서브넷 대기'], [4, 0, 15, 'wait', 'VM IP 대기']],
         event: [4, 'VPC 완료', U.tones.ok[1]],
-        say: 'VPC가 끝나는 순간 그것만 참조하는 서브넷과 방화벽이 함께 출발하고, VM과 DNS는 참조한 자원을 기다린다.' },
+        say: 'VPC가 끝나는 순간 그것만 참조하는 서브넷과 방화벽이 함께 출발한다. VM과 DNS는 참조한 자원을 기다린다.' },
     ], { SEC: 8 });
 
     // Replacing a VM: default destroys first and leaves a gap; create_before_destroy overlaps the two.
@@ -154,10 +154,10 @@
     tl('replace', [
       { pill: '지우고 만들기', tone: 'bad', span: 20, unit: '초', ticks: rt, lanes: rl, legend: rg,
         segs: [[0, 0, 2, 'run', ''], [0, 2, 5, 'lost', '삭제'], [1, 5, 13, 'inst', ''], [1, 13, 20, 'run', '실행'], [2, 0, 2, 'v', ''], [2, 2, 13, 'lost', '중단'], [2, 13, 20, 'v', '']],
-        event: [2, 'apply 시작'], stamp: ['11초 중단', 'bad'], say: '기본 순서는 옛 VM을 먼저 지우고 새 VM을 만들어, 그 사이 서비스가 끊긴다.' },
+        event: [2, 'apply 시작'], stamp: ['11초 중단', 'bad'], say: '기본 순서는 옛 VM을 먼저 지우고 새 VM을 만든다. 그 사이 서비스가 끊긴다.' },
       { pill: '만들고 지우기', tone: 'ok', span: 20, unit: '초', ticks: rt, lanes: rl, legend: rg,
         segs: [[0, 0, 10, 'run', '실행'], [0, 10, 13, 'lost', '삭제'], [1, 2, 10, 'inst', ''], [1, 10, 20, 'run', '실행'], [2, 0, 20, 'v', '']],
-        event: [2, 'apply 시작', U.blue], stamp: ['중단 없음', 'ok'], say: 'create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지워, 두 대가 잠시 함께 있다.' },
+        event: [2, 'apply 시작', U.blue], stamp: ['중단 없음', 'ok'], say: 'create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지운다. 두 대가 잠시 함께 있다.' },
     ]);
 
     // Two applies seconds apart on one state: without a lock B overwrites A's write; with one B waits.
@@ -166,11 +166,11 @@
     tl('lock', [
       { pill: '잠금 없음', tone: 'bad', span: 66, unit: '초', ticks: st, lanes, legend: lg,
         segs: [...A, [1, 6, 9, 'read', ''], [1, 9, 36, 'run', 'VM b 생성'], [1, 36, 39, 'write', ''], [2, 0, 31, 'v', 'v5'], [2, 31, 39, 'v', 'v6'], [2, 39, 66, 'lost', 'v6 (a 없음)']],
-        event: [39, 'B가 덮어씀'], stamp: ['VM a가 state에서 사라짐', 'bad'], say: 'B가 A보다 먼저 읽은 state에 자기 결과만 써서, VM a가 state에서 사라진다.' },
+        event: [39, 'B가 덮어씀'], stamp: ['VM a가 state에서 사라짐', 'bad'], say: 'B가 A보다 먼저 읽은 state에 자기 결과만 써서 VM a가 state에서 사라진다.' },
       { pill: '잠금 있음', tone: 'ok', span: 66, unit: '초', ticks: st, lanes, legend: lg,
         segs: [...A, [1, 31, 34, 'read', ''], [1, 34, 57, 'run', 'VM b 생성'], [1, 57, 60, 'write', ''], [2, 0, 31, 'v', 'v5'], [2, 31, 60, 'v', 'v6'], [2, 60, 66, 'v', 'v7']],
         arcs: [[1, 6, 31, 'wait', '잠금 대기']], event: [31, '잠금 해제', U.tones.ok[1]], stamp: ['B 25초 대기, 둘 다 남음', 'ok'],
-        say: 'B는 A가 잠금을 풀 때까지 기다렸다가 A가 쓴 state를 읽고 시작해, 두 VM이 모두 남는다.' },
+        say: 'B는 A가 잠금을 풀 때까지 기다렸다가 A가 쓴 state를 읽고 시작한다. 두 VM이 모두 남는다.' },
     ], { demo: { modes: ['잠금 없음', '잠금 있음'] } });
 
   }
@@ -215,7 +215,7 @@
       { pill: '콘솔에서 변경', tone: 'warn', side: 'cloud', row: 1, v: '0.0.0.0/0', line: '~ ssh  0.0.0.0/0 → 사내망', lt: 'chg', stamp: ['콘솔 변경을 되돌림', 'warn'] },
       { pill: '코드에서 삭제', tone: 'bad', side: 'code', row: 2, v: null, line: '- logs  destroy', lt: 'del', stamp: ['1 to destroy', 'bad'] },
     ];
-    const notes = ['코드를 고치면 코드와 state가 달라져, 그만큼 바꾸는 plan이 나온다.', '콘솔에서 바꾸면 refresh가 state를 실제 값으로 고치고, plan은 코드 쪽으로 되돌린다.', '코드에서 지우면 state에만 남은 자원을 지우는 plan이 나온다.'];
+    const notes = ['코드를 고치면 코드와 state가 달라져 그만큼 바꾸는 plan이 나온다.', '콘솔에서 바꾸면 refresh가 state를 실제 값으로 고친다. plan은 코드 쪽으로 되돌린다.', '코드에서 지우면 state에만 남은 자원을 지우는 plan이 나온다.'];
     hwa.scene(root, {
       height: 234, still: S.at(1) + LEN + 1, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
@@ -255,7 +255,7 @@
   all('foreach', (root) => {
     const ITEMS = ['a', 'b', 'c'];
     const M = [
-      { pill: 'count', addr: (j) => `user[${j}]`, val: ['a', 'c', 'c'], res: [['그대로', 'ok'], ['~ c로 변경', 'warn'], ['- 삭제', 'bad']], link: [[0, 0, 0], [2, 1, 1]], stamp: ['자원 2개가 바뀜', 'bad'], say: 'count는 c가 1번으로 당겨져, 1번을 c로 바꾸고 2번을 지운다.' },
+      { pill: 'count', addr: (j) => `user[${j}]`, val: ['a', 'c', 'c'], res: [['그대로', 'ok'], ['~ c로 변경', 'warn'], ['- 삭제', 'bad']], link: [[0, 0, 0], [2, 1, 1]], stamp: ['자원 2개가 바뀜', 'bad'], say: 'count는 c가 1번으로 당겨져 1번을 c로 바꾸고 2번을 지운다.' },
       { pill: 'for_each', addr: (j) => `user["${ITEMS[j]}"]`, val: ['a', 'b', 'c'], res: [['그대로', 'ok'], ['- 삭제', 'bad'], ['그대로', 'ok']], link: [[0, 0, 0], [2, 1, 2]], stamp: ['b 하나만 삭제', 'ok'], say: 'for_each는 키로 찾으니 b만 지우고 a와 c는 그대로 둔다.' },
     ];
     hwa.scene(root, {

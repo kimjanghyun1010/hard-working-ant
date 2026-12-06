@@ -122,7 +122,7 @@
 
   each('resync', (root) => {
     const SEC = 6.6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
-    const notes = ['끊긴 동안의 쓰기가 백로그 안에 남아 있어 빠진 부분만 받는다.', '쓰기가 많아 백로그가 이미 덮어써졌고, RDB 스냅숏부터 다시 받는다.'];
+    const notes = ['끊긴 동안의 쓰기가 백로그 안에 남아 있어 빠진 부분만 받는다.', '쓰기가 많아 백로그가 이미 덮어써졌고 RDB 스냅숏부터 다시 받는다.'];
     hwa.scene(root, {
       height: 246, still: S.at(1) + SEC, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
@@ -172,7 +172,7 @@
 
   each('failover', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 3);
-    const notes = ['프라이머리는 offset 1000까지 응답했고, 레플리카는 960과 940까지 받았다.', 'Sentinel 2대가 다운에 동의해 쿼럼 2를 넘고, 과반 투표로 S1이 페일오버를 맡는다.', 'offset이 큰 레플리카 1이 승격되고, 응답까지 받은 961~1000의 쓰기는 사라진다.'];
+    const notes = ['프라이머리는 offset 1000까지 응답했고 레플리카는 960과 940까지 받았다.', 'Sentinel 2대가 다운에 동의해 쿼럼 2를 넘고 과반 투표로 S1이 페일오버를 맡는다.', 'offset이 큰 레플리카 1이 승격되고 응답까지 받은 961~1000의 쓰기는 사라진다.'];
     const PILL = ['평소: 비동기 복제', '장애 감지', '승격과 유실'];
     hwa.scene(root, {
       height: 262, still: S.at(2) + SEC, scenes: S, notes,
@@ -251,7 +251,7 @@
     });
     const PLANS = [plan([() => true]), plan([(j) => j.k === 'lua', (j) => j.k === 'get'])];
     const maxWait = PLANS.map((p) => Math.round(Math.max(...p.flat().filter((j) => j.k === 'get').map((j) => j.s - j.a))));
-    const notes = ['스크립트와 결제 GET이 한 줄에 선다. GET은 스크립트 25개가 끝나길 240ms 기다린다.', '결제 GET은 자기 인스턴스에서 바로 처리된다. 스크립트가 끝나는 시각은 250ms로 같다.'];
+    const notes = ['스크립트와 결제 GET이 같은 메인 스레드에서 차례로 실행된다. GET은 스크립트 25개가 끝나길 240ms 기다린다.', '결제 GET은 자기 인스턴스에서 바로 처리된다. 스크립트가 끝나는 시각은 250ms로 같다.'];
     hwa.scene(root, {
       height: 248, still: 4.8, notes, demo: { modes: ['한 인스턴스 공유', '용도별 분리'], sec: 5, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {
@@ -299,7 +299,7 @@
 
   each('expire', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), NK = 60;
-    const notes = ['GET이 만료된 키를 건드리면 그때 지운다. 아무도 읽지 않는 만료 키는 남는다.', '100ms마다 표본 20개를 뽑아 만료된 것을 지우고, 10%를 넘으면 바로 다시 뽑는다.'];
+    const notes = ['GET이 만료된 키를 건드리면 그때 지운다. 아무도 읽지 않는 만료 키는 남는다.', '100ms마다 표본 20개를 뽑아 만료된 것을 지우고 10%를 넘으면 바로 다시 뽑는다.'];
     // Fixed shuffle so every reader sees the same keys and samples.
     let seed = 7;
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

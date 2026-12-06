@@ -96,8 +96,8 @@
   // ① Client → router: the router looks up the /32 it learned by BGP and picks one of two nodes.
   hopFig(1, 236, [
     '클라이언트가 203.0.113.10:80으로 요청을 보낸다.',
-    '라우터가 목적지로 가는 길을 표에서 찾는다. BGP로 배운 /32 경로가 노드 1, 노드 2 두 줄이다.',
-    '길이 둘이라 연결마다 하나를 고른다(ECMP). 이번 연결은 노드 1이다. 주소는 바뀌지 않는다.',
+    '라우터가 목적지로 가는 경로를 표에서 찾는다. BGP로 배운 /32 경로가 노드 1, 노드 2 두 줄이다.',
+    '경로가 둘이라 연결마다 하나를 고른다(ECMP). 이번 연결은 노드 1이다. 주소는 바뀌지 않는다.',
   ], (ctx, w, h, cur, k, small) => {
     const cw = small ? 70 : 104, rw = small ? 70 : 104, tx = cw + rw + (small ? 30 : 70), tw2 = w - tx;
     const CLB = { x: 0, y: 46, w: cw, h: 52 }, RTB = { x: cw + (small ? 18 : 40), y: 46, w: rw, h: 52 };
@@ -165,7 +165,7 @@
 
   // ④ Node 1 → node 2: route table lookup, then the packet crosses the node network unwrapped.
   hopFig(4, 236, [
-    '노드 1이 목적지 10.244.2.7로 가는 길을 라우팅 표에서 찾는다. 10.244.2.0/24는 노드 2로 간다.',
+    '노드 1이 목적지 10.244.2.7로 가는 경로를 라우팅 표에서 찾는다. 10.244.2.0/24는 노드 2로 간다.',
     '패킷이 노드 사이 네트워크를 건너 노드 2의 eth0에 닿는다. 주소는 ③에서 바꾼 그대로다.',
   ], (ctx, w, h, cur, k, small) => {
     const gw = small ? (w - 16) * 0.62 : (w - 40) * 0.58, G1 = { x: 0, y: 28, w: gw, h: 116 };
@@ -210,7 +210,7 @@
     C.line(ctx, [[L.PE.x + L.PE.w, y], [L.AP.x, y]], LINK, 1);
   };
   hopFig(5, 236, [
-    '노드 2의 eBPF가 패킷을 먼저 보고, 목적지 10.244.2.7이 이 노드의 파드인 것을 확인한다.',
+    '노드 2의 eBPF가 패킷을 먼저 보고 목적지 10.244.2.7이 이 노드의 파드인지 확인한다.',
     'eBPF가 패킷을 파드의 veth로 바로 넘긴다. veth 한쪽은 노드(lxc), 다른 쪽은 파드 안(eth0)에 있다.',
     '앱이 10.244.2.7:8080에서 요청을 받는다. 앱이 보는 출발지는 노드 1(192.168.0.11:41000)이다.',
   ], (ctx, w, h, cur, k, small) => {
@@ -226,7 +226,7 @@
   // ⑥ Pod → node 2: the app answers to node 1's address; the reply leaves through veth, eBPF and eth0.
   hopFig(6, 236, [
     '앱이 받은 패킷의 출발지로 응답을 보낸다. 출발지는 파드, 목적지는 노드 1이다.',
-    '응답이 veth를 지나 노드 2로 나오고, eBPF를 거쳐 eth0으로 나간다.',
+    '응답이 veth를 지나 노드 2로 나오고 eBPF를 거쳐 eth0으로 나간다.',
   ], (ctx, w, h, cur, k, small) => {
     const L = podLayout(w, small), y = cy(L.E);
     drawPod(ctx, L, small, { AP: cur === 0, E: cur === 1 && k(1) > 0.9 });
@@ -278,7 +278,7 @@
   // ⑨ Node 1 → router → client: the client gets a reply from the address it called.
   hopFig(9, 236, [
     '응답이 노드 1의 eth0을 나와 라우터로 간다. 라우터는 목적지 198.51.100.7로 넘긴다.',
-    '응답이 클라이언트에 닿는다. 출발지가 203.0.113.10:80이라, 요청을 보낸 주소에서 온 응답으로 받는다.',
+    '응답이 클라이언트에 닿는다. 출발지가 203.0.113.10:80이라 요청을 보낸 주소에서 온 응답으로 받는다.',
   ], (ctx, w, h, cur, k, small) => {
     const bw = small ? 84 : 116, gap = (w - 3 * bw) / 2;
     const N1b = { x: 0, y: 60, w: bw, h: 52 }, RTB = { x: bw + gap, y: 60, w: bw, h: 52 }, CLB = { x: w - bw, y: 60, w: bw, h: 52 };

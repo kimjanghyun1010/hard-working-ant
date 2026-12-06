@@ -163,7 +163,7 @@
       ['chroot: app 아래만 보인다', '.out으로 한 번 더 chroot', 'cd ..로 진짜 /에 닿는다'],
       ['pivot_root: app이 새 /', 'umount: 옛 루트를 떼어 냄', 'cd ..: 더 올라갈 곳이 없다'],
     ];
-    const notes = ['chroot는 출발점만 옮겨서, 안쪽으로 한 번 더 chroot하면 위로 가는 길이 남는다.', 'pivot_root 뒤 옛 루트를 떼어 내면 / 위로 가는 길 자체가 없다.'];
+    const notes = ['chroot는 출발점만 옮겨서 안쪽으로 한 번 더 chroot하면 위로 가는 길이 남는다.', 'pivot_root 뒤 옛 루트를 떼어 내면 / 위로 가는 길 자체가 없다.'];
     hwa.scene(root, {
       height: 268, still: S.at(1) + SEC + 0.6, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {
@@ -214,8 +214,8 @@
     const SEC = 5.5, HOLD = 1.8, S = hwa.loopScenes(SEC, HOLD, 3);
     const SC = [
       { pill: 'PID namespace', left: ['1  systemd', '812  containerd', '4321  node', '4350  node'], right: ['1  node', '30  node'], mine: [2, 3], links: [[2, 0], [3, 1]], stamp: ['같은 프로세스, 번호만 다름', 'info'], note: '호스트의 PID 4321이 컨테이너 안에서는 PID 1이다. 같은 프로세스에 번호만 따로 붙는다.' },
-      { pill: 'network namespace', left: ['eth0  192.168.0.10', 'cni0  브리지', 'veth3a2f'], right: ['eth0  10.244.1.5', 'node  :8080'], mine: [2], path: true, stamp: ['IP와 포트를 따로 가짐', 'info'], note: '패킷은 호스트 eth0, 브리지, veth를 지나 컨테이너만의 eth0에 닿는다.' },
-      { pill: 'user namespace', left: ['UID 0  root', 'UID 1000  deploy', 'UID 100000'], right: ['UID 0  root'], mine: [2], links: [[2, 0]], back: true, stamp: ['밖에서는 권한 없는 사용자', 'ok'], note: '컨테이너 안의 root가 호스트에서는 UID 100000이라, 빠져나와도 호스트 파일을 고치지 못한다.' },
+      { pill: 'network namespace', left: ['eth0  192.168.0.10', 'cni0  브리지', 'veth3a2f'], right: ['eth0  10.244.1.5', 'node  :8080'], mine: [2], path: true, stamp: ['IP와 포트가 따로 있음', 'info'], note: '패킷은 호스트 eth0, 브리지, veth를 지나 컨테이너만의 eth0에 닿는다.' },
+      { pill: 'user namespace', left: ['UID 0  root', 'UID 1000  deploy', 'UID 100000'], right: ['UID 0  root'], mine: [2], links: [[2, 0]], back: true, stamp: ['밖에서는 권한 없는 사용자', 'ok'], note: '컨테이너 안의 root가 호스트에서는 UID 100000이라 빠져나와도 호스트 파일을 고치지 못한다.' },
     ];
     hwa.scene(root, {
       height: 236, still: S.at(2) + SEC + 0.6, scenes: S, notes: SC.map((s) => s.note),
@@ -310,7 +310,7 @@
   each('container-layers', (root) => {
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
     const DF = [['FROM node:22-slim', 'node:22-slim 레이어', MUTE], ['COPY package*.json /app/', 'package.json 4KB', BLUE], ['RUN cd /app && npm ci', 'node_modules 60MB', BLUE], ['COPY . /app/', '소스 2MB', BLUE], ['CMD node /app/server.js', null]];
-    const notes = ['파일 시스템을 바꾸는 명령이 레이어를 하나씩 쌓고, CMD는 설정만 바꾼다.', '베이스가 같은 이미지 둘은 베이스 레이어를 디스크에 한 벌만 둔다.'];
+    const notes = ['파일 시스템을 바꾸는 명령이 레이어를 하나씩 쌓는다. CMD는 설정만 바꾼다.', '베이스가 같은 이미지 둘은 베이스 레이어를 디스크에 한 벌만 둔다.'];
     hwa.scene(root, {
       height: 252, still: S.at(1) + SEC + 0.6, scenes: S, notes,
       frame: (ctx, w, h, time, say) => {

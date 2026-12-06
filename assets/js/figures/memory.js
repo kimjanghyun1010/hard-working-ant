@@ -49,7 +49,7 @@
   // malloc reserves virtual pages only; the first write to each page faults and the kernel attaches a frame.
   fig('memory-pages', (root) => {
     const SEC = 6.5, HOLD = 1.8, N = 8, OCC = [0, 1, 4, 6, 9, 10, 13], MAP = [12, 2, 7];
-    const notes = ['malloc(32KB)은 가상 주소 8페이지를 예약만 한다. 물리 메모리는 아직 하나도 쓰지 않는다.', '처음 쓰는 순간 페이지 폴트가 나고, 커널이 빈 프레임을 하나씩 붙인다. 쓴 페이지만 RSS가 된다.'];
+    const notes = ['malloc(32KB)은 가상 주소 8페이지를 예약만 한다. 물리 메모리는 아직 하나도 쓰지 않는다.', '처음 쓰는 순간 페이지 폴트가 나고 커널이 빈 프레임을 하나씩 붙인다. 쓴 페이지만 RSS가 된다.'];
     hwa.scene(root, {
       height: 244, still: SEC + HOLD + SEC, scenes: hwa.loopScenes(SEC, HOLD, 2), notes,
       frame: (ctx, w, h, time, say) => {
@@ -129,7 +129,7 @@
     const S = [
       ['container_memory_usage_bytes', 3, 'usage 1.9Gi (95%)', 'usage(memory.current)는 페이지 캐시까지 더해 limit의 95%로 보인다.'],
       ['container_memory_working_set_bytes', 2, 'working set 1.5Gi (75%)', 'working set은 usage에서 inactive_file을 뺀 값이다. kubectl top과 축출이 이 값을 본다.'],
-      ['container_memory_rss', 1, 'RSS 1.1Gi (55%)', 'RSS는 anon만 센다. 스왑 없이는 비울 수 없는 몫이라 OOM에 가장 가깝다.'],
+      ['container_memory_rss', 1, 'RSS 1.1Gi (55%)', 'RSS는 anon만 센다. 스왑 없이는 비울 수 없는 메모리라 OOM에 가장 가깝다.'],
     ];
     hwa.scene(root, {
       height: 180, still: 2 * (SEC + HOLD) + SEC, scenes: hwa.loopScenes(SEC, HOLD, 3), notes: S.map((s) => s[3]),
@@ -164,7 +164,7 @@
     const PH = [
       [0, 5.9, '여유', 'ok', '처음에는 빈자리가 있어 anon이 늘어도 페이지 캐시가 그대로 남는다.'],
       [5.9, 9.4, '캐시 회수', 'warn', 'limit에 닿으면 커널이 페이지 캐시부터 비운다. 응답 시간은 아직 거의 그대로다.', '캐시부터 비움'],
-      [9.4, T_END, '캐시 바닥', 'bad', '캐시가 바닥나면 파일을 디스크에서 다시 읽느라 응답이 먼저 느려지고, 그다음 OOM이 난다.', '응답 40ms → 440ms, 그다음 OOM'],
+      [9.4, T_END, '캐시 바닥', 'bad', '캐시가 바닥나면 파일을 디스크에서 다시 읽느라 응답이 먼저 느려진다. 그다음 OOM이 난다.', '응답 40ms → 440ms, 그다음 OOM'],
     ];
     hwa.scene(root, {
       height: 284, still: S.at(2) + LENS[2] + 1, scenes: S, notes: PH.map((p) => p[4]),
@@ -262,7 +262,7 @@
       { n: 'batch', req: [0, 0], sub: ['request 없음', 'request 없음'], u: [0.25, 0.5], col: PUR },
       { n: 'db', req: [1.5, 1.5], sub: ['request 1.5Gi', 'request 1.5Gi'], u: [1.45, 1.45], col: NAT },
     ];
-    const notes = ['API 파드는 request 256Mi를 0.75Gi 넘어, 노드가 모자라자 가장 먼저 축출된다.', 'request를 limit과 같게 두면 API 파드는 후보에서 빠지고, request 없이 돌던 batch가 축출된다.'];
+    const notes = ['API 파드는 request 256Mi보다 0.75Gi를 더 써서 노드가 모자라자 가장 먼저 축출된다.', 'request를 limit과 같게 두면 API 파드는 후보에서 빠진다. request 없이 돌던 batch가 축출된다.'];
     hwa.scene(root, {
       height: 262, still: SEC, notes, demo: { modes: ['request 256Mi', 'request = limit'], sec: 8, hold: 2.5 },
       frame: (ctx, w, h, time, say, ui) => {

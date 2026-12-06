@@ -107,7 +107,7 @@
     const SSD = [...Array(N)].map((_, i) => ({ a: Math.floor(i / 4) * 0.1, end: Math.floor(i / 4) * 0.1 + 0.1, ch: i % 4 }));
     const TOTAL = [acc, 0.2];
     const notes = [
-      'HDD 7200rpm: 요청마다 헤드가 트랙을 찾아가고(탐색) 칸이 돌아오길 기다려(회전 대기), 8개에 89ms가 걸린다.',
+      'HDD 7200rpm: 요청마다 헤드가 트랙을 찾아가고(탐색) 칸이 돌아오길 기다려(회전 대기) 8개에 89ms가 걸린다.',
       'SSD: 컨트롤러가 칩 4개에 나눠 읽어 같은 8개가 0.2ms에 끝난다. 시간은 HDD보다 약 450배 늘려 그렸다.',
     ];
     hwa.scene(root, {
@@ -186,7 +186,7 @@
     const T = 6;
     const notes = [
       'SATA(AHCI): 코어 4개가 큐 하나를 나눠 쓴다. 32칸이 차면 나머지 명령은 커널에서 대기한다.',
-      'NVMe: 코어마다 큐가 따로 있고 큐마다 칸이 넉넉해, 같은 명령이 기다리지 않고 바로 들어간다.',
+      'NVMe: 코어마다 큐가 따로 있고 큐마다 칸이 넉넉해 같은 명령이 기다리지 않고 바로 들어간다.',
     ];
     hwa.scene(root, {
       height: 268, still: T + 0.5, notes, demo: { modes: ['SATA (AHCI)', 'NVMe'], sec: T + 0.5, hold: 2.5 },
@@ -326,7 +326,7 @@
     const notes = [
       'JBOD: 파일 A는 디스크 1, 파일 B는 디스크 2에 통째로 있다. 디스크 2가 죽으면 파일 B만 잃는다.',
       'RAID 0: 두 파일을 네 장에 번갈아 썼다. 디스크 2가 죽으면 두 파일 모두 구멍이 나 볼륨 전체를 잃는다.',
-      'RAID 10: 디스크 1과 2, 3과 4가 같은 내용을 가진 짝이다. 디스크 2가 죽어도 짝인 디스크 1에서 그대로 읽는다.',
+      'RAID 10: 디스크 1과 2, 3과 4가 같은 내용을 담은 짝이다. 디스크 2가 죽어도 짝인 디스크 1에서 그대로 읽는다.',
     ];
     const CAP = ['64TB, 볼륨 4개', '64TB, 볼륨 1개', '32TB, 볼륨 1개'];
     // Block k (A1..A4, B1..B4) -> list of [disk, slot].
@@ -402,8 +402,8 @@
     const T = 5.5, CAPV = 3000, LOAD = 5000;
     const MODES = ['linear', 'striped'];
     const notes = [
-      'linear: LV 앞쪽 절반이 vdb라, 끝자리에 이어 쓰는 로그가 전부 vdb로 간다. 상한 3,000에서 막히고 2,000이 대기한다.',
-      'striped: LV의 칸이 vdb와 vdc에 번갈아 놓여, 쓰기가 반씩 나뉜다. 두 볼륨이 2,500씩 받아 5,000을 다 처리한다.',
+      'linear: LV 앞쪽 절반이 vdb라 끝자리에 이어 쓰는 로그가 전부 vdb로 간다. 상한 3,000에서 막히고 2,000이 대기한다.',
+      'striped: LV의 칸이 vdb와 vdc에 번갈아 놓여 쓰기가 반씩 나뉜다. 두 볼륨이 2,500씩 받아 5,000을 다 처리한다.',
     ];
     hwa.scene(root, {
       height: 300, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.5, hold: 2.5 },
@@ -459,8 +459,8 @@
   const nodeMove = (root, m) => {
     const T = 6.5, DOWN = 1.2, MOVE = 2.4, BACK = 4.2, LEN = T + 3;
     const say0 = [
-      'hostPath: 노드 A가 꺼지자 파드가 노드 B로 옮겨 가고, B의 /mnt/data는 비어 있다.',
-      'local PV: 파드는 노드 A에만 놓일 수 있어 Pending으로 기다리고, A가 돌아오면 같은 데이터로 뜬다.',
+      'hostPath: 노드 A가 꺼지자 파드가 노드 B로 옮겨 가고 B의 /mnt/data는 비어 있다.',
+      'local PV: 파드는 노드 A에만 놓일 수 있어 Pending으로 기다리고 A가 돌아오면 같은 데이터로 뜬다.',
     ][m];
     hwa.scene(root, {
       height: 262, still: T + 0.3,
@@ -507,7 +507,7 @@
     const notes = [
       '앱 컨테이너가 /cache에 쓴 파일을 같은 파드의 사이드카가 읽는다. 실제 파일은 노드 디스크에 있다.',
       '앱 컨테이너가 죽었다 다시 떠도 emptyDir의 파일은 그대로 남는다.',
-      '파드를 지우면 emptyDir도 함께 지워진다. 노드 디스크의 자리도 비워진다.',
+      '파드를 지우면 emptyDir도 함께 지워진다. 노드 디스크 공간도 비워진다.',
     ];
     const PILL = ['파드 안에서 나눠 쓰기', '컨테이너 재시작', '파드 삭제'];
     hwa.scene(root, {
@@ -555,7 +555,7 @@
     const SEC = 5.5, HOLD = 1.6, S = hwa.loopScenes(SEC, HOLD, 2), STOP = 1.2;
     const notes = [
       '두 노드의 파드가 같은 NFS 디렉터리를 마운트해 함께 쓴다. 파일은 NFS 서버 한 대의 디스크에 모인다.',
-      'NFS 서버가 멈추면 hard 마운트는 답이 올 때까지 다시 시도해, 두 파드의 파일 I/O가 모두 대기한다.',
+      'NFS 서버가 멈추면 hard 마운트는 답이 올 때까지 다시 시도해 두 파드의 파일 I/O가 모두 대기한다.',
     ];
     hwa.scene(root, {
       height: 262, still: S.at(1) + SEC, scenes: S, notes,
@@ -598,7 +598,7 @@
     const MODES = ['EBS (블록)', 'S3 (오브젝트)'];
     const notes = [
       '블록 스토리지: 파일시스템이 바뀐 4KB 블록 하나만 디스크에 다시 쓴다.',
-      '오브젝트 스토리지: 객체 일부만 고치는 명령이 없어, 64MB 객체를 받아 한 줄 붙인 뒤 통째로 다시 올린다.',
+      '오브젝트 스토리지: 객체 일부만 고치는 명령이 없어 64MB 객체를 받아 한 줄 붙인 뒤 통째로 다시 올린다.',
     ];
     hwa.scene(root, {
       height: 236, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.5, hold: 2.5 },
@@ -676,7 +676,7 @@
     const MODES = ['Immediate', 'WaitForFirstConsumer'];
     const notes = [
       'Immediate: PVC가 생기자 디스크를 존 a에 만든다. 자리는 존 b에만 있어 파드가 Pending에 갇힌다.',
-      'WaitForFirstConsumer: 파드를 존 b 노드에 먼저 놓고, 그 존에 디스크를 만들어 붙인다.',
+      'WaitForFirstConsumer: 파드를 존 b 노드에 먼저 놓고 그 존에 디스크를 만들어 붙인다.',
     ];
     hwa.scene(root, {
       height: 262, still: T + 0.3, notes, demo: { modes: MODES, sec: T + 0.5, hold: 2.5 },
@@ -720,9 +720,9 @@
   each('longhorn', (root) => {
     const SEC = 5.5, HOLD = 1.8, S = hwa.loopScenes(SEC, HOLD, 3), DOWN = 1.4;
     const notes = [
-      '쓰기: 노드 1의 엔진이 쓰기를 세 노드의 레플리카에 보내고, 셋 모두 답해야 완료로 돌려준다.',
+      '쓰기: 노드 1의 엔진이 쓰기를 세 노드의 레플리카에 보내고 셋 모두 답해야 완료로 돌려준다.',
       '노드 2가 꺼지면 레플리카가 둘만 남아 볼륨이 Degraded가 된다. 쓰기는 남은 둘로 계속 간다.',
-      '복구: 남은 레플리카에서 노드 4로 데이터를 네트워크 복사해, 다시 레플리카 3개가 된다.',
+      '복구: 남은 레플리카에서 노드 4로 데이터를 네트워크 복사해 다시 레플리카 3개가 된다.',
     ];
     const PILL = ['쓰기 복제', '노드 장애', '레플리카 복구'];
     hwa.scene(root, {

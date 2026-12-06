@@ -122,12 +122,12 @@
       { pill: 'startupProbe 없음', tone: 'bad', span: 90, tick: 30, lanes: ['앱', 'liveness'], legend: [['ok', '성공'], ['bad', '실패']],
         segs: [[0, 0, 30, 'wait', '기동 중'], [0, 30, 40, 'stop', ''], [0, 40, 70, 'wait', '기동 중'], [0, 70, 90, 'stop', '대기']],
         marks: [10, 20, 30, 50, 60, 70].map((v) => [1, v, 'bad']), events: [[30, '재시작'], [70, '재시작']],
-        stamp: ['기동을 못 끝내고 재시작', 'bad'], note: 'liveness가 30초에 재시작시키고, 다시 떠도 30초 만에 또 끊는다. 재시작 사이 대기는 10초, 20초로 늘어난다.' },
+        stamp: ['기동을 못 끝내고 재시작', 'bad'], note: 'liveness가 30초에 재시작시키고 다시 떠도 30초 만에 또 끊는다. 재시작 사이 대기는 10초, 20초로 늘어난다.' },
       { pill: 'startupProbe 있음', tone: 'ok', span: 90, tick: 30, lanes: ['앱', 'startup', 'liveness'], legend: [['ok', '성공'], ['skip', '기다림']],
         segs: [[0, 0, 60, 'wait', '기동 중'], [0, 60, 90, 'run', '서비스']],
         marks: [...[10, 20, 30, 40, 50].map((v) => [1, v, 'skip']), [1, 60, 'ok'], ...[70, 80, 90].map((v) => [2, v, 'ok'])],
         events: [[60, 'startup 성공', 0, U.tones.ok[1]]],
-        stamp: ['60초 기동을 기다림', 'ok'], note: 'startup이 성공할 때까지 liveness가 돌지 않아, 60초 기동을 끝까지 기다린다.' },
+        stamp: ['60초 기동을 기다림', 'ok'], note: 'startup이 성공할 때까지 liveness가 돌지 않아 60초 기동을 끝까지 기다린다.' },
     ], { SEC: 7 });
   }
 
@@ -178,7 +178,7 @@
     // Readiness: new pod C joins the endpoints at Running (no probe) or once the app is ready (probe). Times are rough.
     each('readiness', (root) => {
       const SEC = 7.5, HOLD = 2, MADE = 0.8, READY = 4.6, ROW = 44, S = hwa.loopScenes(SEC, HOLD, 2);
-      const notes = ['readiness가 없으면 C가 Running이 되자마자 엔드포인트에 들어가, 기동이 끝날 때까지 받은 요청이 실패한다.', 'readiness가 있으면 C는 검사를 통과한 뒤에 들어가고, 그동안 요청은 A와 B로만 간다.'];
+      const notes = ['readiness가 없으면 C가 Running이 되자마자 엔드포인트에 들어가 기동이 끝날 때까지 받은 요청이 실패한다.', 'readiness가 있으면 C는 검사를 통과한 뒤에 들어가고 그동안 요청은 A와 B로만 간다.'];
       hwa.scene(root, {
         height: 34 + 26 + 3 * ROW + 10, still: S.at(1) + SEC, scenes: S, notes,
         frame: (ctx, w, h, time, say) => {
@@ -215,7 +215,7 @@
       const ROW = 48, SPIKE = [0.6, 5.0], END = 7;
       // Restart times follow checks every 0.5 after latency passes 1s: A from 0.9, B and C once A's share lands on them.
       const DOWN = [1.9, 3.05, 3.2], CHECK = [0.9, 2.05, 2.2];
-      const notes = ['느린 응답도 실패로 보면 A가 재시작되고, A 몫이 몰린 B와 C도 차례로 재시작된다.', '멈춤만 실패로 보면 A가 느려지기만 하고, 부하가 지나가면 돌아온다.'];
+      const notes = ['느린 응답도 실패로 보면 A가 재시작되고 A의 요청이 몰린 B와 C도 차례로 재시작된다.', '멈춤만 실패로 보면 A가 느려지기만 하고 부하가 지나가면 돌아온다.'];
       hwa.scene(root, {
         height: 34 + 26 + 3 * ROW + 10 + 28, still: 0, notes,
         demo: { modes: ['느리면 재시작', '멈추면 재시작'], sec: END + 0.5, hold: 2.5 },
@@ -254,7 +254,7 @@
     each('prestop', (root) => {
       const ROW = 50, OUT = 2, END = 7;
       const MODES = [{ term: 0, down: 0.3 }, { term: 5, down: 5.3 }];
-      const notes = ['preStop이 없으면 A는 삭제 직후 내려가는데, 규칙에서는 2초 뒤에 빠져 그 사이 A로 간 요청이 실패한다.', 'preStop에서 5초 기다리면 규칙에서 먼저 빠지고 그다음 SIGTERM이 온다. 기다리는 동안에도 A는 요청을 처리한다.'];
+      const notes = ['preStop이 없으면 A는 삭제 직후 내려가지만 규칙에서는 2초 뒤에 빠진다. 그 2초 동안 A로 간 요청이 실패한다.', 'preStop에서 5초 기다리면 규칙에서 먼저 빠지고 그다음 SIGTERM이 온다. 기다리는 동안에도 A는 요청을 처리한다.'];
       hwa.scene(root, {
         height: 34 + 26 + 2 * ROW + 4 + 74, still: 0, notes,
         demo: { modes: ['preStop 없음', 'preStop sleep 5'], sec: END + 0.5, hold: 2.5 },
@@ -323,7 +323,7 @@
       const NH = 24 + 2 * 38 + 4, END = 8.5, LEAD = 0.6, SEC = END + LEAD, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
       // [evict, gone] per old pod, [made, ready] per replacement. Startup takes 3.4 s, a rough value.
       const MODES = [{ a2: [0.3, 1.3], r2: [0.6, 4.0] }, { a2: [4.3, 5.3], r2: [4.6, 8.0] }];
-      const notes = ['PDB가 없으면 A1과 A2가 같이 내려가, 새 파드가 준비될 때까지 1개로 버틴다.', 'minAvailable 2면 A2의 eviction이 거부되고, A1의 대체 파드가 준비된 뒤에 A2가 내려간다.'];
+      const notes = ['PDB가 없으면 A1과 A2가 같이 내려가 새 파드가 준비될 때까지 1개로 버틴다.', 'minAvailable 2면 A2의 eviction이 거부되고 A1의 대체 파드가 준비된 뒤에 A2가 내려간다.'];
       const state = (m, r, [a, b]) => (r < a ? 'ready' : r < b ? 'stop' : null), born = (r, [a, b]) => (r < a ? null : r < b ? 'start' : 'ready');
       const readyN = (m, r) => [state(m, r, [0.3, 1.3]), state(m, r, m.a2), 'ready', born(r, [0.6, 4.0]), born(r, m.r2)].filter((s) => s === 'ready').length;
       hwa.scene(root, {
@@ -363,7 +363,7 @@
     each('spread', (root) => {
       const SEC = 6, HOLD = 2, FAIL = 2.6, NH = 24 + 3 * 38 + 2, S = hwa.loopScenes(SEC, HOLD, 2);
       const PLACE = [[['A1', 'A2', 'A3'], ['B1'], ['B2']], [['A1'], ['A2', 'B1'], ['A3', 'B2']]];
-      const notes = ['분산 규칙이 없으면 세 파드가 노드 1에 몰릴 수 있고, 노드 1이 멈추면 하나도 남지 않는다.', 'topology spread로 노드마다 하나씩 두면 노드 1이 멈춰도 둘이 남는다.'];
+      const notes = ['분산 규칙이 없으면 세 파드가 노드 1에 몰릴 수 있고 노드 1이 멈추면 하나도 남지 않는다.', 'topology spread로 노드마다 하나씩 두면 노드 1이 멈춰도 둘이 남는다.'];
       hwa.scene(root, {
         height: 34 + NH + 6, still: S.at(1) + SEC, scenes: S, notes,
         frame: (ctx, w, h, time, say) => {
@@ -386,7 +386,7 @@
   // Rolling update with replicas 4: default 25% surge and unavailability against maxUnavailable 0. One pod per step, simplified.
   each('rolling', (root) => {
     const SEC = 7.5, HOLD = 2, D = 1.2, STEP = 1.6, SPAN = 0.4 + 4 * STEP, S = hwa.loopScenes(SEC, HOLD, 2);
-    const notes = ['기본값(maxSurge 25%, maxUnavailable 25%)은 새 파드를 띄우면서 옛 파드도 내려, 준비된 파드가 3개까지 준다.', 'maxUnavailable 0이면 새 파드가 준비된 뒤에 옛 파드를 내려, 4개를 유지한다.'];
+    const notes = ['기본값(maxSurge 25%, maxUnavailable 25%)은 새 파드를 띄우면서 옛 파드도 내려 준비된 파드가 3개까지 준다.', 'maxUnavailable 0이면 새 파드가 준비된 뒤에 옛 파드를 내려 4개를 유지한다.'];
     const at = (i, k) => 0.4 + k * STEP + (i ? D : 0);
     const oldSt = (i, k, t) => (t < at(i, k) ? 'ready' : t < at(i, k) + 0.5 ? 'stop' : null);
     const newSt = (k, t) => (t < 0.4 + k * STEP ? null : t < 0.4 + k * STEP + D ? 'start' : 'ready');

@@ -5,6 +5,7 @@ date: 2026-11-06 12:00:00 +0900
 series: CI/CD와 IaC
 tags: [terraform, iac, packer, ansible]
 scripts: [figures/terraform-iac.js]
+hero_figure: terraform-iac-plan
 ---
 
 ## 코드와 클라우드 자원
@@ -61,7 +62,7 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
 누가 콘솔에서 VM 크기를 바꿔 두었다면 state의 기록과 실제가 어긋난다. 이렇게 실제 상태가 기록과 어긋나는 것을 드리프트(drift)라고 한다. apply 전에 변경을 미리 보는 `terraform plan`은 기본으로 세 단계를 거친다.
 
 1. refresh: state에 적힌 ID로 실제 자원을 읽어 state를 최신으로 맞춘다.
-2. 비교: 코드와 refresh한 state를 주소별로 견준다.
+2. 비교: 코드와 refresh한 state를 주소별로 비교한다.
 3. 제안: 실제 자원을 코드에 맞추는 변경 목록을 낸다.
 
 아래 그림의 세 장면은 바뀐 곳이 각각 코드, 클라우드, 코드의 삭제인 경우다.
@@ -85,7 +86,7 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
 - `count`: 순번으로 부른다. `user[0]`, `user[1]`, `user[2]`
 - `for_each`: map(키와 값을 짝지은 묶음)의 키로 부른다. `user["a"]`, `user["b"]`, `user["c"]`
 
-아래 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 견준다.
+아래 그림은 가운데 b를 뺄 때 `count`와 `for_each`의 plan에 자원이 몇 개 걸리는지 보여 준다.
 
 <figure class="fig" data-figure="terraform-iac-foreach">
   <figcaption>목록에서 b를 뺄 때 count와 for_each의 plan</figcaption>
@@ -114,15 +115,15 @@ resource "google_compute_instance" "web" {
 }
 ```
 
-apply는 그래프를 걸으며 의존하는 점이 모두 끝난 점을 바로 실행한다. 동시에 처리하는 점은 기본 10개(`-parallelism`)다. 아래 그림처럼 VPC가 끝나는 순간 VPC만 참조하는 서브넷과 방화벽이 함께 출발한다.
+apply는 그래프를 따라간다. 어떤 점이 의존하는 점이 모두 끝나면 그 점을 바로 실행한다. 동시에 처리하는 점은 기본 10개(`-parallelism`)다. 아래 그림처럼 VPC가 끝나는 순간 VPC만 참조하는 서브넷과 방화벽이 함께 출발한다.
 
 <figure class="fig" data-figure="terraform-iac-graph">
   <figcaption>apply 때 그래프를 따라 자원이 생기는 순서 (시간은 대략값)</figcaption>
 </figure>
 
-DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어서 plan에는 `(known after apply)`로 나온다. 지울 때는 순서가 거꾸로라 DNS 레코드, VM, 서브넷, VPC 순으로 내려간다. 코드에서 블록을 지운 뒤에도 이 순서를 지키는 것은 state의 `dependencies`에 의존이 남아 있어서다.
+DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어서 plan에는 `(known after apply)`로 나온다. 지울 때는 순서가 거꾸로라 DNS 레코드, VM, 서브넷, VPC 순으로 내려간다. state의 `dependencies`에 의존이 남아 있어서 코드에서 블록을 지운 뒤에도 이 순서를 지킨다.
 
-그 자리에서 고칠 수 없는 속성은 교체(`-/+`)가 된다. google provider의 VM은 `name`이나 부트 디스크 `image`를 바꾸면 새 VM을 만든다. 교체의 기본 순서는 옛 자원을 지우고 새 자원을 만드는 것이다. `create_before_destroy`를 켜면 새 자원을 먼저 만든다.
+그 자리에서 고칠 수 없는 속성은 교체(`-/+`)가 된다. google provider의 VM은 `name`이나 부트 디스크 `image`를 바꾸면 새 VM을 만든다. 교체는 기본으로 옛 자원을 먼저 지우고 새 자원을 만든다. `create_before_destroy`를 켜면 새 자원을 먼저 만든다.
 
 ```hcl
 lifecycle {
@@ -136,7 +137,7 @@ lifecycle {
 
 기본 순서는 새 VM이 뜰 때까지 서비스가 끊기고 create_before_destroy는 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로, 이름에 접미사를 붙인 뒤에 켠다.
 
-VM이나 DB 줄에 `-/+`가 보이면 디스크와 IP가 바뀔 수 있으니 apply 전에 멈춘다.
+VM이나 DB 줄에 `-/+`가 보이면 apply 전에 멈춘다. 디스크와 IP가 바뀔 수 있는 줄이다.
 
 ## 이미지와 서버 설정
 
@@ -163,7 +164,7 @@ Packer는 임시 VM을 띄워 그 안에서 스크립트를 실행한 뒤 디스
     - ansible.builtin.service: { name: nginx, state: started }
 ```
 
-실행할 때 서버의 지금 상태와 견줘 이미 같으면 ok, 바꿨으면 changed를 낸다. 여러 번 돌려도 결과가 같은 이 성질을 멱등성(idempotency)이라 한다. 아래 그림은 같은 플레이북을 두 번 돌린 결과다.
+실행할 때 서버의 지금 상태와 맞춰 보고 이미 같으면 ok, 바꿨으면 changed를 낸다. 여러 번 돌려도 결과가 같은 이 성질을 멱등성(idempotency)이라 한다. 아래 그림은 같은 플레이북을 두 번 돌린 결과다.
 
 <figure class="fig" data-figure="terraform-iac-ansible">
   <figcaption>같은 플레이북을 두 번 실행한 결과</figcaption>
@@ -175,7 +176,7 @@ Terraform의 plan에 해당하는 것은 `--check` 모드다. 서버를 바꾸�
 
 ## 원격 state와 잠금
 
-팀이 함께 쓰면 state는 한 사람의 노트북이 아니라 원격 저장소에 있어야 한다. state 파일을 두는 이 원격 저장소를 **backend**라고 한다. backend로는 GCS, Azure Storage, S3를 쓴다.
+팀이 함께 쓰면 state를 한 사람의 노트북에 두지 않고 원격 저장소에 둬야 한다. state 파일을 두는 이 원격 저장소를 **backend**라고 한다. backend로는 GCS, Azure Storage, S3를 쓴다.
 
 ```flow
 코드 → Terraform(provider) → 클라우드 → state → backend

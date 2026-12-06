@@ -1,10 +1,11 @@
 ---
 title: K8S 무중단 배포/운영
-description: 새 파드가 준비되기 전에 요청을 받는 장면에서 시작해 probe, 롤링 업데이트, 종료 순서와 preStop, PDB와 분산 배치를 차례로 더하며 파드가 뜨고 바뀌고 내려가는 동안 요청을 놓치지 않는 방법을 따라간다.
+description: 새 파드가 준비되기 전에 요청을 받는 장면에서 시작해 probe, 롤링 업데이트, 종료 순서와 preStop, PDB와 분산 배치를 차례로 더한다. 파드가 뜨고 바뀌고 내려가는 동안 요청을 놓치지 않는 방법을 따라간다.
 date: 2026-11-11 12:00:00 +0900
 series: Kubernetes
 tags: [kubernetes, probe, rolling-update, graceful-shutdown, pdb, topology-spread]
 scripts: [figures/k8s-best-practices.js]
+hero_figure: k8s-best-practices-rolling
 ---
 
 ## readiness probe
@@ -40,14 +41,14 @@ readiness는 트래픽을 뺄 뿐 컨테이너를 고치지 않는다. 교착에
 
 ## liveness와 startup probe
 
-멈춘 컨테이너를 다시 띄우는 일은 liveness probe가 한다. 실패가 이어지면 kubelet이 컨테이너를 재시작하게 하는 검사다. kubelet은 노드(서버 한 대)마다 돌며 컨테이너를 띄우고 probe를 실행하는 프로그램이다. 값을 적지 않으면 이렇게 돈다.
+liveness probe는 멈춘 컨테이너를 다시 띄우는 검사다. 실패가 이어지면 kubelet이 컨테이너를 재시작한다. kubelet은 노드(서버 한 대)마다 돌며 컨테이너를 띄우고 probe를 실행하는 프로그램이다. 값을 적지 않으면 이렇게 돈다.
 
 ```text
 periodSeconds 10, timeoutSeconds 1, failureThreshold 3
 → 10초마다 묻고, 1초 안에 답이 없으면 실패, 3번 연속이면 재시작
 ```
 
-멈춘 컨테이너를 30초 안팎에 다시 띄우는 값이지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 그림은 부하가 몰릴 때 느린 응답도 실패로 보는 liveness와 멈춤만 실패로 보는 liveness를 차례로 재생하며 서비스 중인 파드 수를 견준다.
+멈춘 컨테이너를 30초 안팎에 다시 띄우는 값이지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 그림은 부하가 몰릴 때 두 liveness의 서비스 중인 파드 수를 견준다. 하나는 느린 응답도 실패로 보고 다른 하나는 멈춤만 실패로 본다.
 
 <figure class="fig" data-figure="k8s-best-practices-liveness">
   <figcaption>부하가 몰릴 때 liveness 기준에 따른 재시작</figcaption>
@@ -59,7 +60,7 @@ liveness 검사는 앱 프로세스 안에서 끝내고 readiness보다 `failure
 
 liveness는 기동 시간도 모른다. 기본값이면 컨테이너가 뜬 뒤 3번 × 10초, 30초 안에 응답하지 못하면 재시작된다. 기동에 60초가 걸리는 JVM 앱은 기동을 끝내지 못하고 재시작을 되풀이하다 CrashLoopBackOff(재시작 대기가 점점 늘어나는 상태)에 빠진다.
 
-startup probe가 있으면 kubelet은 그것이 한 번 성공할 때까지 liveness와 readiness를 돌리지 않는다. 아래 그림처럼 60초 기동이 끝난 뒤에야 liveness가 원래 주기로 돈다.
+kubelet은 startup probe가 한 번 성공할 때까지 liveness와 readiness를 돌리지 않는다. 아래 그림처럼 60초 기동이 끝난 뒤에야 liveness가 원래 주기로 돈다.
 
 <figure class="fig" data-figure="k8s-best-practices-startup">
   <figcaption>60초 걸리는 기동과 probe 검사</figcaption>
@@ -76,7 +77,7 @@ startupProbe:
 
 probe는 파드 하나의 상태를 알린다. 배포는 여러 파드를 바꾸는 일이라, 한 번에 몇 개를 더 띄우고 몇 개를 비워 둘지 정하는 값이 따로 있다.
 
-Deployment는 파드를 몇 개(replicas) 띄울지와 어떤 버전으로 띄울지 적는 객체다. 버전마다 ReplicaSet(정해진 수의 파드를 유지하는 객체)을 두고 새 것을 늘리고 옛 것을 줄이며 두 값을 지킨다.
+Deployment는 파드를 몇 개(replicas) 띄울지와 어떤 버전으로 띄울지 적는 객체다. 버전마다 ReplicaSet을 둔다. ReplicaSet은 정해진 수의 파드를 유지하는 객체다. Deployment는 새 ReplicaSet을 늘리고 옛 것을 줄이며 두 값을 지킨다.
 
 - `maxSurge`: replicas보다 더 띄울 수 있는 파드 수. 기본 25%, 올림.
 - `maxUnavailable`: 사용 가능하지 않아도 되는 파드 수. 기본 25%, 내림.
@@ -89,7 +90,7 @@ replicas 4:  maxSurge 1.0  → 1, maxUnavailable 1.0  → 1   3개까지 줄어�
 replicas 10: maxSurge 2.5  → 3, maxUnavailable 2.5  → 2   8개까지 줄고 최대 13개
 ```
 
-replicas 3에서 문제없던 서비스가 4로 늘린 뒤 배포 중에만 느려지는 것은 이 내림 때문이다. 아래 그림처럼 maxUnavailable을 0으로 두면 새 파드가 준비된 뒤에야 옛 파드를 내린다.
+이 내림 때문에 replicas 3에서 문제없던 서비스가 4로 늘린 뒤에는 배포 중에만 느려진다. 아래 그림처럼 maxUnavailable을 0으로 두면 새 파드가 준비된 뒤에야 옛 파드를 내린다.
 
 <figure class="fig" data-figure="k8s-best-practices-rolling">
   <figcaption>replicas 4의 롤링 업데이트와 준비된 파드 수 (한 개씩 바꾸는 모습으로 단순화했다)</figcaption>
@@ -110,7 +111,7 @@ replicas 3에서 문제없던 서비스가 4로 늘린 뒤 배포 중에만 느�
 
 ### drain과 PDB
 
-노드를 업그레이드할 때는 `kubectl drain`으로 노드를 비운다. drain은 노드에 새 파드가 오지 않게 표시한 뒤, 그 노드의 파드마다 Eviction API(조건을 지키며 파드를 내보내 달라는 요청)를 부른다. eviction도 파드를 지울 때와 같은 종료 순서를 밟는다.
+노드를 업그레이드할 때는 `kubectl drain`으로 노드를 비운다. drain은 노드에 새 파드가 오지 않게 표시한 뒤, 그 노드의 파드마다 Eviction API를 부른다. Eviction API는 조건을 지키며 파드를 내보내 달라는 요청이다. eviction도 파드를 지울 때와 같은 종료 순서를 밟는다.
 
 막는 조건이 없으면 drain은 노드의 파드를 한꺼번에 내보낸다. PodDisruptionBudget(PDB)은 drain처럼 운영 작업이 일으키는 중단에서 동시에 내려갈 수 있는 파드 수를 정한다. Eviction API는 요청마다 PDB를 확인해, 지금 내보내면 PDB를 어길 때 `429 Too Many Requests`로 거부하고 drain은 잠시 뒤 다시 요청한다.
 
@@ -131,7 +132,7 @@ minAvailable 2를 두면 A2의 eviction이 429로 거부되고 A1의 대체 파�
 
 ### 분산 배치
 
-노드 장애나 커널 패닉은 운영 작업이 아니라서 PDB가 막지 못한다. 대체 파드가 뜰 때까지 버틸 파드가 다른 노드에 남아 있어야 한다. 어느 노드에 파드가 남는지는 스케줄러(파드를 놓을 노드를 고르는 프로그램)가 처음에 파드를 어디에 놓았느냐로 정해진다.
+노드 장애나 커널 패닉은 운영 작업이 아니라서 PDB가 막지 못한다. 대체 파드가 뜰 때까지 버틸 파드가 다른 노드에 남아 있어야 한다. 스케줄러는 파드를 놓을 노드를 고르는 프로그램이다. 어느 노드에 파드가 남는지는 스케줄러가 처음에 파드를 어디에 놓았느냐로 정해진다.
 
 클러스터 기본 분산 규칙은 노드 기준 maxSkew 3, `ScheduleAnyway`다. skew는 같은 앱 파드가 가장 많은 노드와 가장 적은 노드의 개수 차이다. `ScheduleAnyway`는 어겨도 배치를 막지 않는다. 그래서 replicas 3이 한 노드에 모두 들어가도 규칙 안이다. 아래 그림처럼 몰려 있으면 노드 하나가 멈출 때 하나도 남지 않는다.
 
@@ -157,23 +158,23 @@ topologySpreadConstraints:
 
 ## 종료 순서와 preStop
 
-롤링 업데이트나 drain이 내리는 파드에도 마지막 순간까지 요청이 온다. 파드가 Service에서 빠지는 데 걸리는 시간을 알려면 Service가 요청을 넘기는 길을 한 칸 더 들여다봐야 한다.
+롤링 업데이트나 drain이 내리는 파드에도 마지막 순간까지 요청이 온다. 파드가 Service에서 빠지는 데 걸리는 시간을 알려면 Service가 요청을 넘기는 경로를 한 칸 더 들여다봐야 한다.
 
-- **EndpointSlice**: 한 Service에 속한 파드들의 IP 목록이다. 어느 파드가 속하는지는 파드에 붙인 이름표(라벨)로 정한다. IP마다 "요청을 보내도 되는지" 표시(`ready`)가 붙고 파드가 readiness 검사를 통과했고 삭제 중이 아닐 때만 켜진다.
-- **kube-proxy**: 노드마다 돌며 이 목록을 iptables 규칙(커널이 패킷의 목적지를 바꾸는 규칙)으로 바꾼다. 요청은 Service IP로 보내고 보낸 쪽 노드의 규칙이 이를 `ready`인 파드 IP 하나로 바꾼다.
+- **EndpointSlice**: 한 Service에 속한 파드들의 IP 목록이다. 어느 파드가 속하는지는 파드에 붙인 이름표(라벨)로 정한다. IP마다 "요청을 보내도 되는지" 표시(`ready`)가 붙는다. 이 표시는 파드가 readiness 검사를 통과했고 삭제 중이 아닐 때만 켜진다.
+- **kube-proxy**: 노드마다 돌며 이 목록을 iptables 규칙(커널이 패킷의 목적지를 바꾸는 규칙)으로 바꾼다. 요청은 Service IP로 보낸다. 보낸 쪽 노드의 규칙이 Service IP를 `ready`인 파드 IP 하나로 바꾼다.
 
 ```flow
 요청 → Service IP → 노드의 iptables 규칙 → 준비된 파드
 ```
 
-규칙은 요청과 따로 만들어진다. kubelet이 검사 결과를 API 서버(클러스터의 상태를 모아 두는 창구)에 올리면 EndpointSlice가 바뀌고 kube-proxy가 그 목록을 보고 노드마다 규칙을 고친다. kube-proxy는 규칙 갱신을 최소 1초 간격으로 묶는다. 그래서 파드 상태가 바뀐 순간과 모든 노드의 규칙이 바뀐 순간 사이에는 **늘 시차가 있다.**
+규칙은 요청과 따로 만들어진다. kubelet이 검사 결과를 API 서버(클러스터의 상태를 모아 두는 창구)에 올리면 EndpointSlice가 바뀐다. kube-proxy는 그 목록을 보고 노드마다 규칙을 고친다. kube-proxy는 규칙 갱신을 최소 1초 간격으로 묶는다. 그래서 파드 상태가 바뀐 순간과 모든 노드의 규칙이 바뀐 순간 사이에는 **늘 시차가 있다.**
 
 파드 삭제는 API 서버가 파드에 삭제 시각과 유예 시간(기본 30초)을 적는 데서 시작한다. 그 뒤 kubelet과 컨트롤 플레인이 동시에 움직인다.
 
 - kubelet: preStop 훅(종료 직전에 실행할 명령이나 대기)을 실행하고 끝나면 컨테이너의 첫 프로세스(PID 1)에 정상 종료를 청하는 SIGTERM을 보낸다. 유예 시간이 지나면 강제 종료 신호 SIGKILL로 끝낸다.
 - 컨트롤 플레인: EndpointSlice에서 그 파드를 `ready: false`로 바꾸고 각 노드의 kube-proxy와 로드밸런서가 규칙에서 뺀다.
 
-둘은 서로를 기다리지 않는다. 앱이 SIGTERM을 받자마자 내려가면, 규칙에 남아 있는 시차 동안 들어온 요청이 실패한다. 아래 그림은 파드 A를 지울 때 'preStop 없음'과 'preStop sleep 5'를 차례로 재생하며 실패한 요청 수를 견준다.
+둘은 서로를 기다리지 않는다. 앱이 SIGTERM을 받자마자 내려가면, 규칙에 남아 있는 시차 동안 들어온 요청이 실패한다. 아래 그림은 파드 A를 지울 때 'preStop 없음'과 'preStop sleep 5'의 실패한 요청 수를 견준다.
 
 <figure class="fig" data-figure="k8s-best-practices-prestop">
   <figcaption>파드 A를 지울 때 규칙에서 빠지는 시점과 SIGTERM (2초는 대략값)</figcaption>

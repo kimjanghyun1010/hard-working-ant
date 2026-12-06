@@ -57,7 +57,7 @@
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2), R = 5;
     const NAMES = ['time', 'service', 'trace_id', 'duration', 'status', 'attrs'], SHORT = ['time', 'svc', 'id', 'dur', 'st', 'attr'], USE = [0, 1, 3];
     const notes = [
-      '행 지향 저장: 한 행의 열이 붙어 있어, 세 열만 쓰는 집계도 30칸을 전부 읽는다.',
+      '행 지향 저장: 한 행의 열이 붙어 있어 세 열만 쓰는 집계도 30칸을 전부 읽는다.',
       '컬럼 저장: 열마다 파일이 따로라 time, service, duration 세 파일의 15칸만 읽는다.',
     ];
     hwa.scene(root, {
@@ -108,8 +108,8 @@
   each('parts', (root) => {
     const T = 7, THROW = 1.5 + 2004 / 400;
     const notes = [
-      '100행씩 초당 100번: INSERT마다 파트가 생겨 1,000개에서 지연이 걸리고, 3,000개를 넘자 Too many parts로 거부된다.',
-      '1만 행씩 초당 1번: 같은 행 수인데 파트는 1초에 하나라, 머지가 따라가며 열 개 안팎에 머문다.',
+      '100행씩 초당 100번: INSERT마다 파트가 생겨 1,000개에서 지연이 걸리고 3,000개를 넘자 Too many parts로 거부된다.',
+      '1만 행씩 초당 1번: 같은 행 수인데 파트는 1초에 하나라 머지가 따라가며 열 개 안팎에 머문다.',
     ];
     // Active parts in the partition over run time r (simplified shape, not a measurement).
     const count = (m, r) => {
@@ -391,7 +391,7 @@
     const T = 7.5, DOWN = [1.6, 6.0];
     const notes = [
       '한 프로세스: UI 쿼리가 스택 오버플로로 프로세스를 죽이자 같은 프로세스의 intake도 멈춰 수집이 끊긴다.',
-      'web 분리와 쿼리 제한: 같은 쿼리가 읽는 양 한도에 걸려 에러로 끝나고, intake는 그대로 받는다.',
+      'web 분리와 쿼리 제한: 같은 쿼리가 읽는 양 한도에 걸려 에러로 끝나고 intake는 그대로 받는다.',
     ];
     hwa.scene(root, {
       height: 300, still: T + 0.5, notes, demo: { modes: ['한 프로세스', 'web 분리 + 쿼리 제한'], sec: T + 0.5, hold: 2.5 },
