@@ -108,7 +108,7 @@ CMD node /app/server.js
 ```
 
 <figure class="fig" data-figure="container-layers">
-  <figcaption>Dockerfile 명령마다 쌓이는 레이어 (크기는 예시)</figcaption>
+  <figcaption>Dockerfile 명령마다 쌓이는 레이어</figcaption>
 </figure>
 
 빌드 캐시도 레이어 단위다. 어떤 명령의 입력이 바뀌면 그 레이어와 위의 레이어를 전부 다시 만든다. 위처럼 `package.json`을 먼저 복사해 `npm ci`를 돌리면 소스만 고쳤을 때 의존성 설치를 건너뛴다.
@@ -139,10 +139,10 @@ lowerdir는 고치거나 지울 때도 바뀌지 않아서 컨테이너 백 개�
 
 레이어를 고치지 않으므로 쓰기에 비용이 든다. OverlayFS는 블록이 아니라 파일 단위로 동작한다. 2GB 파일의 한 바이트를 고쳐도 처음 한 번은 2GB를 통째로 upperdir에 복사한 뒤에 쓴다. 두 번째 쓰기부터는 upperdir 파일에 바로 쓴다.
 
-4KB 설정 파일과 2GB DB 파일을 한 줄씩 고친다. 두 경우에 쓰기가 시작되기까지 걸리는 시간을 견준다.
+4KB 설정 파일과 2GB DB 파일을 한 줄씩 고친다. 두 경우에 쓰기가 시작되기까지 걸리는 시간을 비교한다.
 
 <figure class="fig" data-figure="container-cow">
-  <figcaption>이미지 안의 파일을 처음 고칠 때 (복사 시간은 디스크 1GB/s를 가정한 대략값)</figcaption>
+  <figcaption>이미지 안의 파일을 처음 고칠 때</figcaption>
 </figure>
 
 4KB 파일은 복사가 1ms 안에 끝나 차이가 없다. 2GB 파일은 디스크가 초당 약 1GB를 쓴다고 보면 2초쯤 복사하는 동안 첫 쓰기가 기다리고 디스크도 2GB를 더 차지한다. 단 블록 공유(reflink)를 지원하는 XFS나 Btrfs에서는 커널이 복사 대신 블록을 공유해서 곧바로 끝난다.
@@ -153,7 +153,7 @@ upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다.
 
 ```bash
 docker run -v pgdata:/var/lib/postgresql/data postgres:17   # 이름 있는 볼륨
-docker diff <컨테이너>    # upperdir의 변경 목록 (A 추가, C 변경, D 삭제)
+docker diff <컨테이너>    # upperdir의 변경 목록
 ```
 
 쿠버네티스에서는 파드와 함께 사라져도 되는 임시 파일은 `emptyDir`로, 남아야 하는 데이터는 PersistentVolumeClaim(디스크를 요청해 파드에 붙이는 객체)으로 붙인다. DB, 로그, 업로드처럼 크고 자주 쓰는 파일은 처음부터 볼륨 경로에 둔다.

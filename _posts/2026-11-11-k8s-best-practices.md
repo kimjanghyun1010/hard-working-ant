@@ -35,7 +35,7 @@ readinessProbe:
   failureThreshold: 3
 ```
 
-readiness는 컨테이너가 살아 있는 내내 돈다. 모든 파드가 같이 쓰는 DB를 검사에 넣으면, DB가 몇 초 흔들릴 때 모든 파드가 한꺼번에 빠져 오류 응답조차 줄 파드가 없어진다. 그래서 앱 자신의 준비만 본다.
+readiness는 컨테이너가 살아 있는 내내 돈다. 모든 파드가 같이 쓰는 DB를 검사에 넣으면 DB가 몇 초 흔들릴 때 모든 파드가 한꺼번에 빠진다. 오류 응답조차 줄 파드가 없어진다. 그래서 앱 자신의 준비만 본다.
 
 readiness는 트래픽을 뺄 뿐 컨테이너를 고치지 않는다. 교착에 빠져 영영 응답하지 못하는 컨테이너도 트래픽에서 빠진 채 남는다.
 
@@ -45,16 +45,16 @@ liveness probe는 멈춘 컨테이너를 다시 띄우는 검사다. 실패가 �
 
 ```text
 periodSeconds 10, timeoutSeconds 1, failureThreshold 3
-→ 10초마다 묻고, 1초 안에 답이 없으면 실패, 3번 연속이면 재시작
+→ 10초마다 묻고 1초 안에 답이 없으면 실패, 3번 연속이면 재시작
 ```
 
-멈춘 컨테이너를 30초 안팎에 다시 띄우는 값이지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 그림은 부하가 몰릴 때 두 liveness의 서비스 중인 파드 수를 견준다. 하나는 느린 응답도 실패로 보고 다른 하나는 멈춤만 실패로 본다.
+멈춘 컨테이너를 30초 안팎에 다시 띄우는 값이지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 그림은 부하가 몰릴 때 두 liveness의 서비스 중인 파드 수를 비교한다. 하나는 느린 응답도 실패로 보고 다른 하나는 멈춤만 실패로 본다.
 
 <figure class="fig" data-figure="k8s-best-practices-liveness">
   <figcaption>부하가 몰릴 때 liveness 기준에 따른 재시작</figcaption>
 </figure>
 
-느린 응답도 실패로 보면 A가 재시작되는 동안 A가 받던 요청이 B와 C로 몰려 둘도 차례로 재시작된다. 재시작은 부하를 없애지 못하고 남은 파드로 옮길 뿐이라, 도미노처럼 재시작 하나가 다음 재시작을 부른다. 멈출 때만 재시작하면 세 파드가 느려지기만 하고 부하가 지나가면 돌아온다.
+느린 응답도 실패로 보면 A가 재시작되는 동안 A가 받던 요청이 B와 C로 몰려 둘도 차례로 재시작된다. 재시작은 부하를 없애지 못하고 남은 파드로 옮길 뿐이다. 그래서 도미노처럼 재시작 하나가 다음 재시작을 부른다. 멈출 때만 재시작하면 세 파드가 느려지기만 하고 부하가 지나가면 돌아온다.
 
 liveness 검사는 앱 프로세스 안에서 끝내고 readiness보다 `failureThreshold`를 크게 둔다. 그러면 트래픽에서 먼저 빠지고 그래도 회복하지 못할 때만 재시작된다.
 
@@ -75,7 +75,7 @@ startupProbe:
 
 ## 롤링 업데이트
 
-probe는 파드 하나의 상태를 알린다. 배포는 여러 파드를 바꾸는 일이라, 한 번에 몇 개를 더 띄우고 몇 개를 비워 둘지 정하는 값이 따로 있다.
+probe는 파드 하나의 상태를 알린다. 배포는 여러 파드를 바꾸는 일이다. 그래서 한 번에 몇 개를 더 띄우고 몇 개를 비워 둘지 정하는 값이 따로 있다.
 
 Deployment는 파드를 몇 개(replicas) 띄울지와 어떤 버전으로 띄울지 적는 객체다. 버전마다 ReplicaSet을 둔다. ReplicaSet은 정해진 수의 파드를 유지하는 객체다. Deployment는 새 ReplicaSet을 늘리고 옛 것을 줄이며 두 값을 지킨다.
 
@@ -93,7 +93,7 @@ replicas 10: maxSurge 2.5  → 3, maxUnavailable 2.5  → 2   8개까지 줄고 
 이 내림 때문에 replicas 3에서 문제없던 서비스가 4로 늘린 뒤에는 배포 중에만 느려진다. 아래 그림처럼 maxUnavailable을 0으로 두면 새 파드가 준비된 뒤에야 옛 파드를 내린다.
 
 <figure class="fig" data-figure="k8s-best-practices-rolling">
-  <figcaption>replicas 4의 롤링 업데이트와 준비된 파드 수 (한 개씩 바꾸는 모습으로 단순화했다)</figcaption>
+  <figcaption>replicas 4의 롤링 업데이트와 준비된 파드 수</figcaption>
 </figure>
 
 ```yaml
@@ -105,7 +105,7 @@ replicas 10: maxSurge 2.5  → 3, maxUnavailable 2.5  → 2   8개까지 줄고 
 
 이 설정은 자원을 더 쓴다. 배포하는 동안 파드가 5개라 파드 하나를 더 띄울 여유가 없으면 롤아웃이 멈춘다.
 
-"사용 가능"은 파드가 Ready가 된 뒤 `minReadySeconds` 동안 멀쩡했다는 뜻이라, readiness probe가 롤아웃의 브레이크 노릇을 한다. probe가 없으면 기동 중인 새 파드도 바로 사용 가능으로 세어 옛 파드를 계속 내려 버린다.
+"사용 가능"은 파드가 Ready가 된 뒤 `minReadySeconds` 동안 멀쩡했다는 뜻이다. 그래서 readiness probe가 롤아웃의 브레이크 노릇을 한다. probe가 없으면 기동 중인 새 파드도 바로 사용 가능으로 세어 옛 파드를 계속 내려 버린다.
 
 ## 노드 중단 대비
 
@@ -113,7 +113,7 @@ replicas 10: maxSurge 2.5  → 3, maxUnavailable 2.5  → 2   8개까지 줄고 
 
 노드를 업그레이드할 때는 `kubectl drain`으로 노드를 비운다. drain은 노드에 새 파드가 오지 않게 표시한 뒤, 그 노드의 파드마다 Eviction API를 부른다. Eviction API는 조건을 지키며 파드를 내보내 달라는 요청이다. eviction도 파드를 지울 때와 같은 종료 순서를 밟는다.
 
-막는 조건이 없으면 drain은 노드의 파드를 한꺼번에 내보낸다. PodDisruptionBudget(PDB)은 drain처럼 운영 작업이 일으키는 중단에서 동시에 내려갈 수 있는 파드 수를 정한다. Eviction API는 요청마다 PDB를 확인해, 지금 내보내면 PDB를 어길 때 `429 Too Many Requests`로 거부하고 drain은 잠시 뒤 다시 요청한다.
+막는 조건이 없으면 drain은 노드의 파드를 한꺼번에 내보낸다. PodDisruptionBudget(PDB)은 drain처럼 운영 작업이 일으키는 중단에서 동시에 내려갈 수 있는 파드 수를 정한다. Eviction API는 요청마다 PDB를 확인한다. 지금 내보내면 PDB를 어길 때는 `429 Too Many Requests`로 거부하고 drain은 잠시 뒤 다시 요청한다.
 
 ```yaml
 kind: PodDisruptionBudget
@@ -122,10 +122,10 @@ spec:
   selector: { matchLabels: { app: api } }
 ```
 
-아래 그림은 replicas 3 중 둘이 노드 1에 있을 때 PDB 없이 drain하는 경우와 minAvailable 2로 drain하는 경우를 견준다.
+아래 그림은 replicas 3 중 둘이 노드 1에 있을 때 PDB 없이 drain하는 경우와 minAvailable 2로 drain하는 경우를 비교한다.
 
 <figure class="fig" data-figure="k8s-best-practices-pdb">
-  <figcaption>replicas 3에서 노드 1을 drain할 때 준비된 파드 수 (기동 시간은 대략값)</figcaption>
+  <figcaption>replicas 3에서 노드 1을 drain할 때 준비된 파드 수</figcaption>
 </figure>
 
 minAvailable 2를 두면 A2의 eviction이 429로 거부되고 A1의 대체 파드가 Ready가 된 뒤에야 A2가 내려간다. 대신 drain은 그 기동 시간만큼 더 걸린다. 파드를 직접 지우면 Eviction API를 거치지 않아 PDB를 건너뛴다. 롤링 업데이트의 개수도 PDB가 아니라 maxUnavailable이 정한다.
@@ -154,7 +154,7 @@ topologySpreadConstraints:
 - `DoNotSchedule`은 차이를 maxSkew 안으로 맞출 수 없으면 파드를 Pending(놓을 노드를 못 찾아 대기하는 상태)으로 둔다. 존은 이렇게 반드시 나누고 노드는 `ScheduleAnyway`로 되도록 나눈다.
 - `pod-template-hash`를 넣으면 같은 버전 파드끼리만 센다. 없으면 롤링 업데이트 중 곧 빠질 옛 파드까지 세어 새 파드가 한쪽으로 쏠릴 수 있다.
 
-분산은 스케줄할 때만 맞춘다. 나중에 쏠려도 스케줄러는 파드를 옮기지 않는다. 버전과 기본값은 2026년 11월 쿠버네티스 문서로 확인했다.
+분산은 스케줄할 때만 맞춘다. 나중에 쏠려도 스케줄러는 파드를 옮기지 않는다.
 
 ## 종료 순서와 preStop
 
@@ -174,10 +174,10 @@ topologySpreadConstraints:
 - kubelet: preStop 훅(종료 직전에 실행할 명령이나 대기)을 실행하고 끝나면 컨테이너의 첫 프로세스(PID 1)에 정상 종료를 청하는 SIGTERM을 보낸다. 유예 시간이 지나면 강제 종료 신호 SIGKILL로 끝낸다.
 - 컨트롤 플레인: EndpointSlice에서 그 파드를 `ready: false`로 바꾸고 각 노드의 kube-proxy와 로드밸런서가 규칙에서 뺀다.
 
-둘은 서로를 기다리지 않는다. 앱이 SIGTERM을 받자마자 내려가면, 규칙에 남아 있는 시차 동안 들어온 요청이 실패한다. 아래 그림은 파드 A를 지울 때 'preStop 없음'과 'preStop sleep 5'의 실패한 요청 수를 견준다.
+둘은 서로를 기다리지 않는다. 앱이 SIGTERM을 받자마자 내려가면 규칙에 남아 있는 시차 동안 들어온 요청이 실패한다. 아래 그림은 파드 A를 지울 때 'preStop 없음'과 'preStop sleep 5'의 실패한 요청 수를 비교한다.
 
 <figure class="fig" data-figure="k8s-best-practices-prestop">
-  <figcaption>파드 A를 지울 때 규칙에서 빠지는 시점과 SIGTERM (2초는 대략값)</figcaption>
+  <figcaption>파드 A를 지울 때 규칙에서 빠지는 시점과 SIGTERM</figcaption>
 </figure>
 
 preStop이 없으면 규칙에서 빠지는 2초 동안 A로 간 요청이 실패한다. preStop에서 5초를 기다리면 규칙에서 먼저 빠진 뒤에 SIGTERM이 와서 실패가 없다.

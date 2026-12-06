@@ -1,6 +1,6 @@
 ---
 title: Terraform과 IaC
-description: VM 하나를 코드로 만드는 장면에서 시작해, 자원 ID를 적어 두는 state, 코드와 실제를 견주는 plan, apply 순서를 정하는 의존성 그래프, Terraform이 보지 못하는 서버 안쪽을 맡는 Packer와 Ansible, 여러 사람이 같은 state를 쓸 때의 잠금까지 차례로 따라간다.
+description: VM 하나를 코드로 만드는 장면에서 시작해 자원 ID를 적어 두는 state, 코드와 실제를 비교하는 plan, apply 순서를 정하는 의존성 그래프, Terraform이 보지 못하는 서버 안쪽을 맡는 Packer와 Ansible, 여러 사람이 같은 state를 쓸 때의 잠금까지 차례로 따라간다.
 date: 2026-11-06 12:00:00 +0900
 series: CI/CD와 IaC
 tags: [terraform, iac, packer, ansible]
@@ -10,7 +10,7 @@ hero_figure: terraform-iac-plan
 
 ## 코드와 클라우드 자원
 
-클라우드 콘솔에서 VM 하나를 만들려면 이름, 크기, 지역을 골라 버튼을 누른다. Terraform은 같은 일을 코드로 한다. 클라우드 자원이 "있어야 할 모습"을 `.tf` 파일에 적으면, 지금 있는 것과 견주고 차이만큼만 클라우드 API를 부른다.
+클라우드 콘솔에서 VM 하나를 만들려면 이름, 크기, 지역을 골라 버튼을 누른다. Terraform은 같은 일을 코드로 한다. 클라우드 자원이 "있어야 할 모습"을 `.tf` 파일에 적으면 지금 있는 것과 비교하고 차이만큼만 클라우드 API를 부른다.
 
 ```hcl
 resource "google_compute_instance" "web" {
@@ -21,7 +21,7 @@ resource "google_compute_instance" "web" {
 }
 ```
 
-`.tf` 파일은 HCL이라는 설정 언어로 쓴다. 코드 한 줄은 실행할 명령이 아니라 선언이라서, 같은 코드로 두 번 실행해도 VM은 하나다.
+`.tf` 파일은 HCL이라는 설정 언어로 쓴다. 코드 한 줄은 실행할 명령이 아니라 선언이라서 같은 코드로 두 번 실행해도 VM은 하나다.
 
 Terraform이 클라우드와 직접 말하지는 않는다. 클라우드 API를 감싼 플러그인인 **provider**가 자원을 읽고 변경을 예측해 적용한다. 위 코드의 `google_compute_instance`는 google provider가 아는 자원 종류다.
 
@@ -55,7 +55,7 @@ Terraform이 클라우드와 직접 말하지는 않는다. 클라우드 API를 
 }]
 ```
 
-state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만들려 한다. `sensitive = true`로 표시한 비밀 값도 state에는 평문으로 남으므로, state는 git이 아니라 접근을 제한한 원격 저장소에 둔다.
+state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만들려 한다. `sensitive = true`로 표시한 비밀 값도 state에는 평문으로 남으므로 state는 git이 아니라 접근을 제한한 원격 저장소에 둔다.
 
 ## plan과 자원 주소
 
@@ -68,18 +68,10 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
 아래 그림의 세 장면은 바뀐 곳이 각각 코드, 클라우드, 코드의 삭제인 경우다.
 
 <figure class="fig" data-figure="terraform-iac-plan">
-  <figcaption>plan이 코드, state, 클라우드를 견주는 방식</figcaption>
+  <figcaption>plan이 코드, state, 클라우드를 비교하는 방식</figcaption>
 </figure>
 
-콘솔에서 바꾼 값은 refresh로 state에 들어오고 코드와 다르니 코드 쪽으로 되돌리는 plan이 나온다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다. plan 출력은 줄 앞의 기호로 읽는다.
-
-```text
-  + create
-  ~ update in-place
-  - destroy
--/+ destroy and then create replacement
-+/- create replacement and then destroy
-```
+콘솔에서 바꾼 값은 refresh로 state에 들어오고 코드와 다르니 코드 쪽으로 되돌리는 plan이 나온다. 콘솔의 값을 살려야 한다면 apply 전에 코드를 먼저 고친다.
 
 주소가 같으면 같은 자원으로 보고 속성을 비교한다. 코드에만 있으면 create, state에만 있으면 destroy다. 같은 모양의 자원 여러 개는 주소를 붙이는 방식이 둘이다.
 
@@ -92,7 +84,7 @@ state를 잃으면 대응이 끊겨 이미 있는 web을 처음부터 새로 만
   <figcaption>목록에서 b를 뺄 때 count와 for_each의 plan</figcaption>
 </figure>
 
-count에서는 b가 빠지면 c가 1번으로 당겨져, 1번을 c로 바꾸고 2번을 지우는 plan이 나온다. for_each는 키로 짝지으니 `user["b"]` 하나만 지운다. 코드에서 뺀 것은 둘 다 하나인데, count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다.
+count에서는 b가 빠지면 c가 1번으로 당겨져 1번을 c로 바꾸고 2번을 지우는 plan이 나온다. for_each는 키로 짝지으니 `user["b"]` 하나만 지운다. 코드에서 뺀 것은 둘 다 하나다. count는 순번이 곧 주소라서 b 뒤의 자원까지 끌려 들어온다.
 
 이미 count로 만든 자원은 `moved` 블록으로 state 안의 주소만 옮기고 실제 자원은 지우지 않는다.
 
@@ -118,7 +110,7 @@ resource "google_compute_instance" "web" {
 apply는 그래프를 따라간다. 어떤 점이 의존하는 점이 모두 끝나면 그 점을 바로 실행한다. 동시에 처리하는 점은 기본 10개(`-parallelism`)다. 아래 그림처럼 VPC가 끝나는 순간 VPC만 참조하는 서브넷과 방화벽이 함께 출발한다.
 
 <figure class="fig" data-figure="terraform-iac-graph">
-  <figcaption>apply 때 그래프를 따라 자원이 생기는 순서 (시간은 대략값)</figcaption>
+  <figcaption>apply 때 그래프를 따라 자원이 생기는 순서</figcaption>
 </figure>
 
 DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어서 plan에는 `(known after apply)`로 나온다. 지울 때는 순서가 거꾸로라 DNS 레코드, VM, 서브넷, VPC 순으로 내려간다. state의 `dependencies`에 의존이 남아 있어서 코드에서 블록을 지운 뒤에도 이 순서를 지킨다.
@@ -132,16 +124,16 @@ lifecycle {
 ```
 
 <figure class="fig" data-figure="terraform-iac-replace">
-  <figcaption>VM 교체의 두 순서 (시간은 대략값)</figcaption>
+  <figcaption>VM 교체의 두 순서</figcaption>
 </figure>
 
-기본 순서는 새 VM이 뜰 때까지 서비스가 끊기고 create_before_destroy는 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로, 이름에 접미사를 붙인 뒤에 켠다.
+기본 순서는 새 VM이 뜰 때까지 서비스가 끊기고 create_before_destroy는 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로 이름에 접미사를 붙인 뒤에 켠다.
 
 VM이나 DB 줄에 `-/+`가 보이면 apply 전에 멈춘다. 디스크와 IP가 바뀔 수 있는 줄이다.
 
 ## 이미지와 서버 설정
 
-Terraform이 견주는 것은 provider가 API로 읽을 수 있는 속성뿐이다. VM 안에 설치된 패키지나 설정 파일은 클라우드 API에 없어서 state에도 plan에도 나오지 않는다. VM 한 대를 만드는 일은 셋으로 나뉜다.
+Terraform이 비교하는 것은 provider가 API로 읽을 수 있는 속성뿐이다. VM 안에 설치된 패키지나 설정 파일은 클라우드 API에 없어서 state에도 plan에도 나오지 않는다. VM 한 대를 만드는 일은 셋으로 나뉜다.
 
 - 클라우드 자원(VPC, 방화벽, VM): Terraform이 API로 만든다.
 - OS 이미지(OS, 패키지, 에이전트): Packer가 빌드 때 굽는다.
@@ -182,10 +174,10 @@ Terraform의 plan에 해당하는 것은 `--check` 모드다. 서버를 바꾸�
 코드 → Terraform(provider) → 클라우드 → state → backend
 ```
 
-apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 그림은 잠금이 없을 때와 있을 때 맨 아래 state 줄에 무엇이 남는지 견준다.
+apply는 state를 읽고 클라우드를 바꾼 뒤 새 state를 쓴다. 둘이 같은 state를 읽어 놓고 각자 쓰면 나중에 쓴 쪽이 앞의 결과를 덮는다. A는 VM a를, B는 VM b를 추가하는 apply를 몇 초 차이로 시작한다. 아래 그림은 잠금이 없을 때와 있을 때 맨 아래 state 줄에 무엇이 남는지 비교한다.
 
 <figure class="fig" data-figure="terraform-iac-lock">
-  <figcaption>두 사람이 같은 state에 동시에 apply할 때 (시간은 대략값)</figcaption>
+  <figcaption>두 사람이 같은 state에 동시에 apply할 때</figcaption>
 </figure>
 
 잠금이 없으면 B가 쓴 state에 VM a가 없다. VM a는 클라우드에는 있는데 Terraform이 모르는 자원이 되어 다음 plan에도 나오지 않는다. 잠금이 있으면 B의 apply가 25초 늦어지는 대신 두 VM이 모두 state에 남는다.

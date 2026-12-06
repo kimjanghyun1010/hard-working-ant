@@ -354,7 +354,7 @@
     const FILES = ['app.js', 'nginx.conf', 'old.log'];
     const PL = [['merged', '컨테이너가 보는 /', 34], ['upperdir', '컨테이너 쓰기 레이어', 116], ['lowerdir', '이미지 레이어, 읽기 전용', 198]];
     const SC = [
-      { pill: '읽기 nginx.conf', tone: 'info', stamp: ['lowerdir 파일을 그대로 읽음', 'info'], note: '읽을 때는 upperdir부터 찾고, 없으면 lowerdir 파일을 그대로 읽는다.' },
+      { pill: '읽기 nginx.conf', tone: 'info', stamp: ['lowerdir 파일을 그대로 읽음', 'info'], note: '읽을 때는 upperdir부터 찾는다. 없으면 lowerdir 파일을 그대로 읽는다.' },
       { pill: '고치기 nginx.conf', tone: 'warn', stamp: ['upperdir 사본이 보임', 'warn'], note: '고치면 파일을 upperdir로 복사(copy-up)한 뒤 바꾼다. merged에는 upperdir 사본이 보인다.' },
       { pill: '지우기 old.log', tone: 'warn', stamp: ['lowerdir old.log는 그대로', 'warn'], note: '지우면 upperdir에 화이트아웃이 생겨 아래 파일을 가린다. 이미지 레이어는 바뀌지 않는다.' },
     ];

@@ -64,7 +64,7 @@ spec:
 
 ## Secret과 etcd
 
-클러스터의 모든 요청은 API 서버라는 창구로 들어가고 API 서버는 객체를 etcd에 쓴다. etcd는 클러스터의 모든 객체를 담는 키값 저장소다. Secret은 `/registry/secrets/<네임스페이스>/<이름>` 키에 들어간다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
+클러스터의 모든 요청은 API 서버라는 창구로 들어가고 API 서버는 객체를 etcd에 쓴다. etcd는 클러스터의 모든 객체를 담는 키값 저장소다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
 
 ```flow
 git → Argo CD → 컨트롤러 → API 서버(etcd) → 파드
@@ -95,7 +95,7 @@ resources:
       - identity: {}   # 암호화를 켜기 전에 쓴 평문 Secret을 읽는다
 ```
 
-KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화한다. DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 그림은 같은 Secret이 암호화 없음과 KMS v2에서 백업 파일에 어떤 모양으로 남는지 견준다.
+KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화한다. DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 그림은 같은 Secret이 암호화 없음과 KMS v2에서 백업 파일에 어떤 모양으로 남는지 비교한다.
 
 <figure class="fig" data-figure="secret-management-etcd">
   <figcaption>암호화 없음과 KMS v2에서 etcd 백업에 남는 값</figcaption>
@@ -142,9 +142,9 @@ AVP는 values.yaml의 값 자리에 적은 `<path:company/dev#redis-password>`�
 
 ## Vault 리스
 
-AWS Secrets Manager와 Azure Key Vault는 넣어 둔 값을 꺼내 주는 저장소다. 여러 서비스가 같은 DB 계정을 나눠 쓰고 값이 새면 다음 교체 때까지 쓸 수 있다. HashiCorp Vault는 요청마다 수명이 붙은 계정을 새로 만들어 이 시간을 줄인다.
+AWS Secrets Manager와 Azure Key Vault는 넣어 둔 값을 꺼내 주는 저장소다. 여러 서비스가 같은 DB 계정을 나눠 쓴다. HashiCorp Vault는 요청마다 수명이 붙은 계정을 새로 만들어 샌 값을 쓸 수 있는 시간을 줄인다.
 
-Vault가 내주는 동적 시크릿과 로그인 토큰에는 리스(lease)가 붙는다. 리스는 유효 시간(TTL)과 갱신 가능 여부를 담고 서버 설정의 기본 TTL과 최대 TTL은 둘 다 768시간(32일)이다.
+Vault가 내주는 동적 시크릿과 로그인 토큰에는 리스(lease)가 붙는다. 리스는 유효 시간(TTL)과 갱신 가능 여부를 담는다.
 
 database 시크릿 엔진은 비밀번호를 저장해 두지 않는다. 요청이 올 때마다 역할에 적은 SQL로 DB 계정을 새로 만들어 돌려주고 리스가 끝나면 그 계정을 지운다.
 
@@ -174,7 +174,7 @@ vault read database/creds/app     # 읽을 때마다 새 계정과 lease_id
 
 저장소에서 값을 바꿔도 실행 중인 프로세스가 바로 새 값을 보지는 않는다. Secret을 볼륨으로 붙였다면 kubelet이 watch로 변경을 받아 파일을 고친다. 파드 볼륨에 반영되기까지는 동기화 주기(`syncFrequency`, 기본 1분)에 캐시 전파 지연을 더한 만큼 걸린다.
 
-파일은 바뀌는 도중의 상태가 보이지 않게 바뀐다. kubelet은 새 값을 숨은 디렉터리에 다 쓴 뒤, `..data` 심볼릭 링크를 그 디렉터리로 한 번에 바꾼다.
+파일은 바뀌는 도중의 상태가 보이지 않게 바뀐다. kubelet은 새 값을 숨은 디렉터리에 다 쓴 뒤 `..data` 심볼릭 링크를 그 디렉터리로 한 번에 바꾼다.
 
 ```text
 $ ls -la /etc/db
@@ -185,10 +185,10 @@ password -> ..data/password
 
 볼륨의 파일 하나만 골라 붙이는 subPath는 이 링크를 거치지 않고 시작할 때의 파일을 직접 붙인다. 그래서 `..data`가 바뀌어도 옛 파일을 계속 본다. CSI 볼륨은 드라이버가 저장소를 다시 읽어야 바뀐다. 교체 감지(rotation)는 기본으로 꺼져 있고 켜면 2분마다 다시 읽는다.
 
-아래 그림은 Key Vault 값을 바꾼 뒤 두 앱이 언제 새 값을 쓰는지 견준다. 한 앱은 파일로 읽고 다른 앱은 환경 변수로 읽는다.
+아래 그림은 Key Vault 값을 바꾼 뒤 두 앱이 언제 새 값을 쓰는지 비교한다. 한 앱은 파일로 읽고 다른 앱은 환경 변수로 읽는다.
 
 <figure class="fig" data-figure="secret-management-rotation">
-  <figcaption>값 교체 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱 (2분 폴링 기준)</figcaption>
+  <figcaption>값 교체 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱</figcaption>
 </figure>
 
 파일로 읽는 앱은 다음 폴링에서 2분 안에 새 값을 본다. 환경 변수는 컨테이너가 시작할 때 프로세스에 복사된다. 그래서 환경 변수로 읽는 앱은 Secret이 바뀐 뒤에도 그 복사본을 계속 쓴다.

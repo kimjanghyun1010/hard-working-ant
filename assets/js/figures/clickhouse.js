@@ -473,7 +473,7 @@
     const SEC = 6, HOLD = 2, S = hwa.loopScenes(SEC, HOLD, 2);
     const notes = [
       '레플리카 1이 파트를 쓰고 Keeper 로그에 적는다. 레플리카 2는 로그를 읽고 그 파트를 레플리카 1에서 HTTP로 내려받는다.',
-      '응답을 못 받은 수집기가 같은 블록을 다시 보내면, 해시가 Keeper에 이미 있어 새 파트를 만들지 않는다.',
+      '응답을 못 받은 수집기가 같은 블록을 다시 보내면 해시가 Keeper에 이미 있어 새 파트를 만들지 않는다.',
     ];
     hwa.scene(root, {
       height: 262, still: S.at(0) + SEC, scenes: S, notes,
