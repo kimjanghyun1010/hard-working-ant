@@ -292,4 +292,103 @@
     if (cur === 1 && k(1) > 0.9) tag(ctx, small ? '보낸 주소에서 온 응답' : '요청을 보낸 203.0.113.10에서 온 응답', cx(CLB) - (small ? 30 : 60), CLB.y + CLB.h + 16, PURPLE);
     header(ctx, 0, 164, w, LB, CLI, { resp: true });
   });
+
+  // ---- One frame for the whole path: client, router, node 1 and node 2 with the pod. Overview, DSR and Local share it.
+  const topo = (w) => {
+    const small = w < 480, CL = { x: 0, y: 100, w: small ? 54 : 96, h: 48 };
+    const RT = { x: CL.w + (small ? 14 : 48), y: 100, w: small ? 50 : 90, h: 48 }, x0 = RT.x + RT.w + (small ? 24 : 64), nw = w - x0;
+    const N1 = { x: x0, y: 16, w: nw, h: 82 }, N2 = { x: x0, y: 140, w: nw, h: 96 };
+    const ex = x0 + (small ? 34 : 130), E1 = { x: ex, y: 46, w: small ? 44 : 84, h: 40 }, E2 = { x: ex, y: 180, w: E1.w, h: 40 };
+    const P = { x: E2.x + E2.w + (small ? 24 : 32), y: 176, w: 0, h: 48 };
+    P.w = x0 + nw - 10 - P.x;
+    return { small, CL, RT, N1, N2, E1, E2, P, mx: RT.x + RT.w + (small ? 14 : 32) };
+  };
+  // Groups go under the paths, cards over them.
+  const drawGroups = (ctx, T) => {
+    C.group(ctx, T.N1.x, T.N1.y, T.N1.w, T.N1.h, T.small ? '노드 1' : '노드 1  192.168.0.11');
+    C.group(ctx, T.N2.x, T.N2.y, T.N2.w, T.N2.h, T.small ? '노드 2' : '노드 2  192.168.0.12');
+  };
+  const drawTopo = (ctx, T, { dimN1 = false, n1Note = '' } = {}) => {
+    box(ctx, T.CL, '클라이언트', T.small ? null : '198.51.100.7', {});
+    box(ctx, T.RT, '라우터', null, {});
+    box(ctx, T.E1, 'eBPF', null, { dim: dimN1 });
+    box(ctx, T.E2, 'eBPF', null, {});
+    box(ctx, T.P, '파드', T.small ? '.2.7' : '10.244.2.7:8080', {});
+    if (n1Note) C.text(ctx, n1Note, T.E1.x + T.E1.w + 12, cy(T.E1), { size: 9, weight: 600, color: '#dc2626', base: 'middle' });
+  };
+  const num = (ctx, [x, y], n, color) => {
+    ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    C.text(ctx, NUM[n - 1], x, y + 0.5, { size: 11, weight: 700, color: '#fff', align: 'center', base: 'middle' });
+  };
+  // Paths of the default SNAT case. Requests run 4px above the centre lines, responses 4px below.
+  const snatPaths = (T) => {
+    const { CL, RT, E1, E2, P, mx } = T, e1 = cx(E1), q = -4, r = 4;
+    return {
+      req: [
+        [[CL.x + CL.w, cy(CL) + q], [RT.x, cy(RT) + q]],
+        [[RT.x + RT.w, cy(RT) + q], [mx, cy(RT) + q], [mx, cy(E1) + q], [E1.x, cy(E1) + q]],
+        null,
+        [[e1 - 6, E1.y + E1.h], [e1 - 6, E2.y]],
+        [[E2.x + E2.w, cy(E2) + q], [P.x, cy(E2) + q]],
+      ],
+      res: [
+        [[P.x, cy(E2) + r], [E2.x + E2.w, cy(E2) + r]],
+        [[e1 + 6, E2.y], [e1 + 6, E1.y + E1.h]],
+        null,
+        [[E1.x, cy(E1) + r], [mx + 6, cy(E1) + r], [mx + 6, cy(RT) + r], [RT.x + RT.w, cy(RT) + r], [RT.x, cy(RT) + r], [CL.x + CL.w, cy(CL) + r]],
+      ],
+    };
+  };
+
+  // Overview: the nine steps as a numbered map.
+  document.querySelectorAll('[data-figure="cilium-overview"]').forEach((root) => {
+    hwa.scene(root, {
+      height: 250, fixed: true,
+      frame: (ctx, w) => {
+        const T = topo(w), S = snatPaths(T);
+        drawGroups(ctx, T);
+        S.req.forEach((p) => p && C.arrow(ctx, p, 1, U.blue, { width: 1.8 }));
+        S.res.forEach((p) => p && C.arrow(ctx, p, 1, U.purple, { width: 1.8 }));
+        drawTopo(ctx, T);
+        const mid = (p) => at(p, 0.5);
+        [[1, mid(S.req[0]), -12], [2, at(S.req[1], 0.25), -12], [4, mid(S.req[3]), 0], [5, mid(S.req[4]), -12]].forEach(([n, [x, y], dy]) => num(ctx, [n === 4 ? x - 14 : x, y + dy], n, U.blue));
+        [[6, mid(S.res[0]), 12], [7, mid(S.res[1]), 0], [9, at(S.res[3], 0.9), 12]].forEach(([n, [x, y], dy]) => num(ctx, [n === 7 ? x + 14 : x, y + dy], n, U.purple));
+        num(ctx, [T.E1.x + T.E1.w - 2, T.E1.y - 2], 3, U.blue);
+        num(ctx, [T.E1.x + T.E1.w - 2, T.E1.y + T.E1.h + 2], 8, U.purple);
+      },
+    });
+  });
+
+  // DSR and Local replay one request and its response on the same frame and show what the app sees.
+  const altFig = (id, { req, res, dimN1, n1Note, notes }) => {
+    document.querySelectorAll(`[data-figure="${id}"]`).forEach((root) => {
+      const SEC = 7, HOLD = 2.5;
+      hwa.scene(root, {
+        height: 306, still: SEC,
+        frame: (ctx, w, h, time, say) => {
+          const T = topo(w), t = Math.min(1, (time % (SEC + HOLD)) / SEC);
+          const R = req(T), S = res(T), kq = Math.min(1, t * 2), ks = Math.max(0, t * 2 - 1);
+          drawGroups(ctx, T);
+          C.line(ctx, R, BLUE[2], 1.5); C.line(ctx, S, PURPLE[2], 1.5);
+          drawTopo(ctx, T, { dimN1, n1Note: n1Note && T.small ? '광고 안 함' : n1Note });
+          if (kq < 1) move(ctx, R, kq, false, false);
+          if (ks > 0) move(ctx, S, ks, true, false);
+          const back = ks > 0;
+          header(ctx, 0, 246, w, back ? LB : CLI, back ? CLI : POD, { title: back ? '클라이언트가 받은 응답' : '파드가 받은 요청', resp: back });
+          say(back ? notes[1] : notes[0]);
+        },
+      });
+    });
+  };
+  altFig('cilium-dsr', {
+    req: (T) => { const S = snatPaths(T), x = cx(T.E1) - 6; return [...S.req[0], ...S.req[1].slice(1), [x, cy(T.E1) - 4], [x, cy(T.E2) - 4], [T.P.x, cy(T.E2) - 4]]; },
+    res: (T) => [[T.P.x, cy(T.E2) + 4], [T.E2.x + T.E2.w, cy(T.E2) + 4], [T.E2.x, cy(T.E2) + 4], [T.mx, cy(T.E2) + 4], [T.mx, cy(T.RT) + 8], [T.RT.x + T.RT.w, cy(T.RT) + 8], [T.RT.x, cy(T.RT) + 4], [T.CL.x + T.CL.w, cy(T.CL) + 4]],
+    notes: ['노드 1은 출발지를 바꾸지 않고 LB IP를 IP 옵션에 실어 노드 2로 넘긴다. 파드는 클라이언트 IP를 본다.', '노드 2가 출발지를 LB IP로 바꿔 라우터로 바로 보낸다. 노드 1을 거치지 않는다.'],
+  });
+  altFig('cilium-local', {
+    req: (T) => [[T.CL.x + T.CL.w, cy(T.CL) - 4], [T.RT.x, cy(T.RT) - 4], [T.RT.x + T.RT.w, cy(T.RT) - 4], [T.mx, cy(T.RT) - 4], [T.mx, cy(T.E2) - 4], [T.E2.x, cy(T.E2) - 4], [T.E2.x + T.E2.w, cy(T.E2) - 4], [T.P.x, cy(T.E2) - 4]],
+    res: (T) => [[T.P.x, cy(T.E2) + 4], [T.E2.x + T.E2.w, cy(T.E2) + 4], [T.E2.x, cy(T.E2) + 4], [T.mx + 6, cy(T.E2) + 4], [T.mx + 6, cy(T.RT) + 4], [T.RT.x + T.RT.w, cy(T.RT) + 4], [T.RT.x, cy(T.RT) + 4], [T.CL.x + T.CL.w, cy(T.CL) + 4]],
+    dimN1: true, n1Note: '파드 없음: LB IP를 광고하지 않음',
+    notes: ['파드가 있는 노드 2만 LB IP를 광고해 라우터가 노드 2로만 보낸다. SNAT 없이 파드에 닿는다.', '응답도 노드 2에서 라우터로 바로 나간다. 파드는 클라이언트 IP를 본다.'],
+  });
 })();
