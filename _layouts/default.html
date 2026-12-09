@@ -8,8 +8,8 @@
 <script>
 // Post lock: a light client-side guard, not real protection. The code is in this file.
 (() => {
-  const KEY = 'gate', CODE = '0680';
-  try { if (localStorage.getItem(KEY) === CODE) return; } catch (e) {}
+  // Asked on every post page: nothing is remembered.
+  const CODE = '0680';
   document.documentElement.dataset.locked = '';
   document.addEventListener('DOMContentLoaded', () => {
     const f = document.createElement('form');
@@ -19,7 +19,6 @@
       e.preventDefault();
       const input = f.querySelector('input');
       if (input.value !== CODE) { input.value = ''; return; }
-      try { localStorage.setItem(KEY, CODE); } catch (err) {}
       delete document.documentElement.dataset.locked;
       f.remove();
     });
