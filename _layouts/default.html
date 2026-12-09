@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="{{ site.lang }}"{% if jekyll.environment == "development" %} data-review{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+{%- if page.layout == 'post' %}
+<script>
+// Post lock: a light client-side guard, not real protection. The code is in this file.
+(() => {
+  const KEY = 'gate', CODE = '0680';
+  try { if (localStorage.getItem(KEY) === CODE) return; } catch (e) {}
+  document.documentElement.dataset.locked = '';
+  document.addEventListener('DOMContentLoaded', () => {
+    const f = document.createElement('form');
+    f.className = 'gate';
+    f.innerHTML = '<label>비밀번호 <input type="password" inputmode="numeric" autocomplete="off" autofocus></label><button>열기</button>';
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = f.querySelector('input');
+      if (input.value !== CODE) { input.value = ''; return; }
+      try { localStorage.setItem(KEY, CODE); } catch (err) {}
+      delete document.documentElement.dataset.locked;
+      f.remove();
+    });
+    document.querySelector('.doc')?.before(f);
+  });
+})();
+</script>
+<style>
+html[data-locked] .doc { display: none !important; }
+.gate { display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 60vh; font: 15px system-ui, sans-serif; }
+.gate input { width: 8em; padding: 6px 8px; margin-left: 6px; }
+.gate button { padding: 6px 12px; }
+</style>
+{%- endif %}
+{% seo %}
+<script>try { if (localStorage.getItem("nav") === "closed") document.documentElement.dataset.nav = "closed"; } catch (e) {}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+{%- assign v = site.time | date: '%s' %}
+<link rel="stylesheet" href="{{ '/assets/css/main.css' | relative_url }}?v={{ v }}">
+<script src="{{ '/assets/js/main.js' | relative_url }}?v={{ v }}" defer></script>
+{%- if page.scripts %}
+<script src="{{ '/assets/js/figure.js' | relative_url }}?v={{ v }}" defer></script>
+{%- for s in page.scripts %}
+<script src="{{ '/assets/js/' | append: s | relative_url }}?v={{ v }}" defer></script>
+{%- endfor %}
+{%- endif %}
+{%- if site.goatcounter %}
+<script data-goatcounter="https://{{ site.goatcounter }}.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+{%- endif %}
+</head>
+<body data-search="{{ '/search.json' | relative_url }}">
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="brand" href="{{ '/' | relative_url }}">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="#0c66e4"/><g fill="#fff"><circle cx="7.4" cy="13" r="2"/><circle cx="12" cy="13" r="2.4"/><ellipse cx="18" cy="13" rx="3.4" ry="2.8"/></g></svg>
+      hard-working-ant
+    </a>
+    <nav class="site-nav" aria-label="주 메뉴">
+      <a href="{{ '/' | relative_url }}"{% if page.url == '/' or page.url == '/posts/' or page.layout == 'post' %} aria-current="page"{% endif %}>글</a>
+      <a href="{{ '/board/' | relative_url }}"{% if page.url == '/board/' %} aria-current="page"{% endif %}>보드</a>
+      <a href="{{ '/series/' | relative_url }}"{% if page.url == '/series/' %} aria-current="page"{% endif %}>시리즈</a>
+      <a href="{{ '/tags/' | relative_url }}"{% if page.url == '/tags/' %} aria-current="page"{% endif %}>태그</a>
+      <a href="https://github.com/{{ site.repository }}">GitHub</a>
+    </nav>
+    <button type="button" class="search-open" data-search-open aria-label="글 검색">
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <span>검색</span><kbd>/</kbd>
+    </button>
+  </div>
+</header>
+<div class="shell">
+{% include space-nav.html %}
+<main class="shell-main">
+{{ content }}
+</main>
+</div>
+<footer class="site-footer">
+  <div>
+    <span>© {{ site.time | date: '%Y' }} {{ site.author }}</span>
+    <span class="footer-links"><a href="https://github.com/{{ site.repository }}">GitHub</a></span>
+  </div>
+</footer>
+<dialog id="search" class="search" aria-label="글 검색">
+  <input type="search" placeholder="제목, 태그, 본문 검색" aria-label="검색어" autocomplete="off">
+  <ul></ul>
+</dialog>
+</body>
+</html>
