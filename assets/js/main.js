@@ -77,10 +77,14 @@
     if (['참고', 'References'].includes(h.textContent.trim()) && list?.tagName === 'UL') fold(list, '참고 링크 보기', `${list.querySelectorAll('a').length}개`);
   });
 
-  // The paragraph or list right after a figure explains it: tie it to the figure with a soft rule.
+  // The paragraph or list right after a figure explains it: one soft rule runs down the left of both.
   document.querySelectorAll('.prose > figure.fig').forEach((f) => {
     const note = f.nextElementSibling;
     if (!note || !['P', 'OL', 'UL'].includes(note.tagName)) return;
+    const group = document.createElement('div');
+    group.className = 'fig-group';
+    f.before(group);
+    group.append(f, note);
     f.classList.add('has-note');
     note.classList.add('fig-note');
   });

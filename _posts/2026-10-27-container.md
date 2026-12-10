@@ -14,7 +14,7 @@ hero_figure: container-overview
 
 컨테이너 런타임은 컨테이너 프로세스를 띄우는 프로그램이고 runc, containerd, Docker가 여기에 든다. 런타임은 프로세스 하나를 띄우면서 커널 기능 몇 가지를 차례로 불러 그 프로세스가 보는 범위와 쓰는 양을 정한다.
 
-Node.js 앱 컨테이너 `api`를 하나 띄우고 호스트에서 그 프로세스를 찾으면 이렇다.
+Node.js 앱 컨테이너 `api`를 띄우고 호스트에서 그 프로세스를 찾는다.
 
 ```text
 $ docker inspect -f '{{.State.Pid}}' api
@@ -37,7 +37,7 @@ VM도 서버 안에 서버를 만들지만 VM마다 커널을 따로 부팅한�
 
 ## Namespace
 
-컨테이너 안에서 `ps`를 치면 호스트의 프로세스 수백 개 대신 자기 프로세스 몇 개만 보인다. 런타임이 namespace로 울타리를 쳐 두었기 때문이다. 이 단계에서 바뀌는 것은 프로세스가 보는 범위다.
+컨테이너 안에서 `ps`를 치면 호스트의 프로세스 수백 개 대신 자기 프로세스 몇 개만 보인다. 런타임이 namespace로 울타리를 쳐 두었기 때문이다. 이 단계에서는 프로세스가 보는 범위가 바뀐다.
 
 **namespace**: 프로세스 번호, 네트워크, 호스트 이름 같은 커널 자원을 프로세스 묶음마다 따로 보이게 하는 커널 기능.
 
@@ -49,7 +49,7 @@ VM도 서버 안에 서버를 만들지만 VM마다 커널을 따로 부팅한�
   <figcaption>PID namespace: 호스트의 4321이 안에서는 1</figcaption>
 </figure>
 
-안에서는 PID 1인 앱이 호스트에서는 앞 단계에서 본 PID 4321이다. namespace는 프로세스를 옮기지 않고 번호와 장치만 따로 붙인다. 그래서 호스트에서 컨테이너 안을 들여다볼 수 있다.
+안에서는 PID 1인 앱이 호스트에서는 앞 단계에서 본 PID 4321이다. namespace는 프로세스를 옮기지 않고 번호와 장치만 따로 붙인다. 호스트에서 컨테이너 안을 들여다볼 수 있는 것도 이 때문이다.
 
 <figure class="fig" data-figure="container-ns" data-scene="2">
   <figcaption>network namespace: 브리지와 veth를 지나 eth0으로</figcaption>
@@ -68,7 +68,7 @@ namespace는 보이는 것만 나누고 쓰는 양은 나누지 않는다.
 
 ## cgroup
 
-한 컨테이너가 메모리를 다 쓰면 옆 컨테이너도 같이 모자란다. 이 단계에서는 프로세스가 쓸 수 있는 양이 정해진다.
+한 컨테이너가 메모리를 다 쓰면 옆 컨테이너도 같이 모자란다. 이 단계에서는 프로세스가 쓸 수 있는 양을 정한다.
 
 **cgroup**(control group): 프로세스 묶음이 쓰는 CPU, 메모리, I/O, 프로세스 수를 재고 막는 커널 기능.
 
@@ -96,7 +96,9 @@ echo $$ > /sys/fs/cgroup/demo/cgroup.procs            # 지금 셸을 넣는다
   <figcaption>runc가 PID를 넣고 상한을 쓴 뒤에 앱을 시작한다</figcaption>
 </figure>
 
-보통 상한은 앱이 뜬 뒤에 걸린다고 생각하지만 runc는 앱을 시작하기 전에 PID부터 `cgroup.procs`에 넣는다. 이때부터 커널이 그 프로세스의 사용량을 그 cgroup에 합산한다. limit이 memory 1Gi, cpu 1이면 `memory.max`에 `1073741824`, `cpu.max`에 `100000 100000`이 적히고 그다음에야 앱이 시작된다. 그래서 앱이 처음 쓰는 메모리부터 상한 안에서 잰다.
+runc는 앱을 시작하기 전에 PID부터 `cgroup.procs`에 넣는다. 그래서 앱이 처음 쓰는 메모리부터 상한 안에서 잰다.
+
+limit이 memory 1Gi, cpu 1이면 `memory.max`에 `1073741824`, `cpu.max`에 `100000 100000`이 먼저 적히고 그다음에야 앱이 시작된다.
 
 `pids.max`는 자기를 끝없이 복제하는 fork 폭탄이 노드의 PID를 바닥내는 것을 막는다. CPU 상한의 쓰로틀링은 [CPU 이해하기]({{ site.baseurl }}{% post_url 2026-10-25-k8s-cpu-request-limit %}), 메모리 상한의 OOM은 [메모리 이해하기]({{ site.baseurl }}{% post_url 2026-10-26-memory %})에 정리했다.
 
@@ -130,7 +132,7 @@ CMD node /app/server.js
   <figcaption>이미지 둘이 베이스 한 벌을 같이 쓴다</figcaption>
 </figure>
 
-레이어는 읽기 전용이라 여러 이미지가 같이 읽어도 된다. 그래서 베이스가 같은 이미지 둘은 베이스 레이어를 디스크에 한 벌만 둔다.
+레이어는 읽기 전용이라 여러 이미지가 같이 읽어도 된다. 베이스가 같은 이미지 둘은 베이스 레이어를 디스크에 한 벌만 둔다.
 
 빌드 캐시도 레이어 단위다. 어떤 명령의 입력이 바뀌면 그 레이어와 위의 레이어를 전부 다시 만든다. 위처럼 `package.json`을 먼저 복사해 `npm ci`를 돌리면 소스만 고쳤을 때 의존성 설치를 건너뛴다.
 
@@ -140,9 +142,7 @@ CMD node /app/server.js
 
 ## OverlayFS
 
-레이어를 겹쳐 하나의 /로 보여 주는 일은 커널 기능 OverlayFS가 한다.
-
-OverlayFS는 디렉터리 세 개를 겹쳐 동작한다.
+커널 기능 OverlayFS가 디렉터리 세 개를 겹쳐 레이어를 하나의 /로 보여 준다.
 
 - lowerdir: 이미지 레이어들. 읽기 전용이다.
 - upperdir: 컨테이너마다 하나씩 올리는 빈 쓰기 레이어. 고친 파일이 여기에 쌓인다.
@@ -166,7 +166,9 @@ OverlayFS는 디렉터리 세 개를 겹쳐 동작한다.
   <figcaption>지우기: 화이트아웃이 old.log를 가린다</figcaption>
 </figure>
 
-지우면 upperdir에 화이트아웃을 만든다. 보통 컨테이너 안에서 파일을 고치면 이미지가 바뀐다고 생각하지만 lowerdir는 고치거나 지울 때도 바뀌지 않는다. 그래서 컨테이너 백 개가 레이어 한 벌을 같이 읽는다. 바뀐 것은 모두 upperdir에 있고 그 목록은 바로 볼 수 있다.
+지우면 upperdir에 화이트아웃을 만든다. lowerdir는 고치거나 지울 때도 바뀌지 않아서 컨테이너 백 개가 레이어 한 벌을 같이 읽는다.
+
+컨테이너 안에서 파일을 고쳐도 이미지는 그대로다. 바뀐 것은 모두 upperdir에 있고 그 목록은 바로 볼 수 있다.
 
 ```bash
 docker diff <컨테이너>    # upperdir의 변경 목록
@@ -182,7 +184,7 @@ docker diff <컨테이너>    # upperdir의 변경 목록
   <figcaption>chroot: 위로 가는 길이 남는다</figcaption>
 </figure>
 
-바깥에 남은 cwd에서 `..`를 따라 올라가면 진짜 /에 닿는다. 보통 chroot로 루트를 바꾸면 그 안에 갇힌다고 생각하지만 매뉴얼은 보안 목적으로 쓰지 말라고 경고한다.
+바깥에 남은 cwd에서 `..`를 따라 올라가면 진짜 /에 닿는다. chroot로 루트를 바꿔도 그 안에 갇히지는 않는다. 매뉴얼도 보안 목적으로 쓰지 말라고 경고한다.
 
 ```c
 mkdir(".out", 0755);
@@ -216,7 +218,7 @@ execl("/bin/sh", "sh", NULL);
 
 ## Limitations
 
-이 구조는 컨테이너 하나가 프로세스 하나라는 장점이 있다. VM은 OS를 부팅하고 컨테이너는 프로세스 하나를 띄운다. 그래서 컨테이너가 더 빨리 뜨고 VM마다 드는 커널 메모리도 없다.
+이 구조의 장점은 컨테이너 하나가 프로세스 하나라는 데서 나온다. VM은 OS를 부팅하고 컨테이너는 프로세스 하나를 띄운다. 그래서 컨테이너가 더 빨리 뜨고 VM마다 드는 커널 메모리도 없다.
 
 계산 속도는 둘이 거의 같다. 계산하는 명령은 CPU의 가상화 기능 덕분에 VM 안에서도 CPU에서 바로 돈다. 차이는 I/O(디스크와 네트워크 입출력) 경로, 커널 메모리, 뜨는 시간에서 난다. 이미지 레이어도 컨테이너 여럿이 한 벌을 같이 읽는다. 하지만 문제가 네 가지 있다.
 
@@ -269,7 +271,7 @@ user namespace는 안의 root(UID 0)를 호스트의 권한 없는 UID로 옮겨
 
 ### upperdir Lifetime
 
-upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다. 그래서 새 버전으로 바꾸면 그 안에 쓴 파일이 사라진다.
+upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다. 새 버전으로 바꿀 때도 그 안에 쓴 파일이 함께 사라진다.
 
 ## Alternatives
 
@@ -289,7 +291,7 @@ upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다.
   <figcaption>볼륨에 쓰기: docker rm 뒤에도 남는다</figcaption>
 </figure>
 
-볼륨은 OverlayFS를 거치지 않으니 copy-up이 없고 컨테이너를 지워도 남는다. 한계의 copy-up 비용과 upperdir 수명이 함께 빠진다.
+볼륨은 OverlayFS를 거치지 않으니 copy-up이 없고 컨테이너를 지워도 남는다. 한계에서 본 copy-up 비용과 upperdir 수명 문제가 함께 사라진다.
 
 ```bash
 docker run -v pgdata:/var/lib/postgresql/data postgres:17   # 이름 있는 볼륨
@@ -299,7 +301,7 @@ docker run -v pgdata:/var/lib/postgresql/data postgres:17   # 이름 있는 볼�
 
 ### --init
 
-앱이 신호를 직접 다루지 않으면 `docker run --init`으로 작은 init(tini)을 PID 1에 두고 앱을 그 자식으로 띄운다. 아래 그림은 같은 틀에서 tini가 PID 1 자리에 들어간 모습이다.
+앱이 신호를 직접 다루지 않으면 `docker run --init`으로 작은 init(tini)을 PID 1에 두고 앱을 그 자식으로 띄운다. 아래 그림처럼 앞 그림의 PID 1 자리에 tini가 들어간다.
 
 <figure class="fig" data-figure="container-init">
   <figcaption>--init: tini가 PID 1, 앱은 그 자식</figcaption>
@@ -317,7 +319,7 @@ CMD ["node", "/app/server.js"]
 
 ### User Namespace
 
-user namespace를 켜면 컨테이너 안의 root가 호스트에서는 권한 없는 UID가 된다. 아래 그림은 컨테이너의 UID 0이 namespace를 지나 바뀌는 모습이다.
+user namespace를 켜면 아래 그림처럼 컨테이너 안의 root(UID 0)가 namespace를 지나며 호스트의 권한 없는 UID로 바뀐다.
 
 <figure class="fig" data-figure="container-userns">
   <figcaption>user namespace: UID 0이 밖에서는 100000</figcaption>
@@ -341,7 +343,7 @@ Docker는 데몬 설정 `/etc/docker/daemon.json`의 `"userns-remap": "default"`
 - Kata Containers: 컨테이너마다 경량 VM을 띄워 게스트 커널을 따로 둔다.
 - gVisor: VM이 아니다. 사용자 공간에서 도는 커널(Sentry)이 앱의 시스템 콜을 대신 받는다.
 
-아래 그림은 같은 틀에서 컨테이너 자리에 Kata의 경량 VM이 들어간 모습이다.
+아래 그림에서는 같은 틀의 컨테이너 자리에 Kata의 경량 VM이 들어간다.
 
 <figure class="fig" data-figure="container-vm">
   <figcaption>경량 VM: 게스트 커널이 먼저 받는다</figcaption>
@@ -358,7 +360,7 @@ spec:
 
 ## Summary
 
-자기 이미지만 돌리는 서버라면 기본 구조에 크고 자주 쓰는 파일은 볼륨으로 두고 신호를 다루지 않는 앱은 tini를 PID 1로 두는 편이 안정적일 것으로 보인다. 남이 올린 코드를 돌리는 곳이라면 `hostUsers: false`로 user namespace를 켜거나 RuntimeClass로 Kata나 gVisor를 붙이는 편이 낫지 않을까 싶다.
+자기 이미지만 돌리는 서버라면 기본 구조에 크고 자주 쓰는 파일은 볼륨으로 두고 신호를 다루지 않는 앱은 tini를 PID 1로 두는 편이 안전하다. 남이 올린 코드를 돌리는 곳이라면 `hostUsers: false`로 user namespace를 켜거나 RuntimeClass로 Kata나 gVisor를 붙이는 편이 낫지 않을까 싶다.
 
 ## References
 

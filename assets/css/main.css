@@ -158,9 +158,11 @@ a.tag:hover { background: var(--border); color: var(--text); }
 /* figure */
 .fig { margin: 28px 0 36px; }
 .fig figcaption { margin-top: 10px; font-size: 13px; color: var(--text-muted); text-align: center; }
-.fig.has-note { margin-bottom: 14px; }
-.prose .fig-note { margin-bottom: 36px; padding: 4px 0 4px 14px; border-left: 3px solid var(--accent-soft); border-radius: 0 0 0 2px; color: var(--text-subtle); }
-.prose ol.fig-note, .prose ul.fig-note { padding-left: 38px; }
+.fig-group { margin: 28px 0 36px; padding-left: 14px; border-left: 3px solid var(--accent-soft); }
+.fig-group > .fig.has-note { margin: 0 0 14px; }
+.prose .fig-group > .fig-note { margin-bottom: 0; color: var(--text-subtle); }
+.prose .fig-group > ol.fig-note, .prose .fig-group > ul.fig-note { padding-left: 24px; }
+@media (max-width: 720px) { .fig-group { padding-left: 10px; } }
 .fig .cv-note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: #868e96; text-wrap: balance; }
 .cv-box { position: relative; padding: 20px; border: 1px solid #dee2e6; border-radius: 8px; background: #fff; cursor: pointer; }
 /* State mark: a play triangle while running, two bars while paused. */
@@ -221,6 +223,13 @@ a.tag:hover { background: var(--border); color: var(--text); }
 .cv-scenes button:disabled { opacity: .35; cursor: default; }
 .cv-versions { margin-top: 10px; }
 .cv-versions .cv-id { margin-left: 6px; font-family: "JetBrains Mono", monospace; font-size: 11px; }
+/* Wide screens: the review bar stands to the right of the figure, in the gap before the table of contents. */
+@media (min-width: 1201px) {
+  .fig:has(> .cv-versions) { position: relative; }
+  .fig > .cv-versions { position: absolute; top: 0; left: calc(100% + 8px); flex-direction: column; flex-wrap: nowrap; margin: 0; }
+  .fig > .cv-versions button.cv-tab { width: 32px; padding: 0; }
+  .fig > .cv-versions .cv-id { margin: 4px 0 0; writing-mode: vertical-rl; white-space: nowrap; }
+}
 .cv-picks { position: fixed; right: 16px; bottom: 16px; z-index: 50; padding: 8px 14px; border: 0; border-radius: 999px; background: #228be6; color: #fff; font: 600 13px/1 inherit; box-shadow: 0 2px 8px rgba(0,0,0,.15); cursor: pointer; }
 
 @media (max-width: 1200px) {
