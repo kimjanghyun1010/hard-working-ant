@@ -27,14 +27,14 @@ data:
 - `data`: 키와 값의 짝. 값은 모두 base64 문자열이어야 한다.
 - `type: Opaque`: 형식을 정하지 않은 일반 Secret.
 
-`czNjcjN0`은 알아보기 어려운 문자열이지만 암호문이 아니다. base64는 바이너리 값도 YAML에 담으려는 표기법이라 키 없이 되돌린다. 값을 평문으로 적고 싶으면 `stringData`에 적는다. API 서버가 받아 `data`로 합친다.
+`czNjcjN0`은 알아보기 어려운 문자열이지만 암호문이 아니다. base64는 바이너리 값도 YAML에 담으려고 쓰는 표기법이라 키 없이 원래 값으로 돌아간다. 값을 평문으로 적고 싶으면 `stringData`에 적는다. API 서버가 받아 `data`로 합친다.
 
 ```text
 $ echo czNjcjN0 | base64 -d
 s3cr3t
 ```
 
-Secret도 다른 객체처럼 API 서버를 거쳐 etcd에 저장된다. API 서버는 클러스터의 모든 요청이 들어오는 창구이고 etcd는 클러스터의 모든 객체를 담는 키값 저장소다. 파드에는 두 가지 꼴로 들어간다.
+Secret도 다른 객체처럼 API 서버를 거쳐 etcd에 저장된다. API 서버는 클러스터의 모든 요청이 들어오는 창구이고 etcd는 클러스터의 모든 객체를 담는 키값 저장소다. 파드에는 볼륨이나 환경 변수로 들어간다.
 
 - 볼륨: 파드 안 디렉터리에 키마다 파일 하나로 붙는다. 노드에서는 메모리 파일시스템(tmpfs)에만 쓰여 디스크에 남지 않는다.
 - 환경 변수: 컨테이너가 시작할 때 프로세스의 환경 변수로 들어간다.
@@ -49,9 +49,11 @@ DB 비밀번호 하나는 git에서 출발해 External Secrets Operator를 거�
   <figcaption>git에는 값 대신 참조만 두고 Argo CD가 읽는다</figcaption>
 </figure>
 
-Secret을 적은 YAML 파일을 그대로 git에 올리면 저장소를 읽는 누구나 비밀번호를 읽는다. 앞 절에서 본 것처럼 `data`의 base64는 키 없이 풀린다. 한 번 푸시한 값은 커밋을 지워도 히스토리와 모든 클론에 남는다. 그래서 값을 바꾸는 것 말고는 되돌릴 방법이 없다.
+Secret YAML을 git에 올리면 저장소를 읽는 누구나 비밀번호를 읽는다. 한 번 푸시한 값은 커밋을 지워도 히스토리와 모든 클론에 남는다.
 
-보통 git에서 비밀번호를 아예 빼면 된다고 생각하지만 GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터를 맞추는 운영 방식이다. Argo CD는 git을 읽어 그 내용을 클러스터에 올리는 배포 도구라 비밀번호도 어떤 꼴로든 git에 있어야 한다. 그래서 git에는 평문 대신 암호문이나 "어느 저장소의 어느 값"이라는 참조만 둔다.
+`data`의 base64는 앞 절에서 본 것처럼 키 없이 풀린다. 이미 남은 값은 바꾸는 것 말고는 되돌릴 방법이 없다.
+
+git에서 비밀번호를 아예 빼면 될 것 같지만 GitOps에서는 그럴 수 없다. GitOps는 git에 적은 상태로 클러스터를 맞추는 운영 방식이다. Argo CD는 git을 읽어 그 내용을 클러스터에 올리는 배포 도구라 비밀번호도 어떤 꼴로든 git에 있어야 한다. 그래서 git에는 평문 대신 암호문이나 "어느 저장소의 어느 값"이라는 참조만 둔다.
 
 ## Argo CD → ESO
 
@@ -96,7 +98,9 @@ ESO가 만든 Secret은 API 서버로 들어가고 API 서버가 etcd에 쓴다.
   <figcaption>암호화 없음: etcd와 백업에 값이 그대로 남는다</figcaption>
 </figure>
 
-보통 Secret이라는 이름 때문에 저장할 때 암호화된다고 생각하지만 API 서버는 기본 설정에서 Secret 값을 그대로 etcd에 쓴다. `data`의 base64도 키 없이 풀린다. 그래서 etcd 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. 즉, git에 올리지 않은 평문이 etcd와 그 백업 파일에 남고 백업 파일 하나만 손에 넣으면 클러스터에 들어오지 않고도 Secret을 읽는다.
+API 서버는 기본 설정에서 Secret 값을 그대로 etcd에 쓴다. 그래서 etcd 백업 파일 하나만 손에 넣으면 클러스터에 들어오지 않고도 Secret을 읽는다.
+
+보통 Secret이라는 이름 때문에 저장할 때 암호화된다고 생각하지만 `data`의 base64도 키 없이 풀린다. 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다.
 
 ## kubelet → Pod Volume
 
@@ -104,11 +108,13 @@ ESO가 만든 Secret은 API 서버로 들어가고 API 서버가 etcd에 쓴다.
   <figcaption>kubelet이 watch로 받은 Secret을 파드 볼륨 파일로 쓴다</figcaption>
 </figure>
 
-kubelet은 노드(서버 한 대)마다 돌며 파드를 띄우는 프로그램이다. 파드에 Secret을 파일이나 환경 변수로 넘기는 일도 kubelet이 한다. API 서버를 watch해서 Secret을 받는다. watch는 객체가 바뀌면 API 서버가 바로 알려 주는 구독 방식이다.
+kubelet은 API 서버를 watch해서 Secret을 받고 파드에 파일이나 환경 변수로 넘긴다.
+
+kubelet은 노드(서버 한 대)마다 돌며 파드를 띄우는 프로그램이다. watch는 객체가 바뀌면 API 서버가 바로 알려 주는 구독 방식이다.
 
 Secret을 볼륨으로 붙였다면 kubelet이 watch로 변경을 받아 파일을 고친다. 볼륨은 파드 안 디렉터리에 붙이는 저장 공간이다. 파드 볼륨에 반영되기까지는 동기화 주기(`syncFrequency`, 기본 1분)에 캐시 전파 지연을 더한 만큼 걸린다.
 
-파일은 바뀌는 도중의 상태가 보이지 않게 바뀐다. kubelet은 새 값을 숨은 디렉터리에 다 쓴 뒤 `..data` 심볼릭 링크를 그 디렉터리로 한 번에 바꾼다.
+앱에는 파일이 바뀌는 도중의 상태가 보이지 않는다. kubelet은 새 값을 숨은 디렉터리에 다 쓴 뒤 `..data` 심볼릭 링크를 그 디렉터리로 한 번에 바꾼다.
 
 ```text
 $ ls -la /etc/db
@@ -121,7 +127,7 @@ password -> ..data/password
 - `..data`: 지금 쓰는 디렉터리를 가리키는 링크. kubelet은 이 링크만 바꾼다.
 - `password`: 앱이 여는 파일. `..data`를 거쳐 실제 파일을 가리킨다.
 
-보통 볼륨 파일이면 언제나 새 값을 본다고 생각하지만 subPath는 다르다. 볼륨의 파일 하나만 골라 붙이는 subPath는 이 링크를 거치지 않고 시작할 때의 파일을 직접 붙인다. 그래서 `..data`가 바뀌어도 옛 파일을 계속 본다.
+볼륨 파일이라도 subPath로 붙였으면 새 값을 보지 못한다. 볼륨의 파일 하나만 골라 붙이는 subPath는 이 링크를 거치지 않고 시작할 때의 파일을 직접 붙인다. `..data`가 바뀌어도 앱은 옛 파일을 계속 본다.
 
 ## Volume File → App
 
@@ -138,7 +144,7 @@ password -> ..data/password
 
 ## Limitations
 
-이 구조는 git에 평문이 남지 않는다는 장점이 있다. Argo CD는 참조만 다루고 결과물이 일반 Secret이라 파드 쪽 설정도 그대로다. 저장소 값을 바꾸면 `refreshInterval`마다 Secret도 따라 바뀐다. 하지만 문제가 세 가지 있다.
+이 구조에서는 git에 평문이 남지 않는다. Argo CD는 참조만 다루고 결과물이 일반 Secret이라 파드 쪽 설정도 그대로다. 저장소 값을 바꾸면 `refreshInterval`마다 Secret도 따라 바뀐다. 하지만 문제가 세 가지 있다.
 
 - **etcd의 평문**: ESO가 저장소에서 받은 평문이 API 서버를 거쳐 etcd에 그대로 쓰인다. 백업 파일만으로 비밀번호를 읽는다.
 - **샌 값의 수명**: AWS Secrets Manager와 Azure Key Vault는 넣어 둔 값을 꺼내 주는 저장소라 값은 누가 바꿀 때까지 그대로다. 평문이 어느 단계에서 새든 한 번 샌 값은 다음 교체 때까지 쓸 수 있다.
@@ -156,13 +162,13 @@ etcd에 평문으로 있는 Secret을 읽는 경로는 넓다.
 
 ## Alternatives
 
-대안은 평문이 생기는 시점과 자리를 옮긴다. 평문을 만들 수 있는 곳은 ESO 같은 클러스터 안 컨트롤러 말고 둘이 더 있다.
+대안은 평문이 생기는 시점과 자리를 옮긴다.
 
 - **Argo CD의 repo-server**: argocd-vault-plugin(AVP)이 렌더링 때 값을 채운다. 그 뒤 클러스터와 파드까지 모든 단계가 평문을 쥔다.
 - **클러스터 안 컨트롤러**: ESO와 Sealed Secrets가 Secret을 만들 때 값이 풀린다. git에는 참조나 암호문만 있다.
 - **kubelet**: Secrets Store CSI Driver가 파드가 시작할 때 값을 가져온다. 값은 파드 안 파일로만 있다.
 
-평문이 늦게 생길수록 평문이 거쳐 가는 곳이 줄어든다.
+평문이 늦게 생길수록 거쳐 가는 곳이 줄어든다.
 
 ### argocd-vault-plugin
 
@@ -170,7 +176,9 @@ etcd에 평문으로 있는 Secret을 읽는 경로는 넓다.
   <figcaption>AVP: repo-server가 저장소에서 값을 받아 Argo CD부터 평문을 쥔다</figcaption>
 </figure>
 
-repo-server는 Argo CD 안에서 git을 읽어 매니페스트(클러스터에 올릴 설정 파일)를 만든다. AVP는 values.yaml의 값 자리에 적은 `<path:company/dev#redis-password>`를 찾아 저장소의 값으로 바꾼다. 같은 틀에서 보면 ESO가 하던 일이 Argo CD 안으로 들어가고 ESO가 빠진다.
+AVP는 values.yaml의 `<path:company/dev#redis-password>` 자리를 저장소의 값으로 바꾼다. ESO가 하던 일이 Argo CD 안으로 들어간다.
+
+AVP가 도는 repo-server는 Argo CD 안에서 git을 읽어 매니페스트(클러스터에 올릴 설정 파일)를 만드는 부분이다.
 
 <figure class="fig" data-figure="secret-management-avp">
   <figcaption>자리표시자가 repo-server 안에서 값으로 바뀌는 순서</figcaption>
@@ -178,7 +186,7 @@ repo-server는 Argo CD 안에서 git을 읽어 매니페스트(클러스터에 �
 
 값은 repo-server 안에서 평문이 되고 완성된 매니페스트는 Argo CD가 캐시로 쓰는 Redis에 평문으로 남는다.
 
-캐시는 값 교체도 막는다. repo-server는 같은 커밋이면 결과를 캐시에서 24시간 꺼내 쓴다. 캐시를 버리는 Hard Refresh 전까지는 옛 값이 적용된다. 그러면 비밀번호 교체가 상관없는 다음 배포에 섞여 들어가서 Argo CD 문서도 이 방식을 권하지 않는다.
+캐시는 값 교체도 막는다. repo-server는 같은 커밋이면 결과를 캐시에서 24시간 꺼내 쓴다. 캐시를 버리는 Hard Refresh 전까지는 옛 값이 적용된다. 그러면 비밀번호 교체가 상관없는 다음 배포에 섞여 들어간다. Argo CD 문서도 이 방식을 권하지 않는다.
 
 ### Sealed Secrets
 
@@ -186,7 +194,9 @@ repo-server는 Argo CD 안에서 git을 읽어 매니페스트(클러스터에 �
   <figcaption>Sealed Secrets: 외부 저장소 없이 컨트롤러가 개인키로 암호문을 푼다</figcaption>
 </figure>
 
-Sealed Secrets는 git에 참조 대신 암호문을 둔다. 누구나 잠글 수 있지만 개인키로만 여는 공개키 암호를 쓴다. 컨트롤러가 처음 뜰 때 키 쌍을 만들고 개발자는 공개키로 봉인한 SealedSecret만 git에 올린다. 클러스터 안 컨트롤러가 개인키로 풀어 Secret을 만든다.
+개발자는 공개키로 봉인한 SealedSecret만 git에 올리고 클러스터 안 컨트롤러가 개인키로 풀어 Secret을 만든다.
+
+Sealed Secrets는 git에 참조 대신 암호문을 둔다. 누구나 잠글 수 있지만 개인키로만 여는 공개키 암호를 쓴다. 키 쌍은 컨트롤러가 처음 뜰 때 만든다.
 
 외부 저장소가 빠지는 대신 모든 값이 개인키 하나에 걸린다. 개인키는 클러스터의 일반 Secret에 저장된다. 이 키를 잃으면 아무도 풀지 못한다. etcd를 암호화하지 않으면 모든 SealedSecret을 푸는 키가 etcd에 평문으로 있다.
 
@@ -221,9 +231,11 @@ KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 �
   <figcaption>KMS v2: etcd와 백업에는 암호문만 남는다</figcaption>
 </figure>
 
-KMS v2에서는 API 서버가 기동할 때와 KEK가 바뀔 때만 KMS를 불러 DEK를 감싸 둔다. Secret을 쓸 때는 KMS를 부르지 않고 메모리의 DEK로 암호화한다. etcd와 백업에는 `k8s:enc:kms:v2:` 접두어가 붙은 암호문으로 남는다. KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
+API 서버는 메모리의 DEK로 Secret을 암호화하고 etcd에는 `k8s:enc:kms:v2:` 암호문만 남는다. KEK가 클러스터 밖에 있어 백업만으로는 읽지 못한다.
 
-대신 암호화는 etcd에 쓰는 한 단계만 바꾼다. API로 읽으면 여전히 평문이 나온다. 켜기 전에 쓴 Secret은 다시 써야 암호화된다.
+KMS는 API 서버가 기동할 때와 KEK가 바뀔 때만 불러 DEK를 감싸 둔다. Secret을 쓸 때마다 KMS를 부르지는 않는다.
+
+암호화가 바꾸는 것은 etcd에 쓰는 한 단계뿐이다. API로 읽으면 여전히 평문이 나온다. 켜기 전에 쓴 Secret은 다시 써야 암호화된다.
 
 ### Secrets Store CSI Driver
 
@@ -233,7 +245,7 @@ KMS v2에서는 API 서버가 기동할 때와 KEK가 바뀔 때만 KMS를 불�
 
 kubelet은 Secrets Store CSI Driver라는 플러그인으로 저장소의 값을 볼륨으로 바로 붙이기도 한다. 같은 틀에서 보면 ESO부터 etcd까지의 단계가 빠진다. kubelet이 저장소에서 값을 직접 받고 값은 파드 안 파일로만 있다.
 
-대신 CSI 볼륨은 드라이버가 저장소를 다시 읽어야 바뀐다. 교체 감지(rotation)는 기본으로 꺼져 있고 켜면 2분마다 다시 읽는다. 아래 두 그림은 Key Vault 값을 바꾼 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱이 언제 새 값을 쓰는지 비교한다.
+CSI 볼륨은 드라이버가 저장소를 다시 읽어야 바뀐다. 교체 감지(rotation)는 기본으로 꺼져 있고 켜면 2분마다 다시 읽는다. 아래 두 그림은 Key Vault 값을 바꾼 뒤 파일로 읽는 앱과 환경 변수로 읽는 앱이 언제 새 값을 쓰는지 비교한다.
 
 <figure class="fig" data-figure="secret-management-rotation-file">
   <figcaption>파일로 읽는 앱: 다음 폴링에서 새 값을 쓴다</figcaption>
@@ -247,7 +259,7 @@ kubelet은 Secrets Store CSI Driver라는 플러그인으로 저장소의 값을
 
 환경 변수로 읽는 앱은 앞에서 본 이유로 재시작 전까지 옛 값을 쓴다. Secret은 2분 뒤 바뀌어도 환경 변수는 파드가 시작할 때 정해진다.
 
-CSI 드라이버 값을 환경 변수로 쓰려면 `SecretProviderClass`의 `secretObjects`로 값을 쿠버네티스 Secret에 동기화해야 한다. 그러면 값이 다시 etcd에 들어가서 CSI Driver를 쓰는 이점이 사라진다. 그래서 CSI Driver는 파일로 읽는 앱에 맞다.
+CSI 드라이버 값을 환경 변수로 쓰려면 `SecretProviderClass`의 `secretObjects`로 값을 쿠버네티스 Secret에 동기화해야 한다. 그러면 값이 다시 etcd에 들어가서 CSI Driver를 쓰는 이점이 사라진다. CSI Driver는 파일로 읽는 앱에 맞다.
 
 ### Vault Dynamic Secrets
 
@@ -274,15 +286,15 @@ vault read database/creds/app     # 읽을 때마다 새 계정과 lease_id
   <figcaption>한 번 읽고 끝: TTL 1시간이 지나면 계정과 접속이 함께 끊긴다</figcaption>
 </figure>
 
-계정은 TTL과 함께 사라진다. 평문이 어딘가에 새도 쓸 수 있는 시간이 TTL로 묶이고 서비스마다 계정이 달라 DB 감사 로그에서 접속자도 구분된다.
+계정은 TTL과 함께 사라진다. 평문이 어딘가에 새도 쓸 수 있는 시간은 TTL로 묶인다. 서비스마다 계정이 달라 DB 감사 로그에서 접속자도 구분된다.
 
-대신 앱이 한 번 읽은 값을 계속 쓰면 만료 순간 접속이 끊긴다. 리스가 끝나면 Vault가 그 DB 계정을 지우기 때문이다.
+앱이 한 번 읽은 값을 계속 쓰면 만료 순간 접속이 끊긴다. 리스가 끝나면 Vault가 그 DB 계정을 지우기 때문이다.
 
 <figure class="fig" data-figure="secret-management-lease-agent">
   <figcaption>Vault Agent: TTL의 2/3에서 리스를 연장해 계정이 유지된다</figcaption>
 </figure>
 
-그래서 동적 시크릿은 갱신을 대신 해 주는 Vault Agent 사이드카(같은 파드에서 함께 도는 보조 컨테이너)와 함께 쓴다. Agent는 값을 `/vault/secrets` 아래 메모리 볼륨에 파일로 쓰고 리스를 다음 기준으로 관리한다.
+그래서 동적 시크릿은 갱신을 대신 해 주는 Vault Agent 사이드카(같은 파드에서 함께 도는 보조 컨테이너)와 함께 쓴다. Agent는 값을 `/vault/secrets` 아래 메모리 볼륨에 파일로 쓰고 리스를 관리한다.
 
 - 갱신할 수 있는 리스: TTL의 2/3가 지나면 연장한다.
 - 갱신할 수 없는 리스: TTL의 90%에서 새 값을 받아 파일을 다시 쓴다.
