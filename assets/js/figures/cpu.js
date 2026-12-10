@@ -409,69 +409,40 @@
     });
   });
 
-  // One core without (data-scene 1) or with SMT (data-scene 2): A and B each compute, then wait on memory. Ratios are illustrative.
+  // One core without (data-scene 1) or with SMT (data-scene 2): one block per time slot falls from its thread and stacks in the core column.
+  // A computes 3 slots then waits on memory 3; without SMT the kernel switches to B only when A's slice ends (red).
   document.querySelectorAll('[data-figure="cpu-ht"]').forEach((root) => {
-    const SPAN = 100, TONE = { A: U.blue, B: U.purple };
-    const HALVES = [
-      { title: '하이퍼스레딩 없음', sub: '코어 1개 = 논리 CPU 1개', slots: [['논리 CPU 0', 'A, 이어서 B']],
-        run: { A: [[0, 15], [30, 45]], B: [[64, 79], [94, 100]] },
-        mem: { A: [[15, 30], [45, 60]], B: [[79, 94]] }, queue: { A: [[60, 100]], B: [[0, 64]] }, sw: [60, 64], busy: '약 50%' },
-      { title: '하이퍼스레딩', sub: '코어 1개 = 논리 CPU 2개', slots: [['논리 CPU 0', 'A'], ['논리 CPU 1', 'B']],
-        run: { A: [[0, 15], [30, 45], [60, 75], [90, 100]], B: [[20, 32], [50, 58], [78, 90]] },
-        mem: { A: [[15, 30], [45, 60], [75, 90]], B: [[0, 20], [32, 50], [58, 78], [90, 100]] }, queue: {}, busy: '약 85%' },
-    ];
-    const union = (h) => { const all = [...h.run.A, ...h.run.B, ...(h.sw ? [h.sw] : [])].sort((a, b) => a[0] - b[0]), out = [];
-      all.forEach(([a, b]) => { const l = out[out.length - 1]; if (l && a <= l[1]) l[1] = Math.max(l[1], b); else out.push([a, b]); }); return out; };
-    const gaps = (u) => { const g = []; let x = 0; u.forEach(([a, b]) => { if (a > x) g.push([x, a]); x = b; }); if (x < SPAN) g.push([x, SPAN]); return g; };
-    // t (0..SPAN) cuts the lanes and the core row at a moving cursor; the busy note shows once it reaches the end.
-    const half = (ctx, h, ox, oy, hw, t) => {
-      C.text(ctx, h.title, ox, oy + 12, { size: 13, weight: 700, color: INK });
-      T(ctx, h.sub, ox, oy + 30);
-      const sy = oy + 42, gap = 6, sw = (hw - gap * (h.slots.length - 1)) / h.slots.length;
-      h.slots.forEach(([name, who], i) => {
-        const x = ox + i * (sw + gap);
-        C.box(ctx, x, sy, sw, 34, { fill: U.plot });
-        T(ctx, name, x + 8, sy + 17, { weight: 700, base: 'middle' });
-        C.text(ctx, `스레드 ${who}`, x + sw - 10, sy + 17, { size: 11, weight: 700, color: who.length > 1 ? INK : TONE[who], align: 'right', base: 'middle' });
-      });
-      const lx = ox + 50, rx = ox + hw, X = (v) => lx + (v / SPAN) * (rx - lx), L = { A: sy + 60, B: sy + 88, core: sy + 122 };
-      ['A', 'B'].forEach((id) => T(ctx, `스레드 ${id}`, ox, L[id], { weight: 700, color: TONE[id], base: 'middle' }));
-      T(ctx, '코어', ox, L.core, { weight: 700, color: INK, base: 'middle' });
-      C.box(ctx, lx, L.core - 10, rx - lx, 20, { r: 4 });
-      clip(ctx, X(t), () => ['A', 'B'].forEach((id) => {
-        (h.mem[id] || []).forEach(([a, b]) => C.dashed(ctx, X(a), L[id], X(b), L[id], '#868e96'));
-        (h.queue[id] || []).forEach(([a, b]) => { ctx.fillStyle = '#ffd8a8'; ctx.fillRect(X(a), L[id] - 3, X(b) - X(a), 6); });
-        h.run[id].forEach(([a, b]) => { ctx.fillStyle = TONE[id]; ctx.beginPath(); ctx.roundRect(X(a), L[id] - 8, X(b) - X(a), 16, 3); ctx.fill(); });
-      }));
-      clip(ctx, X(t), () => {
-        ['A', 'B'].forEach((id) => h.run[id].forEach(([a, b]) => { ctx.fillStyle = TONE[id]; ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); }));
-        if (h.sw) { ctx.fillStyle = U.red; ctx.fillRect(X(h.sw[0]), L.core - 9, X(h.sw[1]) - X(h.sw[0]), 18); }
-        gaps(union(h)).forEach(([a, b]) => { ctx.fillStyle = C.hatch(ctx, '#adb5bd'); ctx.fillRect(X(a), L.core - 9, X(b) - X(a), 18); });
-      });
-      if (t < SPAN) cursorX(ctx, X(t), L.A - 12, L.core + 12);
-      else note(ctx, `코어 사용 ${h.busy}`, lx, L.core + 26, h.sw ? ORANGE : DBLUE, 'left', 13);
-      // Legend: one swatch per mark, wrapping to a second line on a phone.
-      const items = [['계산', (x, y) => { ctx.fillStyle = U.blue; ctx.fillRect(x, y - 6, 14, 12); }],
-        ['메모리 대기', (x, y) => C.dashed(ctx, x, y, x + 14, y, '#868e96')]];
-      if (h.queue.A) items.push(['차례 대기', (x, y) => { ctx.fillStyle = '#ffd8a8'; ctx.fillRect(x, y - 3, 14, 6); }]);
-      if (h.sw) items.push(['교체', (x, y) => { ctx.fillStyle = U.red; ctx.fillRect(x, y - 6, 14, 12); }]);
-      items.push(['코어 대기', (x, y) => { ctx.fillStyle = C.hatch(ctx, '#adb5bd'); ctx.fillRect(x, y - 6, 14, 12); }]);
-      let x = ox, y = L.core + 52;
-      ctx.font = U.font(11);
-      items.forEach(([s, draw]) => {
-        const iw = 20 + ctx.measureText(s).width + 14;
-        if (x + iw > ox + hw && x > ox) { x = ox; y += 20; }
-        draw(x, y); T(ctx, s, x + 20, y, { base: 'middle' }); ctx.font = U.font(11);
-        x += iw;
-      });
+    const ht = root.dataset.scene === '2';
+    const SEQ = ht ? 'AAABBBAAABBBAAABBBAAABBB' : 'AAAiiiAAAiiiAAAiiisBBBBB', N = SEQ.length, SEC = 7;
+    const TONE = { A: U.blue, B: U.purple, s: U.red };
+    const pct = Math.round(([...SEQ].filter((u) => u === 'A' || u === 'B').length / N) * 100);
+    const brick = (ctx, x, y, bw, bh, color) => { ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 2); ctx.fillStyle = color; ctx.fill(); };
+    const pill = (ctx, s, x, y, on, color) => {
+      ctx.font = U.font(12, 700);
+      const pw = ctx.measureText(s).width + 20;
+      ctx.beginPath(); ctx.roundRect(x - pw / 2, y - 11, pw, 22, 11);
+      ctx.fillStyle = on ? color : '#fff'; ctx.fill(); ctx.strokeStyle = on ? color : U.grid; ctx.lineWidth = 1.5; ctx.stroke();
+      C.text(ctx, s, x, y + 0.5, { size: 12, weight: 700, color: on ? '#fff' : INK, align: 'center', base: 'middle' });
     };
-    const hf = HALVES[root.dataset.scene === '2' ? 1 : 0];
     hwa.scene(root, {
-      height: (w) => (w < 480 ? 248 : 228),
-      still: 6,
+      height: 310,
+      still: SEC,
       frame: (ctx, w, h, time, say) => {
-        half(ctx, hf, 0, 0, w, sweep(time, 6) * SPAN);
-        say(hf.sw ? '하이퍼스레딩이 없으면 스레드 A가 메모리를 기다리는 동안 코어가 대기한다.' : '하이퍼스레딩이면 A가 기다리는 중에 스레드 B가 계산한다.');
+        const p = sweep(time, SEC) * N, done = p >= N, cur = done ? null : SEQ[Math.floor(p)];
+        const cw = Math.min(72, w * 0.22), cx = w / 2 - cw / 2, top = 46, bot = h - 30, ch = (bot - top) / N;
+        const src = { A: w * 0.15, B: w * 0.85 };
+        ctx.beginPath(); ctx.roundRect(cx - 3, top - 3, cw + 6, bot - top + 6, 6); ctx.strokeStyle = U.grid; ctx.lineWidth = 1.5; ctx.stroke();
+        pill(ctx, '스레드 A', src.A, 20, cur === 'A', U.blue);
+        pill(ctx, '스레드 B', src.B, 20, cur === 'B', U.purple);
+        C.text(ctx, '코어', w / 2, bot + 16, { size: 12, weight: 700, color: INK, align: 'center', base: 'middle' });
+        for (let i = 0; i < Math.min(N, Math.ceil(p)); i++) {
+          const u = SEQ[i], y = bot - (i + 1) * ch, e = Math.min(1, clip01(p - i) * 2);
+          if (u === 'i') hatchRect(ctx, cx, y, cw, ch - 1, '#adb5bd');
+          else if (u === 's') brick(ctx, cx, y, cw, ch - 1, TONE.s);
+          else { const sx = src[u] - cw / 2; brick(ctx, sx + (cx - sx) * e, 34 + (y - 34) * e, cw, ch - 1, TONE[u]); }
+        }
+        if (done) note(ctx, `코어 사용 ${pct}%`, cx + cw + 14, (top + bot) / 2, ht ? DBLUE : ORANGE, 'left', 13);
+        say(ht ? '하이퍼스레딩이면 A가 메모리를 기다리는 동안 B의 계산이 코어를 채운다.' : '하이퍼스레딩이 없으면 A가 메모리를 기다리는 동안 코어 칸이 빈다.');
       },
     });
   });

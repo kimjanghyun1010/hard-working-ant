@@ -11,7 +11,7 @@
   // Terminal versions play 1.3 times faster than the shared pace.
   const fast = (id, n, o) => vary(id, n, { ...o, still: o.still / 1.3, frame: (ctx, w, h, t, say) => o.frame(ctx, w, h, t * 1.3, say) });
   Object.assign(hwa.defaults, {
-    'cpu-model-name': 2, 'cpu-ht#1': 3, 'cpu-ht#2': 3, 'cpu-cgroup-path': 1, 'cpu-cfs': 1,
+    'cpu-model-name': 2, 'cpu-cgroup-path': 1, 'cpu-cfs': 1,
   });
   const RED = U.tones.bad[1], INK = '#495057', DARK = '#343a40', DBLUE = '#1864ab', DPURPLE = '#5f3dc4', ORANGE = '#d9480f';
   const JSFILL = '#e7f5ff', JSLINE = '#74c0fc';
@@ -605,105 +605,6 @@
         ctx.globalAlpha = 1;
       });
     },
-  });
-
-  // ---------- one core without and with SMT ----------
-  const HT = [
-    { run: { A: [[0, 15], [30, 45]], B: [[64, 79], [94, 100]] }, mem: { A: [[15, 30], [45, 60]], B: [[79, 94]] }, queue: { A: [[60, 100]], B: [[0, 64]] }, sw: [60, 64], busy: 50, tone: ORANGE },
-    { run: { A: [[0, 15], [30, 45], [60, 75], [90, 100]], B: [[20, 32], [50, 58], [78, 90]] }, mem: { A: [[15, 30], [45, 60], [75, 90]], B: [[0, 20], [32, 50], [58, 78], [90, 100]] }, queue: {}, busy: 85, tone: DBLUE },
-  ];
-  const inAny = (list, t) => (list || []).some(([a, b]) => t >= a && t < b);
-  const TONE = { A: U.blue, B: U.purple };
-  HT.forEach((H, hi) => {
-    const id = `cpu-ht#${hi + 1}`;
-    const runner = (t) => (H.sw && t >= H.sw[0] && t < H.sw[1] ? 'sw' : inAny(H.run.A, t) ? 'A' : inAny(H.run.B, t) ? 'B' : null);
-    // v2: the core as a machine. A and B are chips in logical-CPU seats (B waits in the run queue without SMT);
-    // a stalled thread keeps its seat with a dashed line to memory, and the execution unit shows who computes.
-    vary(id, 2, {
-      height: 214, still: 6,
-      frame: (ctx, w, h, time) => {
-        const t = Math.min(play(time, 100, 6), 99.9), r = runner(t);
-        const qw = hi ? 0 : Math.min(84, w * 0.22), mw = Math.min(84, w * 0.22), cx0 = qw ? qw + 10 : 0, cx1 = w - mw - 10;
-        const seats = hi ? ['논리 CPU 0', '논리 CPU 1'] : ['논리 CPU 0'], sy = 38, sh = 54, gap = 8;
-        const swd = (cx1 - cx0 - 20 - gap * (seats.length - 1)) / seats.length;
-        C.box(ctx, cx0, 14, cx1 - cx0, 168, { fill: U.plot, r: 10 });
-        T(ctx, '코어', cx0 + 10, 28, { weight: 700, color: DARK });
-        const seatX = (i) => cx0 + 10 + i * (swd + gap);
-        seats.forEach((n, i) => { C.box(ctx, seatX(i), sy, swd, sh, { r: 6 }); T(ctx, n, seatX(i) + 8, sy + 11, { color: U.muted }); });
-        // Execution unit: coloured by the computing thread, hatched while nobody computes.
-        const ex = { x: cx0 + 10, y: 108, w: cx1 - cx0 - 20, h: 62 };
-        if (r) { ctx.fillStyle = r === 'sw' ? RED : TONE[r]; ctx.beginPath(); ctx.roundRect(ex.x, ex.y, ex.w, ex.h, 8); ctx.fill(); }
-        else hatchRect(ctx, ex.x, ex.y, ex.w, ex.h, '#adb5bd');
-        C.text(ctx, '실행 유닛', ex.x + ex.w / 2, ex.y + 18, { size: 11, weight: 700, color: r ? '#fff' : INK, align: 'center', base: 'middle' });
-        C.text(ctx, r === 'sw' ? '교체' : r ? `${r} 계산` : '대기', ex.x + ex.w / 2, ex.y + 42, { size: 15, weight: 700, color: r ? '#fff' : INK, align: 'center', base: 'middle' });
-        // Memory on the right.
-        C.box(ctx, w - mw, 40, mw, 130, { r: 8 });
-        T(ctx, '메모리', w - mw / 2, 60, { weight: 700, color: DARK, align: 'center' });
-        if (qw) { C.box(ctx, 0, 40, qw, 128, { dash: [3, 3], r: 8 }); T(ctx, '대기열', qw / 2, 54, { color: U.muted, align: 'center' }); }
-        // Where each thread sits now: its seat, or the run queue without SMT.
-        const at = (s) => {
-          if (hi) return { x: seatX(s === 'A' ? 0 : 1) + swd / 2, y: sy + 34 };
-          const onCore = s === 'A' ? t < 60 : t >= 64;
-          return onCore ? { x: seatX(0) + swd / 2, y: sy + 34 } : { x: qw / 2, y: s === 'A' ? 120 : 96 };
-        };
-        ['A', 'B'].forEach((s) => {
-          const q = at(s), mem = inAny(H.mem[s], t), run = r === s;
-          if (mem) { C.dashed(ctx, q.x + 14, q.y, w - mw, s === 'A' ? 110 : 140, '#868e96'); T(ctx, `${s} 대기`, w - mw / 2, s === 'A' ? 110 : 140, { weight: 700, color: TONE[s], align: 'center' }); }
-          if (run) C.arrow(ctx, [[q.x, q.y + 13], [q.x, ex.y - 2]], 1, TONE[s], { width: 1.6 });
-          ctx.beginPath(); ctx.arc(q.x, q.y, 12, 0, Math.PI * 2);
-          ctx.fillStyle = mem || (!hi && inAny(H.queue[s], t)) ? '#fff' : TONE[s]; ctx.fill();
-          ctx.strokeStyle = !hi && inAny(H.queue[s], t) ? U.orange : TONE[s]; ctx.lineWidth = 2; ctx.stroke();
-          C.text(ctx, s, q.x, q.y + 0.5, { size: 12, weight: 700, color: mem || (!hi && inAny(H.queue[s], t)) ? TONE[s] : '#fff', align: 'center', base: 'middle' });
-        });
-        // The share of time the execution unit computed, once the 100ns are over.
-        if (play(time, 100, 6) >= 100) T(ctx, `코어 사용 약 ${H.busy}%`, w, 200, { size: 12, weight: 700, color: H.tone, align: 'right' });
-        T(ctx, `${Math.round(t)}ns`, 0, 200, { color: U.muted });
-      },
-    });
-    vary(id, 3, {
-      height: 300, still: 6,
-      frame: (ctx, w, h, time) => {
-        const t = play(time, 100, 6), Y = (v) => 44 + v * 2.2, X = seqCols(ctx, w, ['스레드 A', '코어', '스레드 B'], Y(100));
-        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, Y(t)); ctx.clip();
-        [['A', 0], ['B', 2]].forEach(([s, c]) => {
-          (H.mem[s] || []).forEach(([a, b]) => C.dashed(ctx, X(c), Y(a), X(c), Y(b), '#868e96'));
-          (H.queue[s] || []).forEach(([a, b]) => { ctx.fillStyle = '#ffd8a8'; ctx.fillRect(X(c) - 3, Y(a), 6, Y(b) - Y(a)); });
-          H.run[s].forEach(([a, b]) => { ctx.fillStyle = TONE[s]; ctx.fillRect(X(c) - 7, Y(a), 14, Y(b) - Y(a)); });
-        });
-        for (let v = 0; v < 100; v += 1) {
-          const r = runner(v);
-          if (r === 'sw') { ctx.fillStyle = U.red; ctx.fillRect(X(1) - 9, Y(v), 18, Y(v + 1) - Y(v) + 0.6); }
-          else if (r) { ctx.fillStyle = TONE[r]; ctx.fillRect(X(1) - 9, Y(v), 18, Y(v + 1) - Y(v) + 0.6); }
-          else { ctx.fillStyle = C.hatch(ctx, '#adb5bd'); ctx.fillRect(X(1) - 9, Y(v), 18, Y(v + 1) - Y(v) + 0.6); }
-        }
-        ctx.restore();
-        if (hi) smsg(ctx, X, 2, 1, Y(20) + 6, 'B 계산', DPURPLE, clip(t, 20, 26));
-        else smsg(ctx, X, 1, 2, Y(62), '교체', RED, clip(t, 60, 66));
-        T(ctx, '메모리 대기', X(0) + 12, Y(22), { color: U.muted });
-        if (!hi && t > 20) T(ctx, '차례 대기', X(2) + 12, Y(30), { weight: 700, color: ORANGE });
-        if (t >= 100) C.text(ctx, `코어 사용 약 ${H.busy}%`, w / 2, h - 12, { size: 13, weight: 700, color: H.tone, align: 'center', base: 'middle' });
-      },
-    });
-    // v4: the core's 100ns as 20 cells of 5ns, filled left to right by what the execution unit did.
-    vary(id, 4, {
-      height: 150, still: 6,
-      frame: (ctx, w, h, time) => {
-        const t = play(time, 100, 6), n = 20, gap = 3, cw = (w - gap * (n - 1)) / n, y = 72, ch = Math.min(34, cw * 1.6);
-        let busy = 0;
-        for (let i = 0; i < n; i++) {
-          const x = i * (cw + gap);
-          if (t < i * 5 + 5) { C.box(ctx, x, y, cw, ch, { r: 3 }); continue; }
-          const rr = runner(i * 5 + 2.5);
-          if (rr && rr !== 'sw') busy++;
-          if (rr) { ctx.fillStyle = rr === 'sw' ? RED : TONE[rr]; ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 3); ctx.fill(); }
-          else hatchRect(ctx, x, y, cw, ch, '#adb5bd');
-        }
-        big(ctx, '계산한 칸', `${busy}칸`, 0, 18, t >= 100 ? H.tone : DARK, { size: 30 });
-        T(ctx, '20칸 = 100ns', w, 18, { color: U.muted, align: 'right' });
-        T(ctx, '0', 0, y + ch + 14, { color: U.muted });
-        T(ctx, '100ns', w, y + ch + 14, { color: U.muted, align: 'right' });
-      },
-    });
   });
 
   // ---------- ELU against CPU utilisation at one load ----------

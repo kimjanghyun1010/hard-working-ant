@@ -158,6 +158,9 @@ a.tag:hover { background: var(--border); color: var(--text); }
 /* figure */
 .fig { margin: 28px 0 36px; }
 .fig figcaption { margin-top: 10px; font-size: 13px; color: var(--text-muted); text-align: center; }
+.fig.has-note { margin-bottom: 14px; }
+.prose .fig-note { margin-bottom: 36px; padding: 4px 0 4px 14px; border-left: 3px solid var(--accent-soft); border-radius: 0 0 0 2px; color: var(--text-subtle); }
+.prose ol.fig-note, .prose ul.fig-note { padding-left: 38px; }
 .fig .cv-note { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: #868e96; text-wrap: balance; }
 .cv-box { position: relative; padding: 20px; border: 1px solid #dee2e6; border-radius: 8px; background: #fff; cursor: pointer; }
 /* State mark: a play triangle while running, two bars while paused. */
