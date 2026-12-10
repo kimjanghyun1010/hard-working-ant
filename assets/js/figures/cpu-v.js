@@ -11,7 +11,7 @@
   // Terminal versions play 1.3 times faster than the shared pace.
   const fast = (id, n, o) => vary(id, n, { ...o, still: o.still / 1.3, frame: (ctx, w, h, t, say) => o.frame(ctx, w, h, t * 1.3, say) });
   Object.assign(hwa.defaults, {
-    'cpu-model-name': 2, 'cpu-ht#1': 3, 'cpu-ht#2': 3, 'cpu-os-threads': 3, 'cpu-cgroup-path': 1, 'cpu-cfs': 1,
+    'cpu-model-name': 2, 'cpu-ht#1': 3, 'cpu-ht#2': 3, 'cpu-cgroup-path': 1, 'cpu-cfs': 1,
   });
   const RED = U.tones.bad[1], INK = '#495057', DARK = '#343a40', DBLUE = '#1864ab', DPURPLE = '#5f3dc4', ORANGE = '#d9480f';
   const JSFILL = '#e7f5ff', JSLINE = '#74c0fc';
@@ -164,51 +164,6 @@
     }
   };
 
-  // ---------- request: 100ms, CPU 14ms ----------
-  const cpuAt = (p) => Math.min(p, 6) + Math.max(0, p - 92);
-  fast('cpu-os-threads', 2, {
-    height: 176, still: 5.2,
-    frame: (ctx, w, h, time) => {
-      const p = play(time, 100, 5.2);
-      term(ctx, 0, 0, w, h - 2, 'node api');
-      logRows(ctx, 14, 32, w - 28, p, [
-        { at: 0, end: 6, run: '0ms   요청 읽기', text: '0ms   요청 읽기', right: 'CPU 6ms', rc: DBLUE, col: DBLUE },
-        { at: 6, text: '6ms   DB 쿼리 보냄' },
-        { at: 6, end: 92, wait: true, text: '      DB 대기', max: 120 },
-        { at: 92, end: 100, run: '92ms  응답 만들기', text: '92ms  응답 만들기', right: 'CPU 8ms', rc: DBLUE, col: DBLUE },
-        { at: 100, text: '100ms 응답 보냄' },
-      ], 24);
-      counter(ctx, w - 8, 12, 'CPU', `${Math.round(cpuAt(p))}ms`, U.blue);
-    },
-  });
-  vary('cpu-os-threads', 3, {
-    height: 288, still: 6,
-    frame: (ctx, w, h, time) => {
-      const p = play(time, 7, 6), X = seqCols(ctx, w, ['클라이언트', '메인 스레드', 'DB'], h - 30);
-      smsg(ctx, X, 0, 1, 52, '요청', INK, clip(p, 0, 0.6));
-      act(ctx, X(1), 56, lerp(56, 84, clip(p, 0.6, 1.2)), U.blue, true);
-      if (p >= 1.2) T(ctx, 'CPU 6ms', X(1) + 12, 70, { weight: 700, color: DBLUE });
-      smsg(ctx, X, 1, 2, 98, 'DB 쿼리', INK, clip(p, 1.2, 1.8));
-      const k = clip(p, 1.8, 4);
-      if (k > 0) {
-        ctx.fillStyle = U.cell; ctx.fillRect(X(1) - 6, 102, 12, 100 * k);
-        if (k > 0.5) T(ctx, '대기 86ms', X(1) - 12, 152, { weight: 700, align: 'right' });
-      }
-      smsg(ctx, X, 2, 1, 210, 'DB 응답', INK, clip(p, 4, 4.6), true);
-      act(ctx, X(1), 214, lerp(214, 246, clip(p, 4.6, 5.4)), U.blue, true);
-      if (p >= 5.4) T(ctx, 'CPU 8ms', X(1) + 12, 230, { weight: 700, color: DBLUE });
-      smsg(ctx, X, 1, 0, 256, '응답 100ms', INK, clip(p, 5.4, 6));
-      if (p >= 6) C.text(ctx, 'CPU 14ms / 응답 100ms', w / 2, h - 10, { size: 12, weight: 700, color: DBLUE, align: 'center', base: 'middle' });
-    },
-  });
-  vary('cpu-os-threads', 4, {
-    height: 150, still: 5.2,
-    frame: (ctx, w, h, time) => {
-      const p = play(time, 100, 5.2);
-      gauge(ctx, w / 2, 112, 76, cpuAt(p) / 100, U.blue, `${Math.round(cpuAt(p))}ms`, `응답 ${Math.round(p)}ms 중 CPU`);
-    },
-  });
-
   // ---------- Node.js paths: data-path net, file, gc share one key, so frames read the figure's path ----------
   const pathOf = (ctx) => ctx.canvas.closest('figure')?.dataset.path || 'net';
   const ARCH = {
@@ -339,70 +294,6 @@
       if (k > 0.1) T(ctx, '보냄', 0, y + 36, { weight: 700, color: DBLUE });
       if (k >= 1) T(ctx, '콜백', w, y + 36, { weight: 700, color: DBLUE, align: 'right' });
     },
-  });
-
-  // ---------- heavy callback, whole or in 5ms pieces: how long B waits ----------
-  const EL = [
-    { wait: 37, aEnd: 40, tone: RED,
-      log: [{ at: 0, end: 40, run: ' 0ms A 계산', text: ' 0ms A 계산 40ms', col: ORANGE }, { at: 3, text: ' 3ms B 도착', col: DPURPLE },
-        { at: 3, end: 40, wait: true, text: '     B 대기', max: 148, color: RED }, { at: 40, end: 43, run: '40ms B 콜백', text: '43ms B 응답', col: DPURPLE },
-        { at: 43.5, text: 'B 대기 37ms, A 응답 40ms', col: RED, hi: RED }],
-      nodes: [['A 계산', '40ms'], ['B 콜백', '3ms']], b: 1 },
-    { wait: 2, aEnd: 47, tone: DBLUE,
-      log: [{ at: 0, end: 5, run: ' 0ms A 조각 1', text: ' 0ms A 조각 1 5ms', col: ORANGE }, { at: 3, text: ' 3ms B 도착', col: DPURPLE },
-        { at: 3, end: 5, wait: true, text: '     B 대기', max: 8, color: DBLUE }, { at: 5, end: 8, run: ' 5ms B 콜백', text: ' 8ms B 응답', col: DPURPLE },
-        { at: 8, end: 46.6, run: ' 8ms A 조각 2~8', text: '47ms A 응답', col: ORANGE }, { at: 47, text: 'B 대기 2ms, A 응답 47ms', col: DBLUE, hi: U.blue }],
-      nodes: [['A 조각 1', '5ms'], ['B 콜백', '3ms'], ['A 조각 2~8', '35ms']], b: 1 },
-  ];
-  EL.forEach((M, mi) => {
-    const id = `cpu-eventloop#${mi + 1}`, bWait = (p) => Math.max(0, Math.min(p - 3, M.wait));
-    fast(id, 2, {
-      height: 180, still: 7,
-      frame: (ctx, w, h, time) => {
-        const p = play(time, 50, 7);
-        term(ctx, 0, 0, w, h - 2, '메인 스레드');
-        logRows(ctx, 14, 34, w - 28, p, M.log, 23);
-        if (p >= 3) counter(ctx, w - 8, 12, 'B 대기', `${Math.round(bWait(p))}ms`, M.tone);
-      },
-    });
-    vary(id, 3, {
-      height: 196, still: 5,
-      frame: (ctx, w, h, time) => {
-        const p = play(time, M.nodes.length + 2, 5), n = M.nodes.length, gap = 26, nw = (w - gap * (n - 1)) / n, y = 100, bx = (nw + gap) * M.b;
-        // Nodes in the order the main thread runs them; B's arrival drops in from above at 3ms.
-        M.nodes.forEach(([t, s], i) => {
-          const step = i <= M.b - 1 ? i : i + 1, x = i * (nw + gap);
-          if (i) C.arrow(ctx, [[x - gap, y + 25], [x, y + 25]], clip(p, step - 0.6, step - 0.1), U.blue, { width: 1.8 });
-          const k = clip(p, step - 0.2, step + 0.2);
-          if (k <= 0) return;
-          ctx.globalAlpha = k;
-          card(ctx, { x, y, w: nw, h: 50, t, s }, { fill: i === M.b ? SOFT[U.purple] : SOFT[U.orange], stroke: i === M.b ? U.purple : U.orange });
-          ctx.globalAlpha = 1;
-        });
-        const ka = clip(p, M.b - 0.2, M.b + 0.2);
-        if (ka > 0) {
-          ctx.globalAlpha = ka;
-          card(ctx, { x: bx + nw / 2 - 50, y: 8, w: 100, h: 40, t: 'B 도착', s: '3ms' });
-          C.arrow(ctx, [[bx + nw / 2, 48], [bx + nw / 2, y]], clip(p, M.b + 0.2, M.b + 0.8), U.purple, { width: 1.8 });
-          ctx.globalAlpha = 1;
-        }
-        if (p >= n + 1) {
-          C.text(ctx, `B 대기 ${M.wait}ms`, bx + nw / 2, y + 70, { size: 13, weight: 700, color: M.tone, align: 'center', base: 'middle' });
-          T(ctx, `A 응답 ${M.aEnd}ms`, w, y + 90, { weight: 700, color: ORANGE, align: 'right' });
-        }
-      },
-    });
-    vary(id, 4, {
-      height: 132, still: 7,
-      frame: (ctx, w, h, time) => {
-        const p = play(time, 50, 7), v = bWait(p), y = 92;
-        big(ctx, 'B 대기', `${Math.round(v)}ms`, 0, 12, M.tone);
-        T(ctx, `A 응답 ${p >= M.aEnd ? M.aEnd : '-'}ms`, w, 12, { weight: 700, color: ORANGE, align: 'right' });
-        C.box(ctx, 0, y, w, 16, { fill: U.cell, stroke: U.cell, r: 4 });
-        if (v > 0) (M.tone === RED ? hatchRect : block)(ctx, 0, y, (w * v) / 40, 16, M.tone);
-        T(ctx, '40ms', w, y + 28, { align: 'right', color: U.muted });
-      },
-    });
   });
 
   // ---------- request and limit down to the cgroup files ----------

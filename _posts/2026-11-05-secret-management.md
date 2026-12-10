@@ -8,7 +8,7 @@ scripts: [figures/secret-management.js, figures/secret-management-v.js]
 hero_figure: secret-management-overview
 ---
 
-## Secret 오브젝트
+## Secret Object
 
 Secret은 비밀번호, 토큰, 인증서 키처럼 작은 비밀 값을 담아 파드에 넘기는 쿠버네티스 객체다. 파드는 컨테이너를 묶은 실행 단위로 앱이 여기서 돈다. Secret 하나는 1MiB까지 담는다. 클러스터에 있는 Secret은 `kubectl get secret -o yaml`로 본다.
 
@@ -78,7 +78,7 @@ spec:
 
 ESO(External Secrets Operator)는 이 객체를 지켜보다 외부 저장소에서 값을 읽어 Secret을 만드는 컨트롤러다. 이 단계까지 Argo CD가 다루는 것은 참조뿐이다.
 
-## ESO → 외부 저장소
+## ESO → External Store
 
 <figure class="fig" data-figure="secret-management-eso">
   <figcaption>ESO가 저장소에서 값을 받아 Secret을 만드는 순서</figcaption>
@@ -88,7 +88,7 @@ ESO가 `remoteRef`의 경로로 외부 저장소에 값을 묻고 평문 값을 
 
 결과물이 일반 Secret이라 파드 쪽 설정은 고치지 않아도 된다. 대신 git에서 뺀 평문이 클러스터 안에서 다시 생긴다.
 
-## API 서버와 etcd
+## API Server, etcd
 
 ESO가 만든 Secret은 API 서버로 들어가고 API 서버가 etcd에 쓴다. 다른 구성 요소는 etcd가 아니라 API 서버에서 값을 받는다.
 
@@ -98,7 +98,7 @@ ESO가 만든 Secret은 API 서버로 들어가고 API 서버가 etcd에 쓴다.
 
 보통 Secret이라는 이름 때문에 저장할 때 암호화된다고 생각하지만 API 서버는 기본 설정에서 Secret 값을 그대로 etcd에 쓴다. `data`의 base64도 키 없이 풀린다. 그래서 etcd 백업을 `etcdctl get`으로 열기만 해도 비밀번호가 보인다. 즉, git에 올리지 않은 평문이 etcd와 그 백업 파일에 남고 백업 파일 하나만 손에 넣으면 클러스터에 들어오지 않고도 Secret을 읽는다.
 
-## kubelet → 파드 볼륨
+## kubelet → Pod Volume
 
 <figure class="fig" data-figure="secret-management-step-5">
   <figcaption>kubelet이 watch로 받은 Secret을 파드 볼륨 파일로 쓴다</figcaption>
@@ -123,7 +123,7 @@ password -> ..data/password
 
 보통 볼륨 파일이면 언제나 새 값을 본다고 생각하지만 subPath는 다르다. 볼륨의 파일 하나만 골라 붙이는 subPath는 이 링크를 거치지 않고 시작할 때의 파일을 직접 붙인다. 그래서 `..data`가 바뀌어도 옛 파일을 계속 본다.
 
-## 볼륨 파일 → 앱
+## Volume File → App
 
 <figure class="fig" data-figure="secret-management-step-6">
   <figcaption>앱이 볼륨 파일에서 비밀번호를 읽는다</figcaption>
@@ -136,7 +136,7 @@ password -> ..data/password
 - 파일로 읽기: 앱이 파일 변경을 감지하거나 요청마다 다시 읽게 한다. subPath는 쓰지 않는다.
 - 환경 변수로 읽기: Reloader처럼 Secret 변경을 보고 롤링 재시작하는 도구를 함께 둔다.
 
-## 한계
+## Limitations
 
 이 구조는 git에 평문이 남지 않는다는 장점이 있다. Argo CD는 참조만 다루고 결과물이 일반 Secret이라 파드 쪽 설정도 그대로다. 저장소 값을 바꾸면 `refreshInterval`마다 Secret도 따라 바뀐다. 하지만 문제가 세 가지 있다.
 
@@ -144,7 +144,7 @@ password -> ..data/password
 - **샌 값의 수명**: AWS Secrets Manager와 Azure Key Vault는 넣어 둔 값을 꺼내 주는 저장소라 값은 누가 바꿀 때까지 그대로다. 평문이 어느 단계에서 새든 한 번 샌 값은 다음 교체 때까지 쓸 수 있다.
 - **교체 반영 지연**: 저장소 값을 바꿔도 ESO의 `refreshInterval`, kubelet의 `syncFrequency`, 앱의 읽기 방식을 모두 거쳐야 앱에 닿는다.
 
-### 평문을 읽는 경로
+### Plaintext Read Path
 
 etcd에 평문으로 있는 Secret을 읽는 경로는 넓다.
 
@@ -154,7 +154,7 @@ etcd에 평문으로 있는 Secret을 읽는 경로는 넓다.
 
 앞의 둘은 RBAC(역할마다 API 권한을 나누는 체계)로 좁힌다. 마지막 경로는 API 밖이라 RBAC가 닿지 않는다.
 
-## 대안
+## Alternatives
 
 대안은 평문이 생기는 시점과 자리를 옮긴다. 평문을 만들 수 있는 곳은 ESO 같은 클러스터 안 컨트롤러 말고 둘이 더 있다.
 
@@ -190,13 +190,13 @@ Sealed Secrets는 git에 참조 대신 암호문을 둔다. 누구나 잠글 수
 
 외부 저장소가 빠지는 대신 모든 값이 개인키 하나에 걸린다. 개인키는 클러스터의 일반 Secret에 저장된다. 이 키를 잃으면 아무도 풀지 못한다. etcd를 암호화하지 않으면 모든 SealedSecret을 푸는 키가 etcd에 평문으로 있다.
 
-### KMS v2 암호화
+### KMS v2 Encryption
 
 <figure class="fig" data-figure="secret-management-alt-kms">
   <figcaption>KMS v2: API 서버가 etcd에 쓰기 직전에 암호화하고 KEK는 클러스터 밖에 있다</figcaption>
 </figure>
 
-etcd 백업으로 읽는 경로는 API 서버가 etcd에 쓰기 직전에 암호화해서 막는다(저장 시 암호화, encryption at rest). 같은 틀에서 API 서버와 etcd 단계만 바뀐다.
+etcd 백업으로 읽는 경로는 API 서버가 etcd에 쓰기 직전에 암호화해서 막는다(저장 시 암호화, encryption at rest). 같은 틀에서 API Server, etcd 단계만 바뀐다.
 
 암호화 방식은 암호 키를 두는 위치로 나뉜다. 컨트롤 플레인은 API 서버와 etcd처럼 클러스터를 관리하는 구성 요소가 도는 서버다.
 
@@ -215,7 +215,7 @@ resources:
 - `resources: [secrets]`: Secret을 암호화 대상으로 잡는다.
 - `kms`: 새로 쓰는 Secret을 KMS v2로 암호화한다. `endpoint`는 KMS 플러그인의 소켓이다.
 
-KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화한다. DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 그림은 API 서버와 etcd 절의 암호화 없음 그림과 같은 틀에서 KMS v2일 때 백업에 남는 모양이다.
+KMS는 봉투 암호화(envelope encryption)를 쓴다. 데이터는 데이터 키(DEK)로 암호화한다. DEK는 KMS 안에만 있는 키 암호화 키(KEK)로 감싸서 감싼 DEK만 데이터 옆에 둔다. 아래 그림은 API Server, etcd 절의 암호화 없음 그림과 같은 틀에서 KMS v2일 때 백업에 남는 모양이다.
 
 <figure class="fig" data-figure="secret-management-etcd-kms">
   <figcaption>KMS v2: etcd와 백업에는 암호문만 남는다</figcaption>
@@ -249,7 +249,7 @@ kubelet은 Secrets Store CSI Driver라는 플러그인으로 저장소의 값을
 
 CSI 드라이버 값을 환경 변수로 쓰려면 `SecretProviderClass`의 `secretObjects`로 값을 쿠버네티스 Secret에 동기화해야 한다. 그러면 값이 다시 etcd에 들어가서 CSI Driver를 쓰는 이점이 사라진다. 그래서 CSI Driver는 파일로 읽는 앱에 맞다.
 
-### Vault 동적 시크릿
+### Vault Dynamic Secrets
 
 <figure class="fig" data-figure="secret-management-alt-vault">
   <figcaption>Vault Agent가 파드 안에서 Vault의 동적 계정을 받아 메모리 볼륨에 파일로 쓴다</figcaption>
@@ -290,11 +290,11 @@ vault read database/creds/app     # 읽을 때마다 새 계정과 lease_id
 
 새 값을 받아 파일을 다시 써도 앱이 그 파일을 다시 읽어야 쓴다. 앱의 읽기 방식이 여기서도 그대로 걸린다.
 
-## 정리
+## Summary
 
 평범한 앱이라면 ESO로 git에 참조만 두고 etcd를 KMS v2로 암호화하는 편이 안정적일 것으로 보인다. 샌 값의 수명까지 줄여야 하면 Vault 동적 시크릿과 Vault Agent를 쓰고 앱이 파일을 다시 읽게 하는 편이 낫다.
 
-## 참고
+## References
 
 - [Kubernetes — Secrets](https://kubernetes.io/docs/concepts/configuration/secret/)
 - [Kubernetes — Distribute Credentials Securely](https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/)

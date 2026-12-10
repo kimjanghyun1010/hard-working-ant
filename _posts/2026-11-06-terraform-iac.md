@@ -8,7 +8,7 @@ scripts: [figures/terraform-iac.js, figures/terraform-iac-v.js]
 hero_figure: terraform-iac-overview
 ---
 
-## resource와 provider
+## Resource, Provider
 
 Terraform은 클라우드 자원이 있어야 할 모습을 코드로 적어 두면 실제 자원을 그 모습에 맞추는 도구다. 자원은 `.tf` 파일에 HCL이라는 설정 언어로 적는다. 콘솔에서 이름, 크기, 지역을 골라 버튼을 누르는 일을 코드로 하는 셈이다.
 
@@ -37,7 +37,7 @@ google_compute_subnetwork.app
 
 apply는 이 state를 읽는 데서 시작하고 클라우드를 바꾼 뒤 새 state를 쓴다. 그래서 두 apply가 같은 state를 함께 읽고 쓰면 기록이 어긋난다.
 
-## state 잠금
+## State Locking
 
 팀이 함께 쓰면 state를 한 사람의 노트북에 두지 않고 backend에 둬야 같은 기록을 본다. backend는 state 파일을 두는 원격 저장소로 GCS, Azure Storage, S3를 쓴다. Terraform은 state를 쓰는 명령마다 읽기 전에 자동으로 잠금을 건다.
 
@@ -68,7 +68,7 @@ apply는 이 state를 읽는 데서 시작하고 클라우드를 바꾼 뒤 새 
 - azurerm: state를 담은 blob에 기한 없는 임대(lease)를 건다. 임대 ID 없이는 그 blob을 쓸 수 없다.
 - s3: `use_lockfile = true`면 `.tflock` 객체를 `If-None-Match: *` 조건으로 쓴다. 기본값은 false다.
 
-## refresh와 plan
+## Refresh, Plan
 
 누가 콘솔에서 방화벽 대역을 바꿔 두었다면 state의 기록과 실제가 어긋난다. 이렇게 실제 상태가 기록과 어긋나는 것을 드리프트(drift)라고 한다. 변경을 미리 보는 `terraform plan`은 기본으로 세 단계를 거친다.
 
@@ -118,7 +118,7 @@ moved {
 }
 ```
 
-## 의존성 그래프
+## Dependency Graph
 
 plan이 낸 변경은 provider가 클라우드 API로 적용한다. 보통 plan에 나온 변경이 위에서부터 한 줄씩 실행된다고 생각하지만 Terraform은 자원을 점으로, 의존을 선으로 이은 그래프를 따라간다. 선은 한 자원의 인자가 다른 자원의 속성을 참조할 때 생긴다.
 
@@ -146,7 +146,7 @@ DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어�
 
 그 자리에서 고칠 수 없는 속성은 교체(`-/+`)가 된다. google provider의 VM은 `name`이나 부트 디스크 `image`를 바꾸면 새 VM을 만든다. 교체는 기본으로 옛 자원을 먼저 지우고 새 자원을 만든다.
 
-## state 기록
+## Writing State
 
 `google_compute_instance.web`은 Terraform 안에서만 쓰는 주소다. 클라우드는 자원을 만들 때 자기 ID를 따로 붙인다. 아래 그림은 apply 한 번으로 코드, state, 클라우드가 이어지는 순서다.
 
@@ -170,7 +170,7 @@ DNS 레코드에 들어갈 VM의 IP는 VM이 생기기 전에는 알 수 없어�
 
 보통 Terraform이 코드의 주소로 VM을 찾는다고 생각하지만 클라우드는 이 주소를 모른다. 다음 plan은 state에 적힌 `id`로 실제 VM을 읽어 온다(refresh). 두 번째 실행에서 web이 이미 있다는 것을 아는 것도 이 기록 덕분이다. state를 다 쓰면 잠금을 푼다. state 잠금에서 기다리던 다른 apply는 이때 새 state를 읽고 시작한다.
 
-## 도구 분담
+## Tool Split
 
 state에 남는 것은 provider가 API로 읽을 수 있는 속성뿐이다. VM 안에 설치된 패키지나 설정 파일은 클라우드 API에 없어서 state에도 plan에도 나오지 않는다. 그래서 VM 한 대를 만드는 일은 셋으로 나뉜다.
 
@@ -188,7 +188,7 @@ Packer는 임시 VM에서 스크립트를 실행한 뒤 디스크를 이미지�
 
 보통 패키지는 VM을 만든 뒤에 설치한다고 생각하지만 Packer는 빌드 때 이미지에 넣어 둔다. 그래서 apply가 만드는 VM은 패키지가 깔린 이미지로 뜬다.
 
-## Ansible 설정
+## Ansible Configuration
 
 떠 있는 서버의 설정 한 줄을 바로 고칠 때는 Ansible을 쓴다. Ansible은 SSH로 접속하고 서버에 에이전트를 깔지 않는다. 모듈은 대부분 "이 상태여야 한다"를 적는다.
 
@@ -218,7 +218,7 @@ Packer는 임시 VM에서 스크립트를 실행한 뒤 디스크를 이미지�
 
 같은 플레이북을 다시 돌리면 서버가 이미 그 상태라 전부 ok이고 바뀌는 것이 없다. 여러 번 돌려도 결과가 같은 이 성질을 멱등성(idempotency)이라 한다.
 
-## 한계
+## Limitations
 
 이 구조는 같은 코드로 몇 번을 실행해도 자원이 한 벌만 생긴다는 장점이 있다. 코드와 실제의 차이만큼만 API를 부른다. 서로 기대지 않는 자원은 그래프를 따라 함께 만든다. 하지만 문제가 세 가지 있다.
 
@@ -228,19 +228,19 @@ Packer는 임시 VM에서 스크립트를 실행한 뒤 디스크를 이미지�
 
 이 밖에 운영하며 걸리는 것이 둘 있다.
 
-### state 분실과 노출
+### State Loss, Exposure
 
 state를 잃으면 코드의 주소와 클라우드의 ID를 잇는 대응이 끊긴다. 그러면 이미 있는 web을 처음부터 새로 만들려 한다. `sensitive = true`로 표시한 비밀 값도 state에는 평문으로 남으므로 state는 git이 아니라 접근을 제한한 원격 저장소에 둔다.
 
 잠금은 동시에 쓰는 것만 막는다. 잘못 고친 state를 쓰거나 지우는 사고는 막지 못해서 버킷의 객체 버전 관리를 함께 켠다.
 
-### 플레이북 삭제와 check 모드
+### Playbook Delete, Check Mode
 
 Ansible은 state 같은 기록 없이 매번 서버를 직접 확인한다. 그래서 플레이북에서 작업을 지워도 서버에 깔린 것은 남는다. 지우려면 `state: absent`로 없어야 할 상태를 적는다.
 
 Terraform의 plan에 해당하는 것은 `--check` 모드다. 서버를 바꾸지 않고 바뀔 작업만 보고한다. 하지만 모의 실행이라 앞 작업의 결과에 기대는 작업은 제대로 예측하지 못한다.
 
-## 대안
+## Alternatives
 
 ### create_before_destroy
 
@@ -268,7 +268,7 @@ lifecycle {
 
 create_before_destroy는 새 VM을 먼저 만들고 옛 VM을 지워서 서비스가 끊기지 않는다. 그런데도 기본값이 아닌 까닭은 두 자원이 잠시 함께 있어야 해서다. `name = "web"`처럼 이름을 고정한 VM은 같은 이름이 겹쳐 새 VM 만들기에서 실패하므로 이름에 접미사를 붙인 뒤에 켠다.
 
-### 이미지 교체
+### Image Replacement
 
 서버 안쪽을 Ansible로 고치지 않고 Packer 이미지에 구워 VM을 통째로 갈아 끼운다.
 
@@ -280,11 +280,11 @@ Packer가 패키지를 새로 넣은 이미지 v2를 굽는다. 코드에서 부
 
 VM을 새 이미지로 다시 만들므로 플레이북에서 지운 작업이 서버에 남는 일도 없다. 대신 설정 한 줄을 바꿔도 이미지 빌드와 VM 교체를 다시 거친다.
 
-## 정리
+## Summary
 
 클라우드 자원은 Terraform이, 서버 안쪽은 Packer 이미지가 맡고 state는 잠금과 버전 관리를 켠 backend에 두는 편이 안정적일 것으로 보인다. 교체가 잦은 VM은 이름에 접미사를 붙여 create_before_destroy를 켜 두고 Ansible은 떠 있는 서버를 급히 고칠 때만 쓰는 편이 낫지 않을까 싶다.
 
-## 참고
+## References
 
 - [Terraform: State](https://developer.hashicorp.com/terraform/language/state), [Purpose of state](https://developer.hashicorp.com/terraform/language/state/purpose)
 - [Terraform: State locking](https://developer.hashicorp.com/terraform/language/state/locking)
