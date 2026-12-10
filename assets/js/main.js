@@ -74,7 +74,15 @@
   });
   document.querySelectorAll('.prose > h2').forEach((h) => {
     const list = h.nextElementSibling;
-    if (h.textContent.trim() === '참고' && list?.tagName === 'UL') fold(list, '참고 링크 보기', `${list.querySelectorAll('a').length}개`);
+    if (['참고', 'References'].includes(h.textContent.trim()) && list?.tagName === 'UL') fold(list, '참고 링크 보기', `${list.querySelectorAll('a').length}개`);
+  });
+
+  // The paragraph or list right after a figure explains it: tie it to the figure with a soft rule.
+  document.querySelectorAll('.prose > figure.fig').forEach((f) => {
+    const note = f.nextElementSibling;
+    if (!note || !['P', 'OL', 'UL'].includes(note.tagName)) return;
+    f.classList.add('has-note');
+    note.classList.add('fig-note');
   });
 
   // Table of contents with scroll tracking.
@@ -114,7 +122,7 @@
   });
 
   // Search over search.json.
-  const dlg = document.getElementById('search');
+  const dlg = document.querySelector('dialog#search');
   const input = dlg.querySelector('input');
   const list = dlg.querySelector('ul');
   let posts = null;
