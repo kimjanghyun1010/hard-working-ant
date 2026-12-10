@@ -8,7 +8,7 @@ scripts: [figures/clickhouse.js, figures/clickhouse-v.js]
 hero_figure: clickhouse-overview
 ---
 
-## MergeTree와 파트
+## MergeTree, Part
 
 ClickHouse에 작게 자주 INSERT하면 Too many parts 에러로 거부된다. 원인은 기본 테이블 엔진인 MergeTree가 데이터를 디스크에 두는 방식에 있다.
 
@@ -52,7 +52,7 @@ GROUP BY partition
 
 파트 디렉터리 안에서 데이터는 열마다 다른 파일에 나뉘어 있다.
 
-## 컬럼 저장
+## Column Storage
 
 쿼리가 읽는 양은 이 열 파일이 정한다. 대시보드가 지난 한 시간 동안의 서비스별 평균 응답 시간을 그린다고 하자.
 
@@ -77,7 +77,7 @@ ClickHouse는 열마다 파일을 따로 둔다. 열이 30개인 트레이스 �
 
 열을 골라 읽어도 열 파일 하나에는 파트의 모든 행이 들어 있다. 지난 한 시간의 행만 읽으려면 파트 안에서 행을 골라야 한다.
 
-## 정렬 키와 그래뉼
+## Sort Key, Granule
 
 파트 안에서 행을 고르려면 인덱스가 필요하다. 그런데 행이 수억 개인 파트에서 행마다 인덱스 항목을 두면 인덱스가 메모리에 들어가지 않는다.
 
@@ -111,7 +111,7 @@ ORDER BY (service, name, time)
 
 정렬 키가 파트 안의 행 순서를 정한다면 파티션은 파트가 놓이는 구역을 정한다.
 
-## 파티션과 TTL
+## Partition, TTL
 
 관측 데이터를 15일만 둔다면 매일 하루치를 지워야 한다. 보통 기한이 지난 행을 골라 지우면 된다고 생각하지만 컬럼 저장은 행 하나를 고치는 일에 불리하다. 행 하나의 값이 열 파일 30개에 흩어져 있어서 행 하나만 지워도 그 행이 든 파트를 통째로 새로 쓴다. 그래서 지울 단위를 처음부터 파티션으로 맞춘다.
 
@@ -137,9 +137,9 @@ TTL은 INSERT 때가 아니라 머지 때 처리된다. 그래서 머지 전까�
 
 이 테이블에 쉬지 않고 들어오는 관측 데이터를 묶음으로 바꿔 넣는 일은 ClickHouse 앞의 수집 프로그램이 한다.
 
-## 에이전트 → intake
+## Agent → intake
 
-에이전트는 서버마다 깔려 관측 데이터를 쉬지 않고 보내는 수집 프로그램이다. 에이전트마다 보내는 작은 요청을 그대로 INSERT하면 MergeTree와 파트 단계의 첫 그림처럼 파트가 쌓인다. 그래서 누군가 받아 쌓아 두고 모아서 넣어야 한다. 그 역할이 intake다. intake, worker, web은 사례의 사내 관측 서비스가 Go로 만든 프로그램 하나를 역할별로 띄운 프로세스다. intake는 받고 worker는 집계하고 web은 조회를 맡는다.
+에이전트는 서버마다 깔려 관측 데이터를 쉬지 않고 보내는 수집 프로그램이다. 에이전트마다 보내는 작은 요청을 그대로 INSERT하면 MergeTree, Part 단계의 첫 그림처럼 파트가 쌓인다. 그래서 누군가 받아 쌓아 두고 모아서 넣어야 한다. 그 역할이 intake다. intake, worker, web은 사례의 사내 관측 서비스가 Go로 만든 프로그램 하나를 역할별로 띄운 프로세스다. intake는 받고 worker는 집계하고 web은 조회를 맡는다.
 
 intake는 받은 데이터를 로컬 디스크의 스풀(spool) 파일에 먼저 쓰고 응답한다.
 
@@ -161,11 +161,11 @@ ClickHouse가 멈추면 INSERT는 실패하지만 intake는 계속 받는다. �
 
 ClickHouse가 돌아오면 쌓인 묶음을 차례로 다시 보낸다. 응답이 끊긴 묶음은 한 번 더 보내져 두 번 들어간다.
 
-## 스풀 → spans
+## Spool → spans
 
-intake의 루프가 스풀에서 꺼낸 묶음 하나가 INSERT 한 번이고 spans 테이블의 파트 하나다. 에이전트가 1초에 몇 번을 보내든 ClickHouse가 받는 INSERT 수는 루프가 묶음을 꺼내는 주기로 정해진다. 그래서 묶음 크기와 주기를 MergeTree와 파트 단계의 권장, 곧 한 번에 1만~10만 행과 초당 1번 안팎에 맞추면 머지가 파트 수를 따라간다.
+intake의 루프가 스풀에서 꺼낸 묶음 하나가 INSERT 한 번이고 spans 테이블의 파트 하나다. 에이전트가 1초에 몇 번을 보내든 ClickHouse가 받는 INSERT 수는 루프가 묶음을 꺼내는 주기로 정해진다. 그래서 묶음 크기와 주기를 MergeTree, Part 단계의 권장, 곧 한 번에 1만~10만 행과 초당 1번 안팎에 맞추면 머지가 파트 수를 따라간다.
 
-## worker 롤업
+## worker Rollup
 
 남은 15일치도 대시보드가 같은 집계를 할 때마다 원본을 훑으면 느리다. 분이나 시간 단위로 미리 집계한 롤업 테이블을 두면 읽는 양이 크게 준다.
 
@@ -175,7 +175,7 @@ worker는 테이블을 읽어 알림 조건(모니터)을 평가하고 원본을
   <figcaption>백필 창 밖의 늦은 행</figcaption>
 </figure>
 
-## web과 쿼리 제한
+## web, Query Limit
 
 사용자가 보는 UI와 조회 API는 web이 맡는다. web은 사용자의 필터를 ClickHouse SQL로 바꿔 보낸다.
 
@@ -206,9 +206,9 @@ max_threads           4             쿼리 하나의 스레드 수
 
 제한은 설정 프로필(settings profile)로 묶어 web이 붙는 ClickHouse 사용자에 건다. 같은 프로필에 `readonly = 1`을 주면 조회 경로는 데이터도 설정도 바꾸지 못한다. 쿼리 쪽에서 `SET`으로 제한을 풀 수도 없다.
 
-제한은 큰 쿼리를 끊을 뿐 쿼리가 읽는 양을 줄이지는 않는다. 읽는 양은 정렬 키와 그래뉼 단계처럼 자주 거르는 열을 정렬 키 앞에 둬야 준다.
+제한은 큰 쿼리를 끊을 뿐 쿼리가 읽는 양을 줄이지는 않는다. 읽는 양은 Sort Key, Granule 단계처럼 자주 거르는 열을 정렬 키 앞에 둬야 준다.
 
-## 한계
+## Limitations
 
 이 구조는 ClickHouse가 멈춰도 에이전트 쪽 수집이 끊기지 않는다. INSERT를 묶어 파트 수를 낮게 둔다. 조회 쪽 사고는 web 프로세스와 쿼리 제한 안에서 끝난다. 하지만 문제가 세 가지 있다.
 
@@ -218,13 +218,13 @@ max_threads           4             쿼리 하나의 스레드 수
 
 이 밖에 운영하며 걸리는 것이 하나 있다.
 
-### 늦게 도착한 행
+### Late-arriving Row
 
 worker 롤업의 백필 창보다 늦게 들어온 행은 롤업에서 빠진다. 에이전트가 버퍼를 오래 들고 있거나 스풀이 밀리면 늦은 행이 생긴다. 창을 넓히면 매번 계산할 양이 는다. 그래서 창은 몇 분으로 두고 롤업 화면에 원본과 조금 다를 수 있다고 밝혀 둔다.
 
-## 대안
+## Alternatives
 
-### Kafka 메시지 큐
+### Kafka Message Queue
 
 스풀 자리에 Kafka 같은 메시지 큐를 둔다. 아래 그림은 같은 틀에서 스풀이 빠지고 큐가 들어간 모습이다.
 
@@ -234,7 +234,7 @@ worker 롤업의 백필 창보다 늦게 들어온 행은 롤업에서 빠진다
 
 intake는 받은 데이터를 큐에 넘기기만 해서 여러 개 띄울 수 있다. intake 한 개 문제가 풀린다. 재전송 중복은 그대로 남는다. ClickHouse의 Kafka 테이블 엔진은 at-least-once라 오프셋을 커밋하기 전에 연결이 끊기면 같은 묶음을 다시 넣는다. 중복까지 막으려면 ClickHouse Kafka Connect Sink를 `exactlyOnce=true`로 쓴다. 대신 운영할 클러스터가 하나 는다. 사례에서는 중복 몇 건보다 수집이 끊기는 쪽을 더 큰 문제로 보고 디스크 스풀을 골랐다.
 
-### 구체화 뷰
+### Materialized View
 
 롤업을 worker 대신 ClickHouse의 구체화 뷰(materialized view)로 만든다. 구체화 뷰는 INSERT 트리거다. 원본에 블록이 들어올 때마다 그 블록만 집계해 롤업에 넣는다.
 
@@ -278,7 +278,7 @@ Keeper는 블록마다 데이터 해시도 남긴다. 응답을 못 받은 수�
 
 그래서 스풀이 응답이 끊긴 INSERT를 같은 데이터로 재시도해도 안전하다. 복제 없이 이 중복만 거르려면 MergeTree에 `non_replicated_deduplication_window`를 0보다 크게 준다. 기본값 0에서는 거르지 않는다. 블록 경계나 행 순서가 달라지면 다른 해시라 걸러지지 않는다. 복제는 같은 데이터를 여러 벌 두는 것이라 쓰기 양을 나누지 못한다.
 
-### 샤딩
+### Sharding
 
 샤딩은 데이터를 여러 서버에 나눠 둔다. 데이터를 두지 않는 Distributed 테이블이 앞에서 쿼리를 나눠 보낸다. `trace_id` 해시로 나누면 트레이스 하나의 스팬(트레이스 안의 구간 하나)이 한 샤드에 모인다.
 
@@ -292,11 +292,11 @@ Keeper는 블록마다 데이터 해시도 남긴다. 응답을 못 받은 수�
 - 머지가 INSERT를 따라가지 못해 파트 수가 꾸준히 오른다.
 - 쿼리 제한을 걸고도 자주 쓰는 집계가 한 대의 코어로 목표 시간 안에 끝나지 않는다.
 
-## 정리
+## Summary
 
 시작은 단일 노드에 디스크 스풀, 묶음 INSERT, web 분리와 쿼리 제한을 두는 편이 안정적일 것으로 보인다. 재전송 중복이 문제가 되면 `non_replicated_deduplication_window`나 ReplicatedMergeTree의 블록 해시로 거른다. 샤딩은 위 신호가 보인 뒤에 해도 늦지 않을 것으로 보인다.
 
-## 참고
+## References
 
 - [ClickHouse — Why is ClickHouse so fast?](https://clickhouse.com/docs/concepts/why-clickhouse-is-so-fast)
 - [ClickHouse — Compression in ClickHouse](https://clickhouse.com/docs/data-compression/compression-in-clickhouse)

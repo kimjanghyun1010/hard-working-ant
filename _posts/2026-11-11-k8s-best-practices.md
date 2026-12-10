@@ -8,7 +8,7 @@ scripts: [figures/k8s-best-practices.js, figures/k8s-best-practices-v.js]
 hero_figure: k8s-best-practices-overview
 ---
 
-## 롤링 업데이트
+## Rolling Update
 
 Deployment는 파드를 몇 개(replicas) 띄울지와 어떤 버전으로 띄울지 적는 객체다. 파드는 컨테이너를 묶은 실행 단위다. Deployment는 버전마다 ReplicaSet을 둔다. ReplicaSet은 정해진 수의 파드를 유지하는 객체다.
 
@@ -67,7 +67,7 @@ maxUnavailable을 0으로 두면 새 파드가 준비된 뒤에야 옛 파드를
 
 Deployment가 만든 새 파드 C는 스케줄러가 노드 1을 골라 그 노드의 kubelet에 맡긴다. 스케줄러는 파드를 놓을 노드를 고르는 프로그램이고 노드는 서버 한 대다. kubelet은 노드마다 돌며 컨테이너를 띄우고 probe를 실행하는 프로그램이다.
 
-## 컨테이너 기동
+## Container Startup
 
 노드 1의 kubelet이 C의 컨테이너를 띄운다. 그 뒤로 kubelet은 probe로 앱의 상태를 주기적으로 묻는다. liveness probe는 그중 멈춘 컨테이너를 다시 띄우는 검사다. 실패가 이어지면 kubelet이 컨테이너를 재시작한다. 값을 적지 않으면 이렇게 돈다.
 
@@ -97,7 +97,7 @@ startupProbe:
 
 startup probe가 통과해도 앱이 요청을 받을 준비가 됐다는 뜻은 아니다. 그 판단은 readiness probe가 한다.
 
-## readiness 확인
+## Readiness Check
 
 새 파드가 뜨고 곧바로 요청을 받으면 설정 로드가 덜 끝난 앱은 이 요청에 connection refused를 낸다. Service는 받은 요청을 준비된(Ready) 파드 중 하나에만 넘긴다.
 
@@ -132,13 +132,13 @@ readinessProbe:
 
 보통 DB까지 살아 있어야 준비됐다고 생각하지만 readiness는 컨테이너가 살아 있는 내내 돈다. 모든 파드가 같이 쓰는 DB를 검사에 넣으면 DB가 몇 초 흔들릴 때 모든 파드가 한꺼번에 빠진다. 오류 응답조차 줄 파드가 없어진다. 그래서 앱 자신의 준비만 본다.
 
-readiness는 트래픽을 뺄 뿐 컨테이너를 고치지 않는다. 교착에 빠져 영영 응답하지 못하는 컨테이너도 트래픽에서 빠진 채 남는다. 이런 컨테이너는 컨테이너 기동 절의 liveness가 재시작한다.
+readiness는 트래픽을 뺄 뿐 컨테이너를 고치지 않는다. 교착에 빠져 영영 응답하지 못하는 컨테이너도 트래픽에서 빠진 채 남는다. 이런 컨테이너는 Container Startup 절의 liveness가 재시작한다.
 
-readiness는 롤아웃의 브레이크 노릇도 한다. 롤링 업데이트 절의 maxUnavailable이 세는 "사용 가능"은 파드가 Ready가 된 뒤 `minReadySeconds` 동안 멀쩡했다는 뜻이다. probe가 없으면 기동 중인 새 파드도 바로 사용 가능으로 세어 옛 파드를 계속 내려 버린다.
+readiness는 롤아웃의 브레이크 노릇도 한다. Rolling Update 절의 maxUnavailable이 세는 "사용 가능"은 파드가 Ready가 된 뒤 `minReadySeconds` 동안 멀쩡했다는 뜻이다. probe가 없으면 기동 중인 새 파드도 바로 사용 가능으로 세어 옛 파드를 계속 내려 버린다.
 
 다만 EndpointSlice가 바뀌어도 요청이 실제로 C에 닿으려면 각 노드의 규칙이 바뀌어야 한다.
 
-## 노드 규칙 반영
+## Node Rule Sync
 
 <figure class="fig" data-figure="k8s-best-practices-sync">
   <figcaption>readiness 통과에서 노드 규칙 반영까지</figcaption>
@@ -154,7 +154,7 @@ readiness는 롤아웃의 브레이크 노릇도 한다. 롤링 업데이트 절
 
 kube-proxy는 규칙 갱신을 최소 1초 간격으로 묶는다. 그래서 파드 상태가 바뀐 순간과 모든 노드의 규칙이 바뀐 순간 사이에는 **늘 시차가 있다.** 파드가 규칙에 오를 때도 빠질 때도 같다.
 
-## 옛 파드 종료
+## Old Pod Termination
 
 C가 사용 가능해지면 Deployment가 노드 2에 있는 옛 파드 A를 지운다. 내리는 파드에도 마지막 순간까지 요청이 온다. 파드 삭제는 API 서버가 파드에 삭제 시각과 유예 시간(기본 30초)을 적는 데서 시작한다. 그 뒤 kubelet과 컨트롤 플레인이 동시에 움직인다. 컨트롤 플레인은 API 서버와 스케줄러처럼 클러스터 전체를 관리하는 프로그램 묶음이다.
 
@@ -191,7 +191,7 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
 
 신호는 PID 1만 받는다. ENTRYPOINT를 셸 형식(`ENTRYPOINT node server.js`)으로 쓰면 `/bin/sh -c`가 PID 1이 되어 앱에는 SIGTERM이 가지 않는다. 앱은 30초를 채운 뒤 SIGKILL로 끝난다. `["node", "server.js"]`처럼 exec 형식으로 쓴다.
 
-## 한계
+## Limitations
 
 이 구조는 파드를 하나씩 바꾸면서 요청을 놓치지 않는다. 새 파드는 readiness를 통과해 규칙에 오른 뒤에 요청을 받는다. 옛 파드는 preStop 동안 규칙에서 빠진 뒤에 SIGTERM을 받는다. 하지만 문제가 세 가지 있다.
 
@@ -199,9 +199,9 @@ process.on('SIGTERM', () => server.close(() => process.exit(0)));
 - **liveness 재시작**: 기본 liveness는 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 재시작 하나가 다음 재시작을 부른다.
 - **노드 단위 중단**: 롤링 업데이트부터 옛 파드 종료까지의 순서는 Deployment가 파드를 바꿀 때만 지켜진다. drain은 노드의 파드를 한꺼번에 내보내고 노드 장애는 그 노드의 파드를 한 번에 멈춘다.
 
-### liveness 연쇄 재시작
+### Liveness Restart Cascade
 
-컨테이너 기동 절의 liveness 기본값은 멈춘 컨테이너를 30초 안팎에 다시 띄우지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 두 그림은 부하가 몰릴 때 느린 응답도 실패로 보는 liveness와 멈춤만 실패로 보는 liveness의 응답 시간과 서비스 중인 파드 수다.
+Container Startup 절의 liveness 기본값은 멈춘 컨테이너를 30초 안팎에 다시 띄우지만 느린 것과 멈춘 것을 구별하지 못한다. 부하가 몰리면 health 응답도 다른 요청 뒤에서 기다리느라 1초를 넘기기 쉽다. 아래 두 그림은 부하가 몰릴 때 느린 응답도 실패로 보는 liveness와 멈춤만 실패로 보는 liveness의 응답 시간과 서비스 중인 파드 수다.
 
 <figure class="fig" data-figure="k8s-best-practices-liveness" data-scene="1">
   <figcaption>느린 응답에 재시작하는 liveness</figcaption>
@@ -224,19 +224,19 @@ livenessProbe:
   failureThreshold: 6   # 10초 간격으로 6번, 1분 동안 응답이 없을 때만 재시작
 ```
 
-### drain
+### Drain
 
 노드를 업그레이드할 때는 `kubectl drain`으로 노드를 비운다. drain은 노드에 새 파드가 오지 않게 표시한 뒤 그 노드의 파드마다 Eviction API를 부른다. Eviction API는 조건을 지키며 파드를 내보내 달라는 요청이다. eviction도 옛 파드 종료와 같은 순서를 밟는다.
 
 보통 drain도 롤링 업데이트처럼 하나씩 내린다고 생각하지만 막는 조건이 없으면 drain은 노드의 파드를 한꺼번에 내보낸다. replicas 3 중 둘이 그 노드에 있으면 대체 파드가 준비될 때까지 1개로 버틴다.
 
-### 노드 장애
+### Node Failure
 
 노드 장애나 커널 패닉은 운영 작업이 아니다. 대체 파드가 뜰 때까지 버틸 파드가 다른 노드에 남아 있어야 한다. 어느 노드에 파드가 남는지는 스케줄러가 처음에 파드를 어디에 놓았느냐로 정해진다.
 
 보통 스케줄러가 파드를 노드마다 알아서 나눈다고 생각하지만 클러스터 기본 분산 규칙은 노드 기준 maxSkew 3, `ScheduleAnyway`다. skew는 같은 앱 파드가 가장 많은 노드와 가장 적은 노드의 개수 차이다. `ScheduleAnyway`는 어겨도 배치를 막지 않는다. 그래서 replicas 3이 한 노드에 모두 들어가도 규칙 안이다. 몰려 있으면 노드 하나가 멈출 때 하나도 남지 않는다.
 
-## 대안
+## Alternatives
 
 ### PodDisruptionBudget
 
@@ -273,7 +273,7 @@ PDB가 없으면 A1과 A2가 같이 내려간다. 새 파드가 준비될 때까
 
 minAvailable 2를 두면 준비된 파드가 2개 아래로 내려가지 않는다. 대신 drain은 대체 파드의 기동 시간만큼 더 걸린다. 파드를 직접 지우면 Eviction API를 거치지 않아 PDB를 건너뛴다. 롤링 업데이트의 개수도 PDB가 아니라 maxUnavailable이 정한다. 노드 장애는 운영 작업이 아니라서 PDB가 막지 못한다.
 
-### topology spread
+### Topology Spread
 
 존(zone)은 전원과 네트워크를 따로 쓰는 데이터센터 구역이다. 아래 설정은 같은 앱 파드를 존마다, 그리고 노드마다 고르게 나눈다.
 
@@ -309,11 +309,11 @@ topologySpreadConstraints:
 
 topology spread로 노드마다 하나씩 두면 노드 1이 멈춰도 둘이 남는다. 존 규칙은 같은 일을 존 단위로 해서 존 하나가 통째로 멈춰도 다른 존의 파드가 대체 파드가 뜰 때까지 버틴다. 대신 분산은 스케줄할 때만 맞춘다. 나중에 쏠려도 스케줄러는 파드를 옮기지 않는다.
 
-## 정리
+## Summary
 
 롤링 업데이트에는 readiness probe와 maxUnavailable 0, preStop sleep을 함께 두는 편이 안정적일 것으로 보인다. 노드 작업과 장애는 이 순서 밖에서 일어나므로 PDB와 존 분산을 따로 두는 편이 낫다.
 
-## 참고
+## References
 
 - [Kubernetes — EndpointSlices](https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/)
 - [Kubernetes — kube-proxy](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-proxy/)

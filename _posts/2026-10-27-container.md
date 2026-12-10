@@ -8,7 +8,7 @@ scripts: [figures/container.js, figures/container-v.js]
 hero_figure: container-overview
 ---
 
-## 컨테이너 프로세스
+## Container Process
 
 컨테이너는 따로 떨어진 작은 서버처럼 보이지만 실제로는 호스트에서 도는 프로세스(실행 중인 프로그램) 하나다. 커널은 CPU, 메모리, 디스크를 프로그램에 나눠 주는 운영체제의 중심부로 서버마다 하나다. 컨테이너 프로세스도 호스트의 다른 프로세스와 같은 커널에 시스템 콜을 보낸다.
 
@@ -35,7 +35,7 @@ $ docker exec api uname -r  # 컨테이너 안
 
 VM도 서버 안에 서버를 만들지만 VM마다 커널을 따로 부팅한다. 컨테이너는 서버의 커널 하나를 같이 쓰므로 커널이 각 프로세스에게 보여 주는 것과 내주는 양을 따로 정해야 한다. 보이는 범위는 다음 단계의 namespace가 정한다.
 
-## namespace
+## Namespace
 
 컨테이너 안에서 `ps`를 치면 호스트의 프로세스 수백 개 대신 자기 프로세스 몇 개만 보인다. 런타임이 namespace로 울타리를 쳐 두었기 때문이다. 이 단계에서 바뀌는 것은 프로세스가 보는 범위다.
 
@@ -102,7 +102,7 @@ echo $$ > /sys/fs/cgroup/demo/cgroup.procs            # 지금 셸을 넣는다
 
 울타리를 치고 양을 정해도 프로세스는 아직 호스트의 파일을 본다.
 
-## 이미지 레이어
+## Image Layer
 
 컨테이너의 최상위 폴더(/, 루트)에는 이미지의 OS 파일과 앱이 깔려 있어야 한다. 이 파일을 컨테이너마다 통째로 복사하면 컨테이너 백 개에 백 벌이 든다.
 
@@ -172,7 +172,7 @@ OverlayFS는 디렉터리 세 개를 겹쳐 동작한다.
 docker diff <컨테이너>    # upperdir의 변경 목록
 ```
 
-## 루트 교체
+## Root Switch
 
 프로세스의 /는 merged가 준비된 뒤에도 호스트의 /를 그대로 가리킨다. 런타임은 앱을 실행하기 전에 프로세스의 루트를 merged로 바꾼다.
 
@@ -214,7 +214,7 @@ execl("/bin/sh", "sh", NULL);
   <figcaption>핸들러 없는 PID 1에 docker stop을 보냈을 때</figcaption>
 </figure>
 
-## 한계
+## Limitations
 
 이 구조는 컨테이너 하나가 프로세스 하나라는 장점이 있다. VM은 OS를 부팅하고 컨테이너는 프로세스 하나를 띄운다. 그래서 컨테이너가 더 빨리 뜨고 VM마다 드는 커널 메모리도 없다.
 
@@ -225,7 +225,7 @@ execl("/bin/sh", "sh", NULL);
 - **copy-up 비용**: 이미지 안의 큰 파일을 처음 고치면 파일을 통째로 복사한 뒤에 쓴다.
 - **upperdir 수명**: 컨테이너를 지우면 그 안에 쓴 파일도 함께 사라진다.
 
-### 커널 공유
+### Shared Kernel
 
 파일 읽기 한 번이 디스크까지 가는 경로를 VM과 컨테이너에서 비교한다.
 
@@ -241,13 +241,13 @@ VM에서는 파일 읽기가 VM 안의 커널을 한 번 더 거친다. 커널�
 
 컨테이너에서는 서버의 커널로 바로 간다. 경로가 짧은 대신 컨테이너와 서버의 커널 사이에 게스트 커널이 없다. 울타리를 모두 친 컨테이너들도 서버의 커널 하나를 같이 쓴다. 그래서 VM보다 격리가 약하고 커널 취약점 하나가 그 서버의 모든 컨테이너에 닿는다.
 
-### root 권한
+### Root Privilege
 
 user namespace는 안의 root(UID 0)를 호스트의 권한 없는 UID로 옮겨 적는다. Docker와 쿠버네티스는 이 namespace를 기본으로 만들지 않는다. 따로 켜지 않으면 컨테이너의 root는 호스트의 root다.
 
 루트 교체에서 떼어 낸 루트도 다시 마운트할 수 있으면 되살아난다. `--privileged` 컨테이너는 호스트의 디스크 장치가 보이고 mount도 부를 수 있어서 호스트 파일 시스템을 다시 붙일 수 있다.
 
-### copy-up 비용
+### Copy-up Cost
 
 레이어를 고치지 않으므로 쓰기에 비용이 든다. OverlayFS는 블록이 아니라 파일 단위로 동작한다. 2GB 파일의 한 바이트를 고쳐도 처음 한 번은 2GB를 통째로 upperdir에 복사한 뒤에 쓴다. 두 번째 쓰기부터는 upperdir 파일에 바로 쓴다.
 
@@ -267,13 +267,13 @@ user namespace는 안의 root(UID 0)를 호스트의 권한 없는 UID로 옮겨
 
 단 블록 공유(reflink)를 지원하는 XFS나 Btrfs에서는 커널이 복사 대신 블록을 공유해서 곧바로 끝난다.
 
-### upperdir 수명
+### upperdir Lifetime
 
 upperdir는 컨테이너와 함께 생기고 `docker rm`과 함께 지워진다. 그래서 새 버전으로 바꾸면 그 안에 쓴 파일이 사라진다.
 
-## 대안
+## Alternatives
 
-### 볼륨
+### Volume
 
 **볼륨(volume)**: 호스트의 디렉터리나 디스크를 컨테이너 경로에 직접 마운트한 것.
 
@@ -315,7 +315,7 @@ ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "/app/server.js"]
 ```
 
-### user namespace
+### User Namespace
 
 user namespace를 켜면 컨테이너 안의 root가 호스트에서는 권한 없는 UID가 된다. 아래 그림은 컨테이너의 UID 0이 namespace를 지나 바뀌는 모습이다.
 
@@ -334,7 +334,7 @@ spec:
 
 Docker는 데몬 설정 `/etc/docker/daemon.json`의 `"userns-remap": "default"`로 켠다. 이 설정은 그 데몬의 모든 컨테이너에 걸린다.
 
-### 경량 VM
+### Lightweight VM
 
 남이 올린 코드를 돌리는 곳은 앱과 호스트 커널 사이에 커널을 하나 더 둔다.
 
@@ -356,11 +356,11 @@ spec:
   runtimeClassName: kata   # 노드에 설치한 Kata 런타임을 가리키는 RuntimeClass
 ```
 
-## 정리
+## Summary
 
 자기 이미지만 돌리는 서버라면 기본 구조에 크고 자주 쓰는 파일은 볼륨으로 두고 신호를 다루지 않는 앱은 tini를 PID 1로 두는 편이 안정적일 것으로 보인다. 남이 올린 코드를 돌리는 곳이라면 `hostUsers: false`로 user namespace를 켜거나 RuntimeClass로 Kata나 gVisor를 붙이는 편이 낫지 않을까 싶다.
 
-## 참고
+## References
 
 - [namespaces(7)](https://man7.org/linux/man-pages/man7/namespaces.7.html)
 - [pid_namespaces(7)](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html)

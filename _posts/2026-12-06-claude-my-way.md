@@ -57,7 +57,7 @@ hero_figure: claude-goal-auto
 - 간격을 정한 루프는 `Esc`로 멈추지 않는다. "배포 확인 루프 취소해"처럼 말로 끈다.
 - 반복 작업은 만든 지 30일이 지나면 사라지고 세션당 50개까지다.
 
-## /q 대기열
+## /q Queue
 
 Claude Code에도 대기열이 있다. Claude가 일하는 중에 입력한 메시지는 대기열에 들어간다. 다만 그 메시지는 턴이 끝날 때가 아니라 지금 돌고 있는 도구 호출 하나가 끝나는 시점에 꺼내져 진행 중인 턴에 끼어든다. 즉, 끝난 뒤에 할 일을 미리 넣어 둘 방법이 없다.
 
@@ -190,7 +190,7 @@ PY
 
 대기열 메시지는 앞 작업의 결과를 보기 전에 넣은 지시다. 앞 작업이 실패해도 다음 메시지가 그대로 실행되므로 파일을 지우거나 배포하는 지시는 넣지 않는다.
 
-## 베이스 세션 복제
+## Base Session Fork
 
 세션은 Claude Code를 한 번 열어 주고받은 대화 전체다. 대화는 컨텍스트 창에 쌓이고 창이 차면 앞 대화가 요약된다. 세션 하나를 오래 쓰면 답이 느려지고 요약된 앞 내용은 흐려진다.
 
@@ -335,7 +335,7 @@ subagent는 백그라운드에서 돈다. 프롬프트 아래 패널에 진행�
 - **대화가 길면 비용도 크다**: subagent가 대화 전체를 들고 시작한다. 메인 창이 이미 가득 찬 상태라면 subagent 창도 그만큼 찬 채로 시작한다.
 - **같은 폴더에서 돈다**: subagent는 메인 세션과 같은 작업 폴더에서 시작한다. 둘이 같은 파일을 동시에 고치면 서로의 수정을 덮어쓸 수 있다.
 
-## 참고
+## References
 
 - [Claude Code — Keep Claude working toward a goal](https://code.claude.com/docs/en/goal)
 - [Claude Code — Run prompts on a schedule](https://code.claude.com/docs/en/scheduled-tasks)

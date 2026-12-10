@@ -8,7 +8,7 @@ scripts: [figures/cpu.js, figures/cpu-v.js]
 hero_figure: cpu-overview
 ---
 
-## CPU와 코어
+## CPU, Core
 
 CPU는 프로그램의 명령을 하나씩 실행하는 칩이다. 명령을 CPU에 올려 실행하는 단위는 스레드고, 스레드를 CPU에 나눠 주는 일은 운영체제의 중심부인 커널이 한다. 서버와 PC에 쓰는 CPU는 크게 x86과 ARM 두 종류다. 종류마다 대표 모델은 이렇다.
 
@@ -64,56 +64,22 @@ Socket(s):             1
 
 그래도 논리 CPU 2개가 쓰는 코어는 하나다. 두 스레드가 모두 계산만 하면 같은 코어를 나눠 써서 얼마나 나아지는지는 프로그램에 따라 다르다. 보통 vCPU 하나를 코어 하나라고 생각하지만 하이퍼스레딩을 켠 서버의 vCPU 하나는 코어의 절반이다. 하이퍼스레딩이 없는 서버의 vCPU 하나는 코어 하나다. 클라우드의 vCPU도 같다.
 
-실행할 스레드가 vCPU보다 많으면 남는 스레드는 차례를 기다린다.
+실행할 스레드가 vCPU보다 많으면 남는 스레드는 커널의 **실행 대기열**에서 차례를 기다린다. 쿠버네티스에서는 이 차례와 상한을 컨테이너의 리소스 설정으로 정한다.
 
-## 실행 대기열
+## Kubernetes Resources
 
-요청 하나가 들어와 응답이 나가기까지 100ms가 걸려도 아래 그림처럼 CPU가 일한 시간은 요청을 읽고 응답을 만드는 처음과 끝의 14ms뿐이다. 나머지는 DB 응답을 기다린 시간이다.
-
-<figure class="fig" data-figure="cpu-os-threads">
-  <figcaption>요청 하나가 CPU를 쓰는 시간과 DB를 기다리는 시간</figcaption>
-</figure>
-
-실행할 일이 생긴 스레드는 바로 CPU에 오르지 못하고 커널의 **실행 대기열**에 선다. vCPU는 운영체제가 보는 논리 CPU다. 실행할 수 있는 스레드가 vCPU보다 많으면 남는 스레드는 이 대기열에서 차례를 기다린다. GC 같은 헬퍼 스레드도 메인 스레드와 같은 대기열에 선다.
-
-노드는 서버 한 대다. 예시 노드는 이렇다.
-
-```text
-노드     vCPU 12개 (코어 6개 × 하이퍼스레딩 2)
-```
-
-vCPU 12개는 한 순간에 돌릴 수 있는 스레드의 최대 수다. 서버에 떠 있는 스레드 수는 이와 따로다.
-
-보통 떠 있는 스레드가 많으면 CPU가 바쁘다고 생각하지만 CPU를 두고 다투는 것은 실행 대기열에 선 스레드뿐이다. 스레드는 대부분의 시간을 기다리며 보낸다.
-
-```flow
-요청 → 스레드 → 실행 대기열 → 스케줄러 → vCPU
-```
-
-스레드는 vCPU를 시간으로 나눠 쓴다. vCPU 하나는 한 순간에 스레드 하나의 명령만 실행한다. 코어를 반으로 쪼개 두 스레드에 나눠 주는 회로는 없다.
-
-<figure class="fig" data-figure="cpu-runqueue">
-  <figcaption>스레드가 실행 대기, vCPU, I/O 대기 사이를 오간다</figcaption>
-</figure>
-
-커널은 일정 간격으로 오는 타이머 신호에 맞춰 다음 스레드를 고른다. 바꿀 때는 지금 스레드의 상태를 메모리에 저장하고 다음 스레드의 상태를 불러온다. 이 교체를 컨텍스트 스위칭(context switching)이라 하고 한 번에 수 µs가 걸린다.
-
-스레드가 대기에 들어가는 순간에도 커널은 다음 스레드를 고른다. 응답을 기다리는 스레드는 대기열에도 서지 않아서 CPU를 두고 다투지 않는다.
-
-기다리던 응답이 와도 스레드는 바로 vCPU에 오르지 않는다. 대기열 끝에 서서 앞의 스레드들이 차례를 쓸 때까지 기다린다. API 서버는 대개 요청의 십여 ms 계산 구간에 CPU를 바로 받지 못하고 이 대기열에서 기다릴 때 CPU 때문에 느려진다. 응답이 돌아온 스레드가 쌓일수록 대기열이 길어지고 그 기다림도 길어진다.
-
-대기열에서 누가 먼저 나갈지는 다음 단계의 스케줄러가 정한다.
-
-## 스케줄러와 request
-
-대기열에서 누구를 다음에 돌릴지는 커널의 스케줄러가 정한다. 스케줄러는 스레드마다 가상 실행 시간을 쌓아 덜 쌓인 쪽에 먼저 차례를 준다. 가상 실행 시간은 실제로 쓴 시간을 weight(가중치)로 나눈 값이다. 그래서 weight가 두 배인 스레드는 차례를 두 배 자주 받는다. 한 번에 주는 시간은 8코어 이상이면 약 3ms다.
-
-쿠버네티스에서는 이 weight를 설정으로 정한다. 컨테이너마다 거는 CPU 값은 둘이다.
+쿠버네티스에서는 컨테이너마다 CPU를 얼마나 쓸지 `resources`에 적는다. 값은 둘이다.
 
 - **request**: 최소 사용을 보장하는 수치
 - **limit**: 쓸 수 있는 CPU의 상한선
 
-쿠버네티스의 CPU 1은 vCPU 하나이고 m은 1000분의 1이다. request 500m은 노드 CPU가 모자라 파드끼리 다툴 때 vCPU 절반만큼은 받는다는 몫이다. 상한은 다음 단계의 limit이 정한다.
+```yaml
+resources:
+  requests: { cpu: 500m }
+  limits:   { cpu: 1000m }
+```
+
+쿠버네티스의 CPU 1은 vCPU 하나이고 m은 1000분의 1이다. request 500m은 노드(서버 한 대) CPU가 모자라 파드끼리 다툴 때 vCPU 절반만큼은 받는다는 몫이다.
 
 예시 파드는 이렇다. 파드는 컨테이너를 묶은 실행 단위다.
 
@@ -121,7 +87,7 @@ vCPU 12개는 한 순간에 돌릴 수 있는 스레드의 최대 수다. 서버
 파드     Node.js API 서버, request 500m, limit 1000m
 ```
 
-request 500m은 노드 관리 프로그램 kubelet과 컨테이너를 실제로 띄우는 런타임(runc)을 거쳐 컨테이너의 cgroup 파일에 적힌다. cgroup은 컨테이너 하나의 스레드를 묶는 리눅스 기능이고 스케줄러는 이 묶음 단위로 CPU 시간을 나눈다. 아래 그림은 이 값이 커널까지 내려가는 경로다.
+두 값은 노드 관리 프로그램 kubelet과 컨테이너를 실제로 띄우는 런타임(runc)을 거쳐 컨테이너의 cgroup 파일에 적힌다. cgroup은 컨테이너 하나의 스레드를 묶는 리눅스 기능이고 스케줄러는 이 묶음 단위로 CPU 시간을 나눈다. 아래 그림은 이 값이 커널까지 내려가는 경로다.
 
 <figure class="fig" data-figure="cpu-cgroup-path">
   <figcaption>request와 limit이 커널까지 가는 경로</figcaption>
@@ -132,6 +98,14 @@ request 500m은 노드 관리 프로그램 kubelet과 컨테이너를 실제로 
 3. runc가 `/sys/fs/cgroup` 아래 컨테이너 디렉터리의 `cpu.weight`와 `cpu.max` 파일에 값을 쓴다.
 4. 커널 스케줄러는 다음 스레드를 고를 때 그 스레드가 속한 cgroup의 weight와 쿼터를 따른다.
 5. 고른 스레드를 vCPU에 올린다.
+
+request는 `cpu.weight`가 되어 커널 스케줄러가 읽고 limit은 `cpu.max`가 되어 대역폭 제어가 읽는다.
+
+### Scheduler, Request
+
+대기열에서 누구를 다음에 돌릴지는 커널의 스케줄러가 정한다. 스케줄러는 스레드마다 가상 실행 시간을 쌓아 덜 쌓인 쪽에 먼저 차례를 준다. 가상 실행 시간은 실제로 쓴 시간을 weight(가중치)로 나눈 값이다. 그래서 weight가 두 배인 스레드는 차례를 두 배 자주 받는다. 한 번에 주는 시간은 8코어 이상이면 약 3ms다.
+
+request 500m은 이 weight로 바뀐다.
 
 ```text
 cgroup v1: cpu.shares = 512   (CPU 1개 = 1024)
@@ -157,11 +131,18 @@ request는 최소 사용을 보장하는 수치라 실제 사용량을 재서 �
 
 스케줄러가 고른 스레드도 바로 CPU에 오르지는 않는다. 다음 단계에서 limit을 확인한다.
 
-## 쿼터와 limit
+### Quota, Limit
 
 쿠버네티스에 띄운 서버는 CPU 사용률 그래프가 낮은데도 응답이 느려질 수 있다. 요청 하나의 계산이 CPU에 오르기까지 기다리거나 멈추는 단계가 여럿 있는데 사용률 그래프에는 이 시간이 잘 드러나지 않기 때문이다.
 
 limit은 스케줄러와 별개인 대역폭 제어(CFS bandwidth control)가 맡는다. limit 1000m은 "vCPU 하나"가 아니라 "100ms마다 100ms어치"다. 스레드 둘이 vCPU 두 개에서 같이 돌면 50ms 만에 다 쓰고 나머지 50ms 동안 멈춘다.
+
+쿼터는 코어를 정해 주지 않는다. 스레드는 노드의 어느 vCPU에서든 돌 수 있고 어디서 쓴 시간이든 같은 100ms에서 빠진다.
+
+- 스레드 1개가 vCPU 1개에서 돌면 100ms를 다 쓰고 멈추지 않는다.
+- 스레드 4개가 vCPU 4개에서 같이 돌면 25ms 만에 다 쓰고 75ms 동안 멈춘다.
+
+특정 코어에 묶이는 경우는 kubelet의 CPU Manager를 `static` 정책으로 켜고 Guaranteed 파드에 CPU를 정수로 줄 때뿐이다. 이때 파드는 전용 코어를 받아 그 안에서만 돈다.
 
 - `cfs_period_us`: 시간을 나누는 주기. 기본 100ms
 - `cfs_quota_us`: 한 주기 동안 컨테이너 전체가 쓸 수 있는 CPU 시간(쿼터). limit 500m이면 50ms
@@ -204,7 +185,7 @@ throttled_usec 22365968
 
 201번의 주기 중 200번이 쿼터를 다 써서 멈췄고 20초 동안 쓴 CPU는 정확히 1코어 × 20초다.
 
-## Node.js 이벤트 루프
+## Node.js Event Loop
 
 Node.js API 서버는 요청을 JS 스레드 하나에서 처리한다. 그래서 앞 단계의 대기열과 쓰로틀이 그 스레드 하나에 몰린다.
 
@@ -212,7 +193,7 @@ Node.js API 서버는 요청을 JS 스레드 하나에서 처리한다. 그래�
 
 기다림은 epoll이 맡는다. epoll은 소켓(네트워크 연결 하나의 끝점) 여러 개를 한꺼번에 지켜보는 리눅스 기능이고 메인 스레드는 `epoll_wait` 한 번으로 준비된 소켓이 생길 때까지 대기한다.
 
-보통 Node.js는 싱글 스레드라고 생각하지만 프로세스에는 메인 말고도 스레드가 있다.
+보통 Node.js는 싱글 스레드라고 생각한다. JS 코드를 실행하는 메인 스레드는 하나가 맞다. 하지만 메인 스레드를 돕는 libuv와 V8의 일은 별도 스레드에서 돌도록 설계되어 있다.
 
 - 메인 스레드 1개: JS 실행과 이벤트 루프, 네트워크 I/O
 - libuv 스레드 풀 기본 4개: 파일 읽기와 쓰기, `dns.lookup`, `crypto`, `zlib`. libuv는 Node가 OS의 I/O를 다루는 데 쓰는 C 라이브러리다.
@@ -250,34 +231,13 @@ Node.js API 서버는 요청을 JS 스레드 하나에서 처리한다. 그래�
 1. 메인 스레드가 JS를 도는 동안 V8 헬퍼 스레드가 더 쓰지 않는 메모리를 찾는다(GC).
 2. 자주 도는 코드는 다른 헬퍼 스레드가 기계어로 바꾼다(JIT 컴파일).
 
-즉, JS를 도는 스레드는 하나여도 프로세스는 같은 시각에 CPU를 1개보다 더 쓸 수 있다.
+즉, JS를 도는 스레드는 하나여도 프로세스는 같은 시각에 CPU를 1개보다 더 쓸 수 있다. 헬퍼 스레드는 부하와 상관없이 할 일이 생기면 비어 있는 다른 vCPU에 오른다. 부하가 크면 GC와 JIT 일이 늘어 메인 스레드와 함께 도는 시간이 길어진다.
 
 같은 DB 쿼리를 시간 순서로 놓으면 메인 스레드가 일하는 구간은 처음과 끝뿐이다. 대기하는 동안에는 CPU를 쓰지 않고 다른 요청의 콜백을 돈다.
 
 <figure class="fig" data-figure="cpu-request-flow">
   <figcaption>쿼리 한 건 동안 JS 스레드가 일하는 구간</figcaption>
 </figure>
-
-반대로 콜백 하나가 CPU를 오래 잡으면 나머지는 전부 멈춘다. 대기 1만 건은 커널이 맡지만 준비된 결과는 메인 스레드 하나가 처리한다. 아래 두 그림은 무거운 요청 A를 통째로 계산할 때와 5ms씩 쪼갤 때 3ms에 도착한 요청 B가 기다리는 시간을 비교한다.
-
-<figure class="fig" data-figure="cpu-eventloop" data-scene="1">
-  <figcaption>A를 통째로 계산할 때 B가 기다리는 시간</figcaption>
-</figure>
-
-통째로 계산하면 B는 A가 끝나는 40ms까지 37ms를 기다린다.
-
-<figure class="fig" data-figure="cpu-eventloop" data-scene="2">
-  <figcaption>A를 5ms씩 쪼갤 때 B가 기다리는 시간</figcaption>
-</figure>
-
-5ms씩 쪼개면 B는 2ms만 기다린다. 조각 사이마다 이벤트 루프가 한 바퀴 돌아 B의 콜백을 먼저 처리하기 때문이다. 일의 총량은 같아서 A가 끝나는 시각은 40ms와 47ms로 거의 같다.
-
-```text
-setImmediate(나머지)     다음 바퀴로 미룬다 → 사이에 B가 돈다
-process.nextTick(나머지) 같은 차례 안에서 바로 이어진다 → B가 끼지 못한다
-```
-
-계산이 복잡하면 `worker_threads`로 뺀다. API 서버에서 이런 계산은 대부분 JSON 변환이고 응답이 10KB에서 1MB가 되면 변환 CPU도 약 100배 든다.
 
 보통 싱글 스레드인 Node.js에는 limit 1000m이면 충분하다고 생각하지만 쓰로틀이 걸린다. JSON 변환이 만든 객체를 치우는 GC가 V8 헬퍼 스레드에서 메인 스레드와 같은 시각에 돈다. 두 스레드의 시간이 한 쿼터를 나눠 쓴다.
 
@@ -287,7 +247,7 @@ process.nextTick(나머지) 같은 차례 안에서 바로 이어진다 → B가
 
 limit을 빼도 Node.js 파드가 2코어까지 쓰지는 않는다. 평소에는 1코어 안쪽이다. 부하가 최대로 몰리면 메인 스레드가 1코어를 다 쓰고 GC 같은 V8 헬퍼 스레드가 그 위에 더 쓴다. 실제 서비스에서 최대 1.8코어까지 쓰는 것을 확인했다. 이때 limit 1000m이 걸려 있으면 100ms마다 쿼터가 일찍 바닥나 메인 스레드까지 함께 멈추고 전체 응답이 느려진다.
 
-## 한계
+## Limitations
 
 이 구조는 CPU가 남을 때 파드가 request를 넘겨 빌려 쓸 수 있다는 장점이 있다. 노드가 꽉 차도 kube-scheduler의 배치와 weight 덕분에 각 파드는 적어도 request만큼 받고 limit은 한 컨테이너가 상한을 넘지 못하게 막는다. 하지만 문제가 세 가지 있다.
 
@@ -295,7 +255,7 @@ limit을 빼도 Node.js 파드가 2코어까지 쓰지는 않는다. 평소에�
 - **보이지 않는 대기**: 실행 대기열에서 기다린 시간과 쿼터 쓰로틀이 CPU 사용률 그래프에 잘 드러나지 않는다.
 - **메인 스레드 포화**: request 2000m인 Node.js 파드는 이벤트 루프의 메인 스레드가 꽉 차도 CPU 사용률이 50% 아래로 보인다. CPU 사용률을 보는 HPA는 파드를 늘리지 않는다.
 
-### CPU 사용률
+### CPU Utilization
 
 경합도 쓰로틀도 CPU 사용률 그래프에는 잘 안 보인다. 사용률은 수집 간격의 평균이고 이 간격은 보통 15초 이상이다. 그래서 100ms 단위의 쓰로틀과 순간 경합이 묻힌다. 사용률 50%로는 1초 중 500ms를 일했다는 것만 알 수 있다. 차례를 기다린 스레드가 있었는지는 알 수 없다.
 
@@ -395,9 +355,9 @@ ELU 0.9면 10ms 중 9ms 동안 루프가 다른 콜백을 돌고 있다. 새 요
 
 HPA(Horizontal Pod Autoscaler)는 파드 수를 자동으로 늘리고 줄이는 기능이고 이 request 대비 사용률을 본다. 목표를 70%로 둔 HPA는 사용률 48%인 이 파드를 늘리지 않는다.
 
-## 대안
+## Alternatives
 
-### limit 빼기
+### No Limit
 
 limit을 빼면 cgroup에 상한이 없어서 쿼터 단계가 사라진다. 스케줄러가 고른 스레드는 쿼터 확인 없이 vCPU에 오른다. 아래 그림은 limit이 없을 때 요청이 vCPU에 오르는 경로다.
 
@@ -417,7 +377,7 @@ limit을 뺐다면 이 값을 request에 맞춰 직접 정한다.
 
 limit을 빼면 바뀌는 것이 더 있다. request와 limit을 같게 두던 파드라면 QoS 클래스가 Guaranteed에서 Burstable로 내려가 노드 메모리가 부족할 때 Guaranteed 파드보다 먼저 축출 대상이 된다. 남는 CPU를 빌려 쓰는 만큼 이웃 파드도 같은 일을 해서 몰리는 순간에는 서로의 대기열이 길어진다. 각 파드가 받는 몫은 request 비율로 지켜지지만 평소 빌려 쓰던 여유는 사라진다. 또 네임스페이스에 LimitRange의 기본 limit(`default`)이 있으면 limit을 빼고 배포해도 그 값이 자동으로 들어가고, ResourceQuota가 `limits.cpu`를 잡고 있으면 limit 없는 파드는 만들어지지 않는다. limit을 빼기 전에 네임스페이스 정책부터 확인한다.
 
-### HPA 구성 기준
+### HPA Configuration
 
 Node.js 파드는 CPU 사용률 대신 ELU를 HPA의 사용자 지정 지표(custom metric)로 건다. ELU 하나만 보면 파드 수가 출렁이니 응답 시간을 함께 본다. 아래는 그 판단 기준이다.
 
@@ -455,11 +415,11 @@ ELU로 파드를 늘려도 해결되지 않는 것이 있다.
 
 파드가 늘어나는 데는 시간이 걸린다. 그동안 ELU가 0.9를 넘으면 중요하지 않은 요청에 429나 503을 돌려주고 비싼 부가 기능을 끄는 식으로 들어오는 일을 줄인다.
 
-## 정리
+## Summary
 
 I/O를 기다리는 API 서버는 request를 실측으로 잡고 limit을 빼되 런타임 스레드 수를 request에 맞추는 편이 안정적일 것으로 보인다. Node.js 서버라면 느려진 원인을 CPU 사용률보다 ELU로 보고 파드 수도 ELU로 정하는 편이 낫다.
 
-## 참고
+## References
 
 - [Node.js — perf_hooks: performance.eventLoopUtilization()](https://nodejs.org/api/perf_hooks.html#performanceeventlooputilizationutilization1-utilization2)
 - [Node.js Event-Loop Aware Autoscaling: Scale on ELU, Not Just CPU](https://medium.com/@kaushalsinh73/node-js-event-loop-aware-autoscaling-scale-on-elu-not-just-cpu-c909320ae29d)
