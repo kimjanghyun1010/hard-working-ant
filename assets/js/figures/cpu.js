@@ -409,40 +409,80 @@
     });
   });
 
-  // One core without (data-scene 1) or with SMT (data-scene 2): one block per time slot falls from its thread and stacks in the core column.
-  // A computes 3 slots then waits on memory 3; without SMT the kernel switches to B only when A's slice ends (red).
-  document.querySelectorAll('[data-figure="cpu-ht"]').forEach((root) => {
-    const ht = root.dataset.scene === '2';
-    const SEQ = ht ? 'AAABBBAAABBBAAABBBAAABBB' : 'AAAiiiAAAiiiAAAiiisBBBBB', N = SEQ.length, SEC = 7;
-    const TONE = { A: U.blue, B: U.purple, s: U.red };
-    const pct = Math.round(([...SEQ].filter((u) => u === 'A' || u === 'B').length / N) * 100);
-    const brick = (ctx, x, y, bw, bh, color) => { ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 2); ctx.fillStyle = color; ctx.fill(); };
-    const pill = (ctx, s, x, y, on, color) => {
-      ctx.font = U.font(12, 700);
-      const pw = ctx.measureText(s).width + 20;
-      ctx.beginPath(); ctx.roundRect(x - pw / 2, y - 11, pw, 22, 11);
-      ctx.fillStyle = on ? color : '#fff'; ctx.fill(); ctx.strokeStyle = on ? color : U.grid; ctx.lineWidth = 1.5; ctx.stroke();
-      C.text(ctx, s, x, y + 0.5, { size: 12, weight: 700, color: on ? '#fff' : INK, align: 'center', base: 'middle' });
+  // Thread switch on turntable cores, both on one clock: left a plain core where the kernel carries register state to memory,
+  // right an SMT core that turns its own plate. 6 turns with 5 switches; bars add up switch time on one scale (full = 5 kernel switches).
+  document.querySelectorAll('[data-figure="cpu-switch"]').forEach((root) => {
+    // shortcut: side-by-side or stacked is picked once from the width at load.
+    const stack = root.clientWidth < 560, PH = 310, SEC = 9, UNITS = 11, FULL = 15000;
+    const TONE = { A: U.blue, B: U.purple };
+    const lerp = (a, b, k) => a + (b - a) * k;
+    const chip = (ctx, t, x, y, solid) => {
+      ctx.beginPath(); ctx.roundRect(x, y, 44, 28, 6); ctx.fillStyle = solid ? TONE[t] : '#fff'; ctx.fill();
+      ctx.setLineDash(solid ? [] : [4, 3]); ctx.strokeStyle = TONE[t]; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      C.text(ctx, t, x + 22, y + 14.5, { size: 12, weight: 700, color: solid ? '#fff' : TONE[t], align: 'center', base: 'middle' });
+    };
+    // One core panel at (ox, oy), width pw. T is the shared clock in units; returns true once its 5 switches are done.
+    const panel = (ctx, ox, oy, pw, ht, T) => {
+      const SW = ht ? 0.15 : 1, EACH = ht ? 0.3 : 3000, total = 6 + 5 * SW, t = Math.min(T, total), done = T >= total;
+      const seg = Math.min(5, Math.floor(t / (1 + SW))), r = t - seg * (1 + SW), inSw = !done && r > 1 && seg < 5, k = inSw ? (r - 1) / SW : 0;
+      const nsw = done ? 5 : seg + k, n = Math.floor(nsw + 1e-6), cur = seg % 2 ? 'B' : 'A', nxt = cur === 'A' ? 'B' : 'A';
+      const cx = ox + pw / 2, cy = oy + 140, R = Math.min(70, pw * 0.22), sy = cy - R + 8;
+      C.text(ctx, ht ? '하이퍼스레딩 코어' : '일반 코어', cx, oy + 12, { size: 13, weight: 700, color: INK, align: 'center', base: 'middle' });
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fillStyle = U.plot; ctx.fill(); ctx.strokeStyle = U.grid; ctx.lineWidth = 1.5; ctx.stroke();
+      C.text(ctx, '코어', cx, cy, { size: 12, weight: 700, color: SUB, align: 'center', base: 'middle' });
+      // Execution unit pointer: colour of whoever runs, red while the kernel switches.
+      const top = done ? null : inSw ? (ht ? (k > 0.5 ? nxt : cur) : 'k') : cur;
+      ctx.beginPath(); ctx.moveTo(cx, cy - R - 2); ctx.lineTo(cx - 9, cy - R - 18); ctx.lineTo(cx + 9, cy - R - 18);
+      ctx.fillStyle = top === 'k' ? U.red : top ? TONE[top] : '#adb5bd'; ctx.fill();
+      C.text(ctx, '실행 유닛', cx, cy - R - 30, { size: 11, weight: 700, color: SUB, align: 'center', base: 'middle' });
+      if (ht) {
+        const rot = Math.PI * (seg + (inSw ? hwa.smooth(k) : 0));
+        [['A', -rot], ['B', Math.PI - rot]].forEach(([id, a]) => chip(ctx, id, cx + Math.sin(a) * (R - 22) - 22, cy - Math.cos(a) * (R - 22) - 14, !inSw && !done && id === cur));
+        if (inSw) {
+          ctx.beginPath(); ctx.arc(cx, cy, R + 8, Math.PI * 0.2, Math.PI * 0.6); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
+          const ax = cx + Math.cos(Math.PI * 0.2) * (R + 8), ay = cy + Math.sin(Math.PI * 0.2) * (R + 8);
+          C.arrow(ctx, [[ax - 3, ay + 4], [ax, ay]], 1, INK, { width: 2.5 });
+        }
+      } else {
+        const my = cy + R + 26, mw = Math.min(200, pw - 16);
+        C.box(ctx, cx - mw / 2, my - 18, mw, 36, { fill: '#fff', r: 8 });
+        C.text(ctx, '메모리', cx, my, { size: 11, weight: 600, color: U.muted, align: 'center', base: 'middle' });
+        const pos = { seat: [cx - 22, sy], A: [cx - mw / 2 + 10, my - 14], B: [cx + mw / 2 - 54, my - 14] };
+        const dn = hwa.smooth(k * 2), up = hwa.smooth(k * 2 - 1);
+        const at = (id) => (!inSw ? (id === cur ? pos.seat : pos[id]) : id === cur ? [lerp(pos.seat[0], pos[id][0], dn), lerp(pos.seat[1], pos[id][1], dn)] : [lerp(pos[id][0], pos.seat[0], up), lerp(pos[id][1], pos.seat[1], up)]);
+        ['A', 'B'].forEach((id) => { const [x, y] = at(id); chip(ctx, id, x, y, !inSw && !done && id === cur); });
+        // Kernel box: lights up and reaches for the card it is carrying, only while switching.
+        const kw = 52, kh = 32, kx = Math.max(ox + 4, cx - R - kw - 16);
+        C.box(ctx, kx, cy - kh / 2, kw, kh, { fill: inSw ? U.red : '#fff', stroke: inSw ? U.red : U.grid, r: 8 });
+        C.text(ctx, '커널', kx + kw / 2, cy + 0.5, { size: 12, weight: 700, color: inSw ? '#fff' : U.muted, align: 'center', base: 'middle' });
+        if (inSw) {
+          const [x, y] = at(k < 0.5 ? cur : nxt);
+          C.line(ctx, [[kx + kw, cy], [x + 22, y + 14]], U.red, 3);
+          ctx.beginPath(); ctx.arc(x + 22, y + 14, 5, 0, TAU); ctx.fillStyle = U.red; ctx.fill();
+        }
+      }
+      const by = oy + PH - 44, tw = Math.min(180, pw - 32), col = ht ? INK : U.red;
+      C.box(ctx, cx - tw / 2, by, tw, 10, { fill: U.cell, stroke: U.cell, r: 3 });
+      if (nsw > 0) { ctx.beginPath(); ctx.roundRect(cx - tw / 2, by, Math.max(2, (tw * nsw * EACH) / FULL), 10, 3); ctx.fillStyle = col; ctx.fill(); }
+      const sum = n * EACH, lab = n ? (ht ? `${sum.toFixed(1)}ns` : `${sum / 1000}µs`) : '0';
+      note(ctx, `교체 ${n}번, ${lab}`, cx, by + 26, col, 'center', 13);
+      return done;
     };
     hwa.scene(root, {
-      height: 310,
+      height: stack ? PH * 2 + 56 : PH + 56,
       still: SEC,
       frame: (ctx, w, h, time, say) => {
-        const p = sweep(time, SEC) * N, done = p >= N, cur = done ? null : SEQ[Math.floor(p)];
-        const cw = Math.min(72, w * 0.22), cx = w / 2 - cw / 2, top = 46, bot = h - 30, ch = (bot - top) / N;
-        const src = { A: w * 0.15, B: w * 0.85 };
-        ctx.beginPath(); ctx.roundRect(cx - 3, top - 3, cw + 6, bot - top + 6, 6); ctx.strokeStyle = U.grid; ctx.lineWidth = 1.5; ctx.stroke();
-        pill(ctx, '스레드 A', src.A, 20, cur === 'A', U.blue);
-        pill(ctx, '스레드 B', src.B, 20, cur === 'B', U.purple);
-        C.text(ctx, '코어', w / 2, bot + 16, { size: 12, weight: 700, color: INK, align: 'center', base: 'middle' });
-        for (let i = 0; i < Math.min(N, Math.ceil(p)); i++) {
-          const u = SEQ[i], y = bot - (i + 1) * ch, e = Math.min(1, clip01(p - i) * 2);
-          if (u === 'i') hatchRect(ctx, cx, y, cw, ch - 1, '#adb5bd');
-          else if (u === 's') brick(ctx, cx, y, cw, ch - 1, TONE.s);
-          else { const sx = src[u] - cw / 2; brick(ctx, sx + (cx - sx) * e, 34 + (y - 34) * e, cw, ch - 1, TONE[u]); }
+        const T = sweep(time, SEC) * UNITS;
+        let done;
+        if (stack) { panel(ctx, 0, 0, w, false, T); done = panel(ctx, 0, PH, w, true, T); }
+        else { panel(ctx, 0, 0, w / 2, false, T); done = panel(ctx, w / 2, 0, w / 2, true, T); C.line(ctx, [[w / 2, 8], [w / 2, PH - 8]], U.grid, 1); }
+        // Ratio once the slower core has finished its 5 switches.
+        if (T >= UNITS) {
+          C.text(ctx, '약 10,000배', w / 2, h - 30, { size: 22, weight: 800, color: INK, align: 'center', base: 'middle' });
+          C.text(ctx, '5번 교체 시간 차이', w / 2, h - 8, { size: 11, weight: 600, color: SUB, align: 'center', base: 'middle' });
         }
-        if (done) note(ctx, `코어 사용 ${pct}%`, cx + cw + 14, (top + bot) / 2, ht ? DBLUE : ORANGE, 'left', 13);
-        say(ht ? '하이퍼스레딩이면 A가 메모리를 기다리는 동안 B의 계산이 코어를 채운다.' : '하이퍼스레딩이 없으면 A가 메모리를 기다리는 동안 코어 칸이 빈다.');
+        say('일반 코어는 커널이 스레드 상태를 메모리로 옮겨 5번에 15µs, 하이퍼스레딩 코어는 코어 안에서 바뀌어 1.5ns다.');
+        return done;
       },
     });
   });
