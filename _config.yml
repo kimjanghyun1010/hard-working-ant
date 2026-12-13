@@ -1,0 +1,34 @@
+title: Hard Working Ant
+description: 기술 블로그
+author: kimjanghyun
+github_username: kimjanghyun1010
+repository: kimjanghyun1010/hard-working-ant
+lang: ko
+timezone: Asia/Seoul
+goatcounter: hard-working-ant
+
+url: https://kimjanghyun1010.github.io
+baseurl: /hard-working-ant
+
+plugins:
+  - jekyll-seo-tag
+
+permalink: /:year/:month/:day/:title/
+
+defaults:
+  - scope:
+      type: posts
+    values:
+      layout: post
+
+exclude:
+  - CLAUDE.md
+  - tistory
+
+# Series in reading order; the home cards and the board columns follow it.
+series_order:
+  - Back to the Basic
+  - Kubernetes
+  - 데이터베이스
+  - CI/CD와 IaC
+  - Claude Code
