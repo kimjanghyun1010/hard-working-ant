@@ -48,21 +48,19 @@ Socket(s):             1
 - **Thread(s) per core**: 코어 하나의 스레드 수
 - **CPU(s)**: 1 × 6 × 2 = 12. 논리 CPU, vCPU라고도 부른다.
 
-**하이퍼스레딩**은 코어 하나가 스레드 두 개를 맡아 한쪽이 메모리를 기다리는 동안 다른 쪽 명령을 실행하는 기술이다. 아래 두 그림의 스레드 A와 B는 프로그램이 만든 스레드이고 코어는 하나다.
+**하이퍼스레딩**은 코어 하나가 스레드 두 개를 맡아 한쪽이 메모리를 기다리는 동안 다른 쪽 명령을 실행하는 기술이다.
 
-<figure class="fig" data-figure="cpu-ht" data-scene="1">
-  <figcaption>하이퍼스레딩 없음: 코어가 스레드를 하나씩 든다</figcaption>
+메모리 대기는 한 번에 100ns 안팎인데 스레드를 바꾸는 일(컨텍스트 스위칭)은 수 µs가 걸린다. 그래서 일반 코어에서는 스레드 A가 메모리를 기다리는 동안 커널이 B로 바꾸지 못하고 코어가 빈다. 커널은 스레드가 도는 동안 지켜보지 않고 타이머 인터럽트나 시스템 콜로 커널에 들어올 때만 바꿀지 정한다.
+
+아래 그림은 A와 B가 번갈아 6번 돌며 5번 바뀌는 동안 교체에 쓴 시간을 비교한다.
+
+<figure class="fig" data-figure="cpu-switch">
+  <figcaption>일반 코어는 커널이 바꾸고, 하이퍼스레딩 코어는 코어 안에서 바뀐다</figcaption>
 </figure>
 
-하이퍼스레딩이 없으면 A가 메모리를 기다리는 동안 코어가 빈다(빗금 칸). B는 A에게 준 시간이 끝나야 오른다(빨간 칸).
+일반 코어는 레지스터가 한 벌이라 바꿀 때마다 커널이 A의 값을 메모리에 저장하고 B의 값을 불러온다. 하이퍼스레딩 코어는 두 스레드의 레지스터를 다 갖고 있어 코어가 클럭마다 실행할 쪽을 고르기만 한다.
 
-메모리 대기는 한 번에 100ns 안팎인데 스레드를 바꾸는 일(컨텍스트 스위칭)은 수 µs가 걸린다. 그래서 커널은 기다리는 중에 B로 바꾸지 못한다.
-
-<figure class="fig" data-figure="cpu-ht" data-scene="2">
-  <figcaption>하이퍼스레딩: 코어가 스레드 둘을 함께 든다</figcaption>
-</figure>
-
-하이퍼스레딩을 켠 코어는 A와 B의 상태를 둘 다 들고 있어서 A가 기다리는 중에 커널을 거치지 않고 코어가 직접 B의 명령을 실행한다. 운영체제는 이 코어를 논리 CPU 2개로 보고 A와 B를 하나씩 올려 둔다.
+그래서 하이퍼스레딩 코어는 A가 메모리를 기다리는 중에도 커널을 거치지 않고 B의 명령을 실행한다. 운영체제는 이 코어를 논리 CPU 2개로 보고 A와 B를 하나씩 올려 둔다.
 
 그래도 논리 CPU 2개가 쓰는 코어는 하나다. 두 스레드가 모두 계산만 하면 같은 코어를 나눠 쓴다. 이때 얼마나 나아지는지는 프로그램에 따라 다르다. 보통 vCPU 하나를 코어 하나라고 생각하지만 하이퍼스레딩을 켠 서버의 vCPU 하나는 코어의 절반이다. 하이퍼스레딩이 없는 서버의 vCPU 하나는 코어 하나다. 클라우드의 vCPU도 같다.
 
@@ -444,6 +442,8 @@ I/O를 기다리는 API 서버는 request를 실측으로 잡고 limit을 빼되
 - [AMD — EPYC 9654](https://www.amd.com/en/products/processors/server/epyc/4th-generation-9004-and-8004-series/amd-epyc-9654.html)
 - [AWS — CPU options for Amazon EC2 instances](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-optimize-cpu.html)
 - [AWS Graviton Performance Runbook — System load and compute headroom](https://aws.github.io/graviton/perfrunbook/system-load-and-compute-headroom.html)
+- [Tsuna — How long does it take to make a context switch?](https://blog.tsunanet.net/2010/11/how-long-does-it-take-to-make-context.html)
+- [Intel — Hyper-Threading Technology](https://www.intel.com/content/www/us/en/gaming/resources/hyper-threading.html)
 - [Linux kernel — EEVDF Scheduler](https://docs.kernel.org/scheduler/sched-eevdf.html)
 - [Linux kernel — kernel/sched/fair.c (sysctl_sched_base_slice)](https://github.com/torvalds/linux/blob/master/kernel/sched/fair.c)
 - [Linux kernel — CFS Bandwidth Control](https://docs.kernel.org/scheduler/sched-bwc.html)
