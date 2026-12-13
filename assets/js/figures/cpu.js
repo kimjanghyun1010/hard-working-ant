@@ -429,7 +429,10 @@
       const cx = ox + pw / 2, cy = oy + 140, R = Math.min(70, pw * 0.22), sy = cy - R + 8;
       C.text(ctx, ht ? '하이퍼스레딩 코어' : '일반 코어', cx, oy + 12, { size: 13, weight: 700, color: INK, align: 'center', base: 'middle' });
       ctx.beginPath(); ctx.arc(cx, cy, R, 0, TAU); ctx.fillStyle = U.plot; ctx.fill(); ctx.strokeStyle = U.grid; ctx.lineWidth = 1.5; ctx.stroke();
-      C.text(ctx, '코어', cx, cy, { size: 12, weight: 700, color: SUB, align: 'center', base: 'middle' });
+      C.text(ctx, '코어', cx, cy + 14, { size: 12, weight: 700, color: SUB, align: 'center', base: 'middle' });
+      C.text(ctx, ht ? '레지스터 2벌' : '레지스터 1벌', cx, cy - 12, { size: 11, weight: 600, color: U.muted, align: 'center', base: 'middle' });
+      // Register slot: an outlined seat a thread's state sits in; stays visible when emptied.
+      const slot = (x, y) => C.box(ctx, x - 4, y - 4, 52, 36, { fill: '#fff', stroke: '#adb5bd', r: 8 });
       // Execution unit pointer: colour of whoever runs, red while the kernel switches.
       const top = done ? null : inSw ? (ht ? (k > 0.5 ? nxt : cur) : 'k') : cur;
       ctx.beginPath(); ctx.moveTo(cx, cy - R - 2); ctx.lineTo(cx - 9, cy - R - 18); ctx.lineTo(cx + 9, cy - R - 18);
@@ -437,6 +440,7 @@
       C.text(ctx, '실행 유닛', cx, cy - R - 30, { size: 11, weight: 700, color: SUB, align: 'center', base: 'middle' });
       if (ht) {
         const rot = Math.PI * (seg + (inSw ? hwa.smooth(k) : 0));
+        [['A', -rot], ['B', Math.PI - rot]].forEach(([, a]) => slot(cx + Math.sin(a) * (R - 22) - 22, cy - Math.cos(a) * (R - 22) - 14));
         [['A', -rot], ['B', Math.PI - rot]].forEach(([id, a]) => chip(ctx, id, cx + Math.sin(a) * (R - 22) - 22, cy - Math.cos(a) * (R - 22) - 14, !inSw && !done && id === cur));
         if (inSw) {
           ctx.beginPath(); ctx.arc(cx, cy, R + 8, Math.PI * 0.2, Math.PI * 0.6); ctx.strokeStyle = INK; ctx.lineWidth = 2.5; ctx.stroke();
@@ -448,6 +452,7 @@
         C.box(ctx, cx - mw / 2, my - 18, mw, 36, { fill: '#fff', r: 8 });
         C.text(ctx, '메모리', cx, my, { size: 11, weight: 600, color: U.muted, align: 'center', base: 'middle' });
         const pos = { seat: [cx - 22, sy], A: [cx - mw / 2 + 10, my - 14], B: [cx + mw / 2 - 54, my - 14] };
+        slot(cx - 22, sy);
         const dn = hwa.smooth(k * 2), up = hwa.smooth(k * 2 - 1);
         const at = (id) => (!inSw ? (id === cur ? pos.seat : pos[id]) : id === cur ? [lerp(pos.seat[0], pos[id][0], dn), lerp(pos.seat[1], pos[id][1], dn)] : [lerp(pos[id][0], pos.seat[0], up), lerp(pos[id][1], pos.seat[1], up)]);
         ['A', 'B'].forEach((id) => { const [x, y] = at(id); chip(ctx, id, x, y, !inSw && !done && id === cur); });
